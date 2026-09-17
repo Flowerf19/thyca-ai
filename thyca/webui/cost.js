@@ -95,19 +95,40 @@ function drawChart(rows) {
   el.chart.setAttribute("aria-label", `Chi phí ${rows.length} ngày; cao nhất ${formatCost(maxValue)}.`);
 }
 
-// One model per card, shaped like a Nhật ký page: title, summary, token tags,
-// and the cost in the corner. Open at rest — nothing to click.
-function modelCard(model, total) {
-  const card = document.createElement("article");
-  card.className = "cost-model-card";
-  const copy = document.createElement("div");
-  copy.className = "cost-model-copy";
+// One bar per model, shaped like the "Thanh" view: name and cost on top,
+// a track filled by the model's share of total cost, share at the end, then
+// the request/token summary and the Input/Cache/Output split from the bảng.
+// Fill cycles the Sử dụng token series (output rust, input tan, cache sand).
+function modelRow(model, total, index) {
+  const row = document.createElement("article");
+  row.className = "cost-model-row";
+  const head = document.createElement("div");
+  head.className = "cost-model-row-head";
   const name = document.createElement("h3");
   name.textContent = model.model || "unknown";
+  const cost = document.createElement("strong");
+  cost.className = "cost-model-cost";
+  cost.textContent = formatCost(model.cost_usd);
+  head.append(name, cost);
+  const bar = document.createElement("div");
+  bar.className = "cost-model-bar";
+  const track = document.createElement("span");
+  track.className = "cost-model-track";
+  const fill = document.createElement("span");
+  fill.className = `cost-model-fill is-${index % 3}`;
+  const shareText = shareOf(model.cost_usd, total);
+  fill.style.width = shareText === "—" ? "0%" : `${Math.round(Number(model.cost_usd) / total * 100)}%`;
+  const share = document.createElement("span");
+  share.className = "cost-model-share";
+  share.textContent = shareText;
+  track.append(fill);
+  bar.append(track, share);
   const meta = document.createElement("p");
-  meta.textContent = `${formatInteger(model.requests)} request · ${formatCompact(model.total_tokens)} token`;
-  const tokens = document.createElement("div");
-  tokens.className = "cost-model-tokens";
+  meta.className = "cost-model-meta";
+  const req = document.createElement("span");
+  req.className = "cost-model-req";
+  req.textContent = `${formatInteger(model.requests)} request · ${formatCompact(model.total_tokens)} token`;
+  meta.append(req);
   // Input here is the uncached part only; cache is reported inside prompt_tokens.
   const { input, cache } = splitPromptTokens(model.prompt_tokens, model.cached_tokens);
   for (const [label, value] of [
@@ -115,19 +136,13 @@ function modelCard(model, total) {
     ["Cache", cache],
     ["Output", model.completion_tokens],
   ]) {
-    const tag = document.createElement("span");
-    tag.textContent = `${label} ${formatCompact(value)}`;
-    tokens.append(tag);
+    const token = document.createElement("span");
+    token.className = "cost-model-token";
+    token.textContent = `${label} ${formatCompact(value)}`;
+    meta.append(token);
   }
-  copy.append(name, meta, tokens);
-  const share = document.createElement("span");
-  share.className = "screen-badge cost-model-share";
-  share.textContent = shareOf(model.cost_usd, total);
-  const cost = document.createElement("strong");
-  cost.className = "cost-model-cost";
-  cost.textContent = formatCost(model.cost_usd);
-  card.append(copy, share, cost);
-  return card;
+  row.append(head, bar, meta);
+  return row;
 }
 
 function shareOf(value, total) {
@@ -146,7 +161,7 @@ function render() {
   el.range.textContent = `Từ ${formatDate(range.from)} – ${formatDate(range.to)}`;
   drawChart(completeCosts(range, stats.by_day));
   const rows = selectModels(stats.by_model, { sort, query: el.search?.value || "" });
-  el.models.replaceChildren(...rows.map((model) => modelCard(model, Number(total) || 0)));
+  el.models.replaceChildren(...rows.map((model, index) => modelRow(model, Number(total) || 0, index)));
   el.sorts.forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.sort === sort));
   });
@@ -166,7 +181,7 @@ async function load() {
   try {
     stats = await getJson(traceRangeUrl("/api/traces/stats", days));
     render();
-    setStatus(`${formatInteger(stats.totals?.requests)} request trong ${days} ngày.`, "success");
+    setStatus();
   } catch (error) {
     stats = null;
     el.models.replaceChildren();

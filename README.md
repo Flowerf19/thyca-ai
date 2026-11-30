@@ -6,16 +6,16 @@ Thyca is a personal assistant that runs on your own Linux machine. It is a **tea
 
 ## Live Demo
 
-https://github.com/user-attachments/assets/e239a112-78c8-4a59-bec7-fe29d5174dfe
+https://github.com/user-attachments/assets/7d088d87-e77f-4e6a-9da4-abecad159c7f
 
-*Live walkthrough on local Thyca `0.88.0.dev4`: `thyca` delegates research to `searcher` (Tavily MCP) and Discord publishing to `march7th` (Discord MCP), inspects bot-to-bot exchanges, saves memory via `memory_remember`, coordinates in a group room, and walks through Profile, Expression Studio, Usage/Trace, and the live post in Discord.*
+*Live walkthrough on local Thyca `0.88.0.dev4` (redesigned workbench & 2.5D bot avatars): teach `@searcher` a daily AI news workflow saved via `memory_note` and verified in Journal, trigger it with one message in the `Discord News` group room where `searcher` verifies fresh news (Tavily MCP) and hands off directly via `bot_send` to `march7th` (Discord MCP), inspect the `searcher ⇄ march7th` exchange modal, tour Profile, Expression Studio, Provider, Usage/Cost, Dark Mode, and multi-bot Traces, and verify the live post in Discord.*
 
 ## What you can do
 
 - **Chat with the team.** Pick a bot in the sidebar, or type `@bot-name` in the composer to hand a message to another bot. Bots show what they are doing while they work, and bot-to-bot exchanges can be opened directly from the thread.
 - **Talk to several bots at once.** Group conversations bring multiple bots into one room; groups can be named, pinned, and opened from the same sidebar as bots.
 - **Give each bot its own model & limits.** Choose a per-bot model, reasoning level, and advanced runtime limits (`loopMax`, `hotTailKB`, `contextTokens`, `softTimeoutS`) in Profile; leave them empty to follow the shared default.
-- **Let Thyca remember.** Bots write memories when asked (`memory_remember`) or during context compaction to a daily journal you can browse, search, and filter on the Journal screen.
+- **Let Thyca remember.** Bots write memories when asked (`memory_note`, `memory_task`) or during context compaction to a daily journal you can browse, search, and filter on the Journal screen.
 - **Multi-provider & full trace visibility.** Connect OpenAI Chat/Responses, Anthropic Messages, or Google Gemini on the Provider screen, and inspect token usage, cost, latency, and per-turn tool traces on the Usage screen.
 
 ## Quick start

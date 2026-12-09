@@ -108,6 +108,59 @@ for py in sorted(serve_dir.rglob("*.py")):
                     f"(root cause: serve/ must not import app/ at module load; fix: move import under TYPE_CHECKING or inside function)"
                 )
 
+vault_dir = root / "thyca" / "vault"
+if vault_dir.is_dir():
+    for py in sorted(vault_dir.rglob("*.py")):
+        source = py.read_text(encoding="utf-8")
+        tree = ast.parse(source, filename=str(py))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name.startswith(("thyca.app", "thyca.serve")):
+                        errors.append(
+                            f"VAULT BOUNDARY: {py.relative_to(root)}:{node.lineno} imports {alias.name} "
+                            f"(root cause: thyca/vault/ must not depend on app/ or serve/; fix: invert dependency via callback)"
+                        )
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                if node.module.startswith(("thyca.app", "thyca.serve")):
+                    errors.append(
+                        f"VAULT BOUNDARY: {py.relative_to(root)}:{node.lineno} imports from {node.module} "
+                        f"(root cause: thyca/vault/ must not depend on app/ or serve/; fix: invert dependency via callback)"
+                    )
+            elif (
+                isinstance(node, ast.Attribute)
+                and isinstance(node.value, ast.Name)
+                and node.value.id == "os"
+                and node.attr == "environ"
+            ):
+                errors.append(
+                    f"VAULT BOUNDARY: {py.relative_to(root)}:{node.lineno} accesses os.environ "
+                    f"(root cause: thyca/vault/ must never read or mutate process env; fix: pass secrets explicitly per call)"
+                )
+            elif (
+                isinstance(node, ast.ExceptHandler)
+                and (
+                    node.type is None
+                    or (isinstance(node.type, ast.Name) and node.type.id in ("Exception", "BaseException"))
+                )
+                and len(node.body) == 1
+                and isinstance(node.body[0], ast.Pass)
+            ):
+                errors.append(
+                    f"VAULT SILENT EXCEPT: {py.relative_to(root)}:{node.lineno} silently swallows Exception "
+                    f"(root cause: broad silent except hides security/lifecycle failures; fix: log non-secret diagnostic to stderr or raise)"
+                )
+
+legacy_auth_re = re.compile(r"\b(?:thyca\.configs\.auth|load_auth_keys|save_auth_keys|auth_path_for)\b")
+for py in sorted((root / "thyca").rglob("*.py")):
+    text = py.read_text(encoding="utf-8")
+    hit = legacy_auth_re.search(text)
+    if hit:
+        errors.append(
+            f"LEGACY AUTH: {py.relative_to(root)} references {hit.group(0)} "
+            f"(root cause: auth.json was hard-cut to Vault secrets.db; fix: remove legacy auth reference)"
+        )
+
 pyproject_ver = re.search(r'^version\s*=\s*"([^"]+)"', (root / "pyproject.toml").read_text(encoding="utf-8"), re.M)
 init_ver = re.search(r'^__version__\s*=\s*"([^"]+)"', (root / "thyca/__init__.py").read_text(encoding="utf-8"), re.M)
 if not pyproject_ver or not init_ver:

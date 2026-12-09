@@ -32,6 +32,7 @@ from thyca.memories.facade import MemoryFacade
 from thyca.serve import default_webui, make_server
 from thyca.serve.bridge import SENTINEL
 from thyca.tools.mcp import StartupDiagnostic
+from thyca.vault import VaultService
 
 WEBUI = default_webui()
 
@@ -2549,8 +2550,10 @@ def test_turn_model_override_routes_to_its_provider(tmp_path: Path) -> None:
             defaultModel="model-a",
             models={"model-a": ModelCfg(), "model-b": ModelCfg(provider="second")},
         )
-        save(cfg, tmp_path / "config.json")
-        app = ChatApp(tmp_path, load(tmp_path / "config.json"))
+        vault = VaultService(tmp_path)
+        vault.unlock("thyca")
+        save(cfg, tmp_path / "config.json", vault=vault)
+        app = ChatApp(tmp_path, load(tmp_path / "config.json", vault=vault), vault=vault)
         httpd, thread = _start(tmp_path, app)
         try:
             _json(httpd, "/api/bots/thyca/dm")

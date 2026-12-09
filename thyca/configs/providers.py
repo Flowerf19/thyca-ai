@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
 
 def _provider_to_dict(entry: ProviderEntry) -> dict[str, Any]:
-    """Wire form without secrets: keys live in auth.json, never config.json."""
+    """Wire form without secrets: keys live in secrets.db, never config.json."""
     data = asdict(entry)
     data.pop("apiKey", None)
     return data

@@ -6,6 +6,7 @@ past the soft window keep going as tracked Executions under exec<N> ids.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from thyca.core.protocol import RESULT_CAP_BYTES, ToolCall, ToolResult
@@ -28,11 +29,13 @@ from thyca.tools.gateway.execution import (
 )
 from thyca.tools.gateway.policy import Policy, PolicyDenied
 from thyca.tools.registry import ToolSpec
+from thyca.vault import VaultError, has_handles, resolve_handles, scrub_secrets, tool_target_for
 
 if TYPE_CHECKING:
     from thyca.tools.gateway.background import BackgroundProcs
     from thyca.tools.registry import ToolRegistry
     from thyca.tools.task_store import TaskStore
+    from thyca.vault import VaultService
 
 _SOFT_TIMEOUT_S = 60
 _SETTLE_GRACE_S = 5.0
@@ -50,6 +53,8 @@ class ToolGateway:
         result_cap: int = RESULT_CAP_BYTES,
         soft_timeout_s: int = _SOFT_TIMEOUT_S,
         policy: Policy | None = None,
+        vault: VaultService | None = None,
+        spec_override: Callable[[str | None, str], ToolSpec | None] | None = None,
     ) -> None:
         self._registry = registry
         self._tasks = tasks
@@ -57,6 +62,8 @@ class ToolGateway:
         self._result_cap = result_cap
         self._soft_timeout_s = soft_timeout_s
         self._policy = policy or Policy()
+        self._vault = vault
+        self._spec_override = spec_override
         self._ids = ExecIds()
         self._executions: dict[str, Execution] = {}
         self._locks: dict[str, asyncio.Lock] = {}
@@ -78,7 +85,13 @@ class ToolGateway:
             return _result(call, str(exc) or "denied by policy", is_error=True)
         if call.parse_error is not None:
             return _result(call, str(call.parse_error), is_error=True)
-        spec = self._registry.get(call.name)
+        spec = (
+            self._spec_override(current_bot_id(), call.name)
+            if self._spec_override is not None
+            else None
+        )
+        if spec is None:
+            spec = self._registry.get(call.name)
         if spec is None:
             return _result(call, f"unknown tool: {call.name}", is_error=True)
         invalid = self._registry.validate_args(spec, call.arguments)
@@ -109,14 +122,16 @@ class ToolGateway:
         if execution.kind == PROC and execution.proc is not None:
             assert self._background is not None
             text = await self._background.read(execution.proc.id, wait_s, **page)
+            text = scrub_secrets(text, execution.scrub_map)
             return ToolResult(
                 tool_call_id=id, name="tool_read", content=text,
                 is_error=execution.error, exec_ref=id,
             )
         assert execution.entry is not None
         result = await self._tasks.read(execution.entry.id, wait_s, **page)
+        content = scrub_secrets(result.content, execution.scrub_map)
         return ToolResult(
-            tool_call_id=id, name="tool_read", content=result.content,
+            tool_call_id=id, name="tool_read", content=content,
             is_error=result.is_error, exec_ref=id,
         )
 
@@ -149,26 +164,54 @@ class ToolGateway:
             await asyncio.wait(victims, timeout=_SETTLE_GRACE_S)
         self._executions.clear()
 
+    def _prepare_args(self, call: ToolCall) -> tuple[dict, dict[str, str]]:
+        if not has_handles(call.arguments):
+            return dict(call.arguments), {}
+        if self._vault is None:
+            raise VaultError("key handles require an active vault")
+        actor = current_bot_id() or "thyca"
+        target = tool_target_for(call.name)
+
+        def _resolve(owner: str | None, key_id: str) -> str:
+            assert self._vault is not None
+            return self._vault.resolve_bot_key(
+                actor, owner_bot_id=owner, key_id=key_id, target=target
+            )
+
+        resolved, secret_map = resolve_handles(call.arguments, resolver=_resolve)
+        return resolved, secret_map
+
     async def _run(self, spec: ToolSpec, call: ToolCall) -> ToolResult:
+        try:
+            resolved_args, secret_map = self._prepare_args(call)
+        except VaultError as exc:
+            return _result(call, f"{exc.code}: {exc}", is_error=True)
         execution = Execution(self._ids.next(), spec.name, TASK, owner=current_bot_id())
+        execution.scrub_map = secret_map
         self._executions[execution.id] = execution
         try:
-            return await self._track(spec, call, execution)
+            return await self._track(spec, call, execution, resolved_args)
         except asyncio.CancelledError:
             self._drop(execution)
             raise
         except Exception as exc:
             self._drop(execution)
-            return _result(call, str(exc), is_error=True)
+            return _result(call, scrub_secrets(str(exc), secret_map), is_error=True)
 
-    async def _track(self, spec: ToolSpec, call: ToolCall, execution: Execution) -> ToolResult:
+    async def _track(
+        self,
+        spec: ToolSpec,
+        call: ToolCall,
+        execution: Execution,
+        resolved_args: dict,
+    ) -> ToolResult:
         """Run the handler with a soft timeout: past it, the handler keeps
         running as a tracked execution and a synthetic result goes back now.
         The call's resource lock (if any) is released as soon as this returns,
         so same-key calls may overlap the tail of a tracked execution."""
         token = bind_execution(execution)
         try:
-            task = asyncio.create_task(spec.handler(dict(call.arguments)))
+            task = asyncio.create_task(spec.handler(resolved_args))
             entry = self._tasks.track(task, id=execution.id)
             execution.entry = entry
             try:
@@ -182,7 +225,7 @@ class ToolGateway:
                         if isinstance(raw, Detached):
                             return self._retain_detached(call, execution, raw)
                         self._drop(execution)
-                        return self._resolve(call, raw)
+                        return self._resolve(call, raw, execution.scrub_map)
                 execution.exposed = True
                 entry.exposed = True
                 self._evict_settled()
@@ -202,7 +245,7 @@ class ToolGateway:
             if isinstance(raw, Detached):
                 return self._retain_detached(call, execution, raw)
             self._drop(execution)
-            return self._resolve(call, raw)
+            return self._resolve(call, raw, execution.scrub_map)
         finally:
             reset_execution(token)
 
@@ -216,18 +259,23 @@ class ToolGateway:
         self._evict_settled()
         if raw.entry.task is not None:
             raw.entry.task.add_done_callback(lambda t, e=execution: self._settle_proc(e))
-        return _result(call, self._cap(raw.message, execution.id), is_error=False, exec_ref=execution.id)
+        msg = scrub_secrets(raw.message, execution.scrub_map)
+        return _result(call, self._cap(msg, execution.id), is_error=False, exec_ref=execution.id)
 
-    def _resolve(self, call: ToolCall, raw: object) -> ToolResult:
+    def _resolve(
+        self, call: ToolCall, raw: object, scrub_map: dict[str, str] | None = None
+    ) -> ToolResult:
         if isinstance(raw, ToolResult):
             exec_ref = raw.exec_ref if raw.exec_ref in self._executions else None
+            content = scrub_secrets(raw.content, scrub_map or {})
             return _result(
-                call, self._cap(raw.content, None),
+                call, self._cap(content, None),
                 is_error=raw.is_error, exec_ref=exec_ref,
             )
         if not isinstance(raw, str):
             return _result(call, "handler must return str or ToolResult", is_error=True)
-        return _result(call, self._cap(raw, None), is_error=False)
+        content = scrub_secrets(raw, scrub_map or {})
+        return _result(call, self._cap(content, None), is_error=False)
 
     def _settle_task(self, execution: Execution, task: asyncio.Task) -> None:
         entry = execution.entry

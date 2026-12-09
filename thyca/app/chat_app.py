@@ -47,6 +47,15 @@ from thyca.bots.channel_tools import register_channel_tools
 from thyca.bots.channels import ChannelActionService, ChannelRegistry
 from thyca.bots.context import BotTurnScope
 from thyca.bots.exchanges import collect_exchange_rooms, pair_thread, partners_for
+from thyca.bots.key_tools import register_key_tools
+from thyca.bots.mcp_config import (
+    BotMcpError,
+    bot_mcp_to_public_dict,
+    list_all_bot_mcp,
+    parse_bot_mcp_payload,
+    read_bot_mcp,
+    write_bot_mcp,
+)
 from thyca.bots.policy import BotPolicy
 from thyca.bots.private_followups import PrivateFollowupStore
 from thyca.bots.registry import BotRegistry
@@ -56,7 +65,7 @@ from thyca.bots.room_context import room_delta
 from thyca.bots.runtime import BotRuntime, filtered_tool_schemas
 from thyca.bots.settings import SettingsError
 from thyca.bots.status import AgentStatusTracker, workspace_status
-from thyca.configs import Config, ConfigError, load
+from thyca.configs import Config, ConfigError, McpServerCfg, load
 from thyca.configs.coordination import CoordinationError, hold
 from thyca.conversations.runtime import ConversationManager, ConversationRuntime
 from thyca.conversations.runtime.models import is_blank
@@ -84,6 +93,7 @@ from thyca.skills.sharing import SharingService
 from thyca.tools.gateway.background import BackgroundProcs
 from thyca.tools.mcp import MCPManager, ProcessFactory
 from thyca.tools.task_store import TaskStore
+from thyca.vault import VaultService
 
 __all__ = [
     "ChatApp",
@@ -111,9 +121,12 @@ class ChatApp:
         connect: LLMPort | None = None,
         mcp_factory: ProcessFactory | None = None,
         stderr: TextIO | None = None,
+        vault: VaultService | None = None,
     ) -> None:
         self._root = root
         self._stderr = stderr if stderr is not None else sys.stderr
+        self._vault = vault if vault is not None else VaultService(root)
+        self._vault.ensure_initialized()
 
         require_no_legacy_conversations(Path(root))
         ensure_runtime_store(Path(root))
@@ -149,6 +162,8 @@ class ChatApp:
             self._background,
             soft_timeout_s=cfg.effective_limits().softTimeoutS,
             policy=BotPolicy(),
+            vault=self._vault,
+            spec_override=self._tool_spec_for_bot,
         )
         self._bots = BotRegistry(root)
         self._bots.ensure_thyca()
@@ -186,12 +201,16 @@ class ChatApp:
             room_dm_owner=self._room_dm_owner,
             prune_groups_for_bot=lambda bid: self._conversations_admin.prune_bot_from_groups(bid),
             delete_group=lambda gid: self._conversations_admin.delete_group(gid),
+            vault=self._vault,
+            stop_bot_mcp=self._stop_bot_mcp_on_delete,
         )
         _deps.dm_card_post = self._posting.post_bot_dm_card
         register_admin_tools(self._registry, _deps)
         register_skill_share_tools(self._registry, SharingService(root))
 
         register_channel_tools(self._registry, _deps)
+        register_key_tools(self._registry, _deps)
+        self._admin_deps = _deps
 
         self._channel_registry = ChannelRegistry()
         self._channel_registry.register(WebUIOutboundAdapter(
@@ -216,15 +235,26 @@ class ChatApp:
         self._claim_lock = threading.Lock()
         self._dm_lock = threading.Lock()
         self._mcp_lock = threading.Lock()
+        self._tools_lock = threading.Lock()
         self._stopped = False
         self._thread.start()
         try:
             if not self._ready.wait(timeout=5):
                 raise RuntimeError("mcp loop thread failed to start")
             self._submit(self._mcp.schedule(cfg.mcpServers))
+            schedule_bot = getattr(self._mcp, "schedule_bot_servers", None)
+            if callable(schedule_bot):
+                self._submit(
+                    schedule_bot(self._all_bot_mcp_configs(), vault=self._vault)
+                )
             self._tools = self._registry.to_openai_schema()
             self._mcp_status = ""
             self._act = Act(self._gateway, skills_root=root / "skills")
+            self._vault.subscribe_lock(self._on_vault_lock)
+            self._vault.subscribe_unlock(self._on_vault_unlock)
+            self._vault.subscribe_key_revoked(self._on_vault_key_revoked)
+            self._vault.subscribe_grant_revoked(self._on_vault_grant_revoked)
+            self._vault.subscribe_bot_key_updated(self._on_vault_bot_key_updated)
         except BaseException:
             self.shutdown()
             raise
@@ -296,6 +326,7 @@ class ChatApp:
             turns=self._turns,
             agent_status=self._agent_status,
             skills_root=self.skills_root,
+            mcp_visibility=self._tool_visibility_for,
         ))
 
     def _run_loop(self) -> None:
@@ -348,26 +379,158 @@ class ChatApp:
         fn = getattr(self._mcp, "prompt_summary", None)
         return str(fn()) if callable(fn) else ""
 
-    def _sync_mcp(self, turn_cfg: Config) -> None:
-        """Converge MCP servers to the current config file (hot-reload).
+    def _all_bot_mcp_configs(self) -> dict[str, dict[str, McpServerCfg]]:
+        bot_ids = [
+            doc.card.bot_id
+            for doc in self._bots.list()
+            if doc.ok and doc.card is not None
+        ]
+        return list_all_bot_mcp(self._root, bot_ids)
 
-        `mcpServers` edits apply on the next turn without restarting serve.
-        Per-server failures stay stderr diagnostics and never fail the turn.
-        """
-        with self._mcp_lock:
-            diags, removed = self._submit(self._mcp.sync(turn_cfg.mcpServers))
-            report_spawn_diags(diags, err=self._stderr)
+    def _run_on_mcp_loop(self, coro) -> None:
+        if self._stopped or not self._loop.is_running():
+            coro.close()
+            return
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if running is self._loop:
+            self._loop.create_task(coro)
+            return
+        asyncio.run_coroutine_threadsafe(coro, self._loop).result(timeout=15)
+
+    def _refresh_mcp_registry(self, diags, removed: list[str]) -> None:
+        report_spawn_diags(diags, err=self._stderr)
+        with self._tools_lock:
             for name in removed:
                 self._registry.unregister(name)
             install_mcp_specs(self._registry, self._mcp, err=self._stderr)
             self._tools = self._registry.to_openai_schema()
             self._mcp_status = self._read_mcp_status()
 
+    def _tool_spec_for_bot(self, bot_id: str | None, tool_name: str):
+        mcp = getattr(self, "_mcp", None)
+        fn = getattr(mcp, "tool_spec_for_bot", None) if mcp is not None else None
+        if callable(fn):
+            return fn(bot_id, tool_name)
+        return None
+
+    def _schemas_for_bot(self, bot_id: str) -> dict[str, dict]:
+        mcp = getattr(self, "_mcp", None)
+        fn = getattr(mcp, "schemas_for_bot", None) if mcp is not None else None
+        if callable(fn):
+            return fn(bot_id)
+        return {}
+
+    def _tool_visibility_for(self, bot_id: str) -> tuple[frozenset[str], frozenset[str]]:
+        fn = getattr(self._mcp, "tool_visibility_for", None)
+        if callable(fn):
+            return fn(bot_id)
+        return frozenset(), frozenset()
+
+    def _bot_server_statuses(self, bot_id: str) -> dict[str, dict[str, object]]:
+        fn = getattr(self._mcp, "bot_server_statuses", None)
+        if callable(fn):
+            return fn(bot_id)
+        return {}
+
+    def sync_bot_mcp(self) -> None:
+        """Converge all per-bot MCP servers against ``bots/*/mcp.json`` and the Vault."""
+        if self._stopped or not self._loop.is_running():
+            return
+        sync_bot = getattr(self._mcp, "sync_bot_servers", None)
+        if not callable(sync_bot):
+            return
+        bot_configs = self._all_bot_mcp_configs()
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if running is self._loop:
+            async def _async_sync() -> None:
+                diags, removed = await sync_bot(bot_configs, vault=self._vault)
+                self._refresh_mcp_registry(diags, removed)
+
+            self._loop.create_task(_async_sync())
+            return
+        with self._mcp_lock:
+            diags, removed = self._submit(sync_bot(bot_configs, vault=self._vault))
+            self._refresh_mcp_registry(diags, removed)
+
+    def _on_vault_lock(self, reason: str) -> None:
+        stop_fn = getattr(self._mcp, "stop_vault_dependent_servers", None)
+        if callable(stop_fn):
+            self._run_on_mcp_loop(stop_fn(reason))
+
+    def _on_vault_unlock(self) -> None:
+        self.sync_bot_mcp()
+
+    def _on_vault_key_revoked(
+        self, _owner_bot_id: str, _key_id: str, _grantees: list[str]
+    ) -> None:
+        self.sync_bot_mcp()
+
+    def _on_vault_grant_revoked(
+        self, _owner_bot_id: str, _key_id: str, _grantee_bot_id: str
+    ) -> None:
+        self.sync_bot_mcp()
+
+    def _on_vault_bot_key_updated(self, bot_ids: list[str]) -> None:
+        if self._stopped or not self._loop.is_running():
+            return
+        configs = self._all_bot_mcp_configs()
+        if any(
+            bid in configs or bool(self._bot_server_statuses(bid))
+            for bid in bot_ids
+        ):
+            self.sync_bot_mcp()
+
+    async def _stop_bot_mcp_on_delete(self, bot_id: str) -> None:
+        if self._stopped or not self._loop.is_running():
+            return
+        stop_fn = getattr(self._mcp, "stop_bot_servers", None)
+        if not callable(stop_fn):
+            return
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if running is self._loop:
+            removed = await stop_fn(bot_id, reason="bot_deleted", drop=True)
+            self._refresh_mcp_registry([], removed)
+            return
+        with self._mcp_lock:
+            removed = self._submit(
+                stop_fn(bot_id, reason="bot_deleted", drop=True)
+            )
+            self._refresh_mcp_registry([], removed)
+
+    def _sync_mcp(self, turn_cfg: Config) -> None:
+        """Converge global and per-bot MCP servers to current config and Vault state."""
+        bot_configs = self._all_bot_mcp_configs()
+        sync_bot = getattr(self._mcp, "sync_bot_servers", None)
+        with self._mcp_lock:
+            g_diags, g_removed = self._submit(self._mcp.sync(turn_cfg.mcpServers))
+            if callable(sync_bot):
+                b_diags, b_removed = self._submit(
+                    sync_bot(bot_configs, vault=self._vault)
+                )
+            else:
+                b_diags, b_removed = [], []
+            self._refresh_mcp_registry(
+                [*g_diags, *b_diags], [*g_removed, *b_removed]
+            )
+
+    @property
+    def vault(self) -> VaultService:
+        return self._vault
+
     def _current_cfg(self) -> Config:
         """Re-read the config file each turn so settings changes apply
         without restarting the server (reasoningEffort, model, ...)."""
         try:
-            return load(self._config_file)
+            return load(self._config_file, vault=self._vault)
         except ConfigError:
             return self._cfg
 
@@ -403,12 +566,20 @@ class ChatApp:
                     "read": doc.card.memory.read,
                     "write": doc.card.memory.write,
                 }
+                owned_mcp, foreign_mcp = self._tool_visibility_for(card["id"])
                 card["tools"] = [
                     {
                         "name": (s.get("function") or {}).get("name", ""),
                         "description": (s.get("function") or {}).get("description", ""),
                     }
-                    for s in filtered_tool_schemas(self._tools, doc.card) or []
+                    for s in filtered_tool_schemas(
+                        self._tools,
+                        doc.card,
+                        owned_mcp_tools=owned_mcp,
+                        foreign_mcp_tools=foreign_mcp,
+                        bot_mcp_schemas=self._schemas_for_bot(card["id"]),
+                    )
+                    or []
                 ]
         return cards
 
@@ -432,12 +603,37 @@ class ChatApp:
         try:
             with hold(self._root):
                 try:
-                    cfg = load(self._config_file)
+                    cfg = load(self._config_file, vault=self._vault)
                 except ConfigError:
                     raise SettingsError("bot settings unavailable") from None
                 return _update(self._bots, cfg, bot_id, payload)
         except CoordinationError:
             raise SettingsError("bot settings unavailable") from None
+
+    def bot_mcp(self, bot_id: str) -> dict:
+        """Return one bot's per-bot MCP config (handles intact, raw env masked) and live status."""
+        self._bots.require(bot_id)
+        servers = read_bot_mcp(self._root, bot_id)
+        return {
+            "bot_id": bot_id,
+            "mcpServers": bot_mcp_to_public_dict(servers),
+            "statuses": self._bot_server_statuses(bot_id),
+        }
+
+    def update_bot_mcp(self, bot_id: str, payload: dict) -> dict:
+        """Replace one bot's ``bots/<bot_id>/mcp.json`` and converge its MCP processes."""
+        self._bots.require(bot_id)
+        if not isinstance(payload, dict) or "mcpServers" not in payload:
+            raise BotMcpError("payload must include mcpServers")
+        existing = read_bot_mcp(self._root, bot_id)
+        parsed = parse_bot_mcp_payload(payload["mcpServers"], existing)
+        saved = write_bot_mcp(self._root, bot_id, parsed)
+        self.sync_bot_mcp()
+        return {
+            "bot_id": bot_id,
+            "mcpServers": bot_mcp_to_public_dict(saved),
+            "statuses": self._bot_server_statuses(bot_id),
+        }
 
     def bot_dm(self, bot_id: str) -> dict:
         """The bot's fixed DM conversation (CBE-5): find-or-create, marked.
@@ -750,6 +946,8 @@ class ChatApp:
                 zone=self._zone,
                 injected_connect=connect,
                 mcp_status=self._mcp_status,
+                mcp_visibility=self._tool_visibility_for,
+                mcp_schemas=self._schemas_for_bot,
             )
             trace_id = new_trace_id()
             span_id = new_span_id()
@@ -897,6 +1095,13 @@ class ChatApp:
             if self._loop.is_running():
                 self._loop.call_soon_threadsafe(self._loop.stop)
             self._thread.join(timeout=5)
+            try:
+                self._vault.lock(reason="shutdown")
+            except Exception as exc:
+                print(
+                    f"vault shutdown lock failed: {type(exc).__name__}",
+                    file=self._stderr,
+                )
 
     def trace_store(self) -> ConversationStore:
         """ConversationRuntime store for read-only scan surfaces (e.g. /api/traces)."""

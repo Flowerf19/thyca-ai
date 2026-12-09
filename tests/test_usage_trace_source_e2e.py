@@ -7,6 +7,7 @@ import shutil
 import time
 from pathlib import Path
 from urllib.parse import quote
+from urllib.request import Request, urlopen
 
 import pytest
 from conftest import chromium_binary as _chromium_binary
@@ -24,6 +25,7 @@ from thyca.bots.timeline import WorkspaceTimeline
 from thyca.configs import Config, ModelCfg, ProviderEntry, save
 from thyca.conversations.runtime.manager import ConversationManager
 from thyca.core.protocol import Message, ToolCall
+from thyca.vault import VaultService
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -301,7 +303,10 @@ def _seed_source_fixture(root: Path) -> tuple[str, dict[str, bytes]]:
     provider = ProviderEntry(baseUrl="http://127.0.0.1:1/v1", apiKey="synthetic-source-fixture-key")
     config = Config(providers={"fixture": provider}, defaultProvider="fixture",
                     models={"fixture-model": ModelCfg(provider="fixture")}, defaultModel="fixture-model")
-    save(config, root / "config.json")
+    vault = VaultService(root)
+    vault.unlock("thyca")
+    save(config, root / "config.json", vault=vault)
+    vault.lock(reason="fixture")
     app = ChatApp(root, config, connect=lambda *_args, **_kwargs: None)
     try:
         app._bots.create(BotCard(bot_id="coder", name="Coder", role="Coder", description="Fixture bot.", persona=""))
@@ -351,7 +356,7 @@ def _seed_source_fixture(root: Path) -> tuple[str, dict[str, bytes]]:
                                          "rounds": 2, "usage": {"prompt_tokens": 10, "cached_tokens": 2,
                                          "completion_tokens": 3, "total_tokens": 13}, "cost_usd": 0.125,
                                          "latency_ms": 120}))
-        files = [root / "config.json", root / "auth.json", *sorted((root / "sessions").glob("*.jsonl")),
+        files = [root / "config.json", root / "secrets.db", *sorted((root / "sessions").glob("*.jsonl")),
                  *sorted((root / "bots").glob("**/timeline.jsonl"))]
         baseline = {str(path.relative_to(root)): path.read_bytes() for path in files if path.exists()}
         group_id = group["conversation_id"]
@@ -377,6 +382,15 @@ def _source_cli(chrome: str, tmp_path: Path, mode: str, *, width: int = 1280, he
     url = f"http://127.0.0.1:{port}/ui/trace/index.html?sourceMode={mode}&fixture={token}#groups/{quote(group_id, safe='-_.')}/0"
     try:
         _wait_server(process, port)
+        unlock_req = Request(
+            f"http://127.0.0.1:{port}/api/vault/unlock",
+            data=json.dumps({"passphrase": "thyca"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(unlock_req, timeout=5) as resp:
+            assert resp.status == 200
+        baseline = {name: (root / name).read_bytes() for name in baseline}
         screenshot = tmp_path / f"usage-trace-source-{mode}-{width}x{height}.png"
         result = _browser_e2e(chrome, url, user_data, script, screenshot, width=width, height=height, mobile=mobile)
         after = {name: (root / name).read_bytes() for name in baseline}

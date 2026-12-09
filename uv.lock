@@ -649,6 +649,7 @@ name = "thyca-ai"
 version = "0.88.0.dev4"
 source = { editable = "." }
 dependencies = [
+    { name = "cryptography" },
     { name = "filelock" },
     { name = "httpx" },
     { name = "mcp" },
@@ -665,6 +666,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cryptography", specifier = ">=44,<51" },
     { name = "filelock", specifier = ">=4.2.1,<5" },
     { name = "httpx", specifier = ">=0.27,<1" },
     { name = "mcp", specifier = ">=1.0,<2" },

@@ -33,6 +33,8 @@ class BotTurnScope:
     zone: ZoneInfo
     injected_connect: LLMPort | None = None
     mcp_status: str = ""
+    mcp_visibility: Callable[[str], tuple[frozenset[str], frozenset[str]]] | None = None
+    mcp_schemas: Callable[[str], dict[str, dict]] | None = None
 
 
 @dataclass

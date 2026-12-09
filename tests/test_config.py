@@ -36,6 +36,7 @@ from thyca.configs import (
 from thyca.configs.defaults import DEFAULT_MODEL_MAX_TOKENS, LIMIT_RANGES
 from thyca.configs.store import _atomic_write_json, atomic_write_text
 from thyca.configs.validation import _optional_int
+from thyca.vault import DEFAULT_PASSPHRASE, VaultLockedError, VaultService
 
 
 def test_default_config_valid(tmp_path: Path) -> None:
@@ -593,7 +594,11 @@ def test_empty_config_resolution_fails_clearly() -> None:
         _ = cfg.provider
 
 
-def test_save_splits_keys_to_auth_json(tmp_path: Path) -> None:
+def test_save_splits_keys_to_vault(tmp_path: Path) -> None:
+    from thyca.vault import DEFAULT_PASSPHRASE, VaultService  # noqa: PLC0415 -- reason: focused vault config cutover test
+
+    vault = VaultService(tmp_path, kdf_params={"n": 1024, "r": 8, "p": 1, "dklen": 32})
+    vault.unlock(DEFAULT_PASSPHRASE)
     p = tmp_path / "config.json"
     cfg = Config(
         providers={
@@ -603,22 +608,26 @@ def test_save_splits_keys_to_auth_json(tmp_path: Path) -> None:
         defaultProvider="default",
         defaultModel="m",
     )
-    save(cfg, p)
-    auth_path = tmp_path / "auth.json"
-    assert stat.S_IMODE(auth_path.stat().st_mode) == 0o600
-    auth_raw = json.loads(auth_path.read_text(encoding="utf-8"))
-    assert auth_raw == {
-        "providers": {"default": {"apiKey": "sk-a"}, "second": {"apiKey": "sk-b"}}
-    }
+    save(cfg, p, vault=vault)
+    assert not (tmp_path / "auth.json").exists()
+    vault_path = tmp_path / "secrets.db"
+    assert stat.S_IMODE(vault_path.stat().st_mode) == 0o600
+    assert b"sk-a" not in vault_path.read_bytes()
+    assert b"sk-b" not in vault_path.read_bytes()
     conf_raw = json.loads(p.read_text(encoding="utf-8"))
     assert "apiKey" not in conf_raw["providers"]["default"]
     assert "apiKey" not in conf_raw["providers"]["second"]
     assert "sk-a" not in p.read_text(encoding="utf-8")
     assert "sk-b" not in p.read_text(encoding="utf-8")
-    assert load(p) == cfg
+    assert load(p, vault=vault) == cfg
 
 
-def test_auth_json_wins_over_inline_key(tmp_path: Path) -> None:
+def test_vault_key_wins_over_inline_key(tmp_path: Path) -> None:
+    from thyca.vault import DEFAULT_PASSPHRASE, VaultService  # noqa: PLC0415 -- reason: focused vault config cutover test
+
+    vault = VaultService(tmp_path, kdf_params={"n": 1024, "r": 8, "p": 1, "dklen": 32})
+    vault.unlock(DEFAULT_PASSPHRASE)
+    vault.put_provider_key("default", "sk-vault")
     p = tmp_path / "config.json"
     p.write_text(
         json.dumps(
@@ -632,21 +641,17 @@ def test_auth_json_wins_over_inline_key(tmp_path: Path) -> None:
         ),
         encoding="utf-8",
     )
-    (tmp_path / "auth.json").write_text(
-        json.dumps({"providers": {"default": {"apiKey": "sk-auth"}}}), encoding="utf-8"
-    )
-    assert load(p).providers["default"].api_key() == "sk-auth"
-    save(load(p), p)
-    assert (
-        json.loads((tmp_path / "auth.json").read_text(encoding="utf-8"))["providers"][
-            "default"
-        ]["apiKey"]
-        == "sk-auth"
-    )
+    assert load(p, vault=vault).providers["default"].api_key() == "sk-vault"
+    save(load(p, vault=vault), p, vault=vault)
+    assert vault.get_provider_key("default") == "sk-vault"
     assert "apiKey" not in json.loads(p.read_text(encoding="utf-8"))["providers"]["default"]
 
 
-def test_inline_key_migrates_to_auth_on_save(tmp_path: Path) -> None:
+def test_inline_key_migrates_to_vault_on_save(tmp_path: Path) -> None:
+    from thyca.vault import DEFAULT_PASSPHRASE, VaultService  # noqa: PLC0415 -- reason: focused vault config cutover test
+
+    vault = VaultService(tmp_path, kdf_params={"n": 1024, "r": 8, "p": 1, "dklen": 32})
+    vault.unlock(DEFAULT_PASSPHRASE)
     p = tmp_path / "config.json"
     p.write_text(
         json.dumps(
@@ -661,17 +666,17 @@ def test_inline_key_migrates_to_auth_on_save(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     assert load(p).providers["default"].api_key() == "sk-inline"
-    save(load(p), p)
-    assert (
-        json.loads((tmp_path / "auth.json").read_text(encoding="utf-8"))["providers"][
-            "default"
-        ]["apiKey"]
-        == "sk-inline"
-    )
+    save(load(p), p, vault=vault)
+    assert vault.get_provider_key("default") == "sk-inline"
+    assert not (tmp_path / "auth.json").exists()
     assert "apiKey" not in json.loads(p.read_text(encoding="utf-8"))["providers"]["default"]
 
 
-def test_keyless_save_keeps_live_auth_keys(tmp_path: Path) -> None:
+def test_keyless_save_keeps_live_vault_keys(tmp_path: Path) -> None:
+    from thyca.vault import DEFAULT_PASSPHRASE, VaultService  # noqa: PLC0415 -- reason: focused vault config cutover test
+
+    vault = VaultService(tmp_path, kdf_params={"n": 1024, "r": 8, "p": 1, "dklen": 32})
+    vault.unlock(DEFAULT_PASSPHRASE)
     p = tmp_path / "config.json"
     save(
         Config(
@@ -684,6 +689,7 @@ def test_keyless_save_keeps_live_auth_keys(tmp_path: Path) -> None:
             defaultModel="m",
         ),
         p,
+        vault=vault,
     )
     save(
         Config(
@@ -692,18 +698,23 @@ def test_keyless_save_keeps_live_auth_keys(tmp_path: Path) -> None:
             defaultModel="m",
         ),
         p,
+        vault=vault,
     )
-    auth_raw = json.loads((tmp_path / "auth.json").read_text(encoding="utf-8"))
-    assert auth_raw["providers"]["default"]["apiKey"] == "sk-live"
-    assert load(p).providers["default"].apiKey == "sk-live"
+    assert vault.get_provider_key("default") == "sk-live"
+    assert load(p, vault=vault).providers["default"].apiKey == "sk-live"
 
 
-def test_malformed_auth_json_is_config_error(tmp_path: Path) -> None:
+def test_legacy_auth_json_is_ignored_and_flagged(tmp_path: Path) -> None:
+    from thyca.vault import VaultService  # noqa: PLC0415 -- reason: focused vault config cutover test
+
     p = tmp_path / "config.json"
     save(default_config(), p)
     (tmp_path / "auth.json").write_text("not json", encoding="utf-8")
-    with pytest.raises(ConfigError, match=r"auth\.json"):
-        load(p)
+    loaded = load(p)
+    assert loaded.providers == {}
+    vault = VaultService(tmp_path, kdf_params={"n": 1024, "r": 8, "p": 1, "dklen": 32})
+    assert vault.status().legacy_auth_warning is True
+    assert (tmp_path / "auth.json").exists()
 
 
 def test_missing_auth_json_means_no_keys(
@@ -1095,3 +1106,34 @@ def test_f6_clean_config_loads_silent(tmp_path: Path) -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         load(target)
+
+
+def test_mcp_server_keys_reject_double_underscore(tmp_path: Path) -> None:
+    p = tmp_path / "config.json"
+    raw = default_config().to_dict()
+    raw["mcpServers"] = {"discord__evil": {"command": "python"}}
+    p.write_text(json.dumps(raw), encoding="utf-8")
+    with pytest.raises(ConfigError, match=r"without '__'"):
+        load(p)
+
+
+def test_save_with_locked_vault_fails_closed_even_without_secret_changes(tmp_path: Path) -> None:
+    vault = VaultService(
+        tmp_path, kdf_params={"n": 1024, "r": 8, "p": 1, "dklen": 32}, fail_delay_s=0.0
+    )
+    vault.unlock(DEFAULT_PASSPHRASE)
+    cfg = replace(
+        default_config(),
+        providers={"p": ProviderEntry(baseUrl="https://a.example/v1", apiKey="sk-1")},
+        defaultProvider="p",
+        defaultModel="m1",
+    )
+    cfg_path = tmp_path / "config.json"
+    save(cfg, cfg_path, vault=vault)
+    before = cfg_path.read_text(encoding="utf-8")
+
+    vault.lock()
+    updated = replace(cfg, defaultModel="m2")
+    with pytest.raises(VaultLockedError):
+        save(updated, cfg_path, vault=vault)
+    assert cfg_path.read_text(encoding="utf-8") == before

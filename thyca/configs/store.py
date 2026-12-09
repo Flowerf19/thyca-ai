@@ -14,10 +14,12 @@ from typing import Any
 from filelock import FileLock
 from filelock import Timeout as FileLockTimeout
 
-from .auth import auth_path_for, load_auth_keys, merge_auth_keys
+from thyca.vault import VaultLockedError, VaultService
+
 from .errors import ConfigError
 from .parsing import _parse_dict, _unknown_keys
 from .root import Config
+from .secrets import merge_vault_keys
 from .timeline import TimelineCfg, _system_timezone
 
 GUIDE_NAME = "read_before_config.md"
@@ -75,8 +77,12 @@ def ensure_thyca_dir() -> Path:
     return directory
 
 
-def load(path: Path | None = None) -> Config:
-    """Load a config, creating its default file if it is missing."""
+def load(path: Path | None = None, *, vault: VaultService | None = None) -> Config:
+    """Load a config, creating its default file if it is missing.
+
+    When an unlocked ``vault`` is supplied, encrypted provider keys from
+    ``secrets.db`` are merged into the returned in-memory ``Config``.
+    """
     target = path or config_path()
     if not target.exists():
         return ensure_default(target)
@@ -95,7 +101,9 @@ def load(path: Path | None = None) -> Config:
             f"ignoring unknown config keys: {', '.join(unknown)}",
             stacklevel=2,
         )
-    return merge_auth_keys(config, load_auth_keys(auth_path_for(target)))
+    if vault is not None:
+        return merge_vault_keys(config, vault)
+    return config
 
 
 def ensure_default(path: Path | None = None) -> Config:
@@ -109,13 +117,17 @@ def ensure_default(path: Path | None = None) -> Config:
 
 
 def save(
-    config: Config | None = None, path: Path | None = None, **kwargs: Any
+    config: Config | None = None,
+    path: Path | None = None,
+    *,
+    vault: VaultService | None = None,
+    **kwargs: Any,
 ) -> None:
-    """Write atomically under a lock; never fall back to an unlocked write.
+    """Write ``config.json`` atomically under a lock; never writes secrets to JSON.
 
-    Accepts legacy ``cfg`` keyword for backward compat: ``save(cfg=...)``.
-    ``temporary`` cleanup is intentionally outside the lock so the stale
-    ``.tmp`` is removed even when the lock cannot be acquired.
+    When ``vault`` is supplied, provider API keys are encrypted into
+    ``secrets.db`` (raising ``VaultLockedError`` if the vault is locked) and
+    keys for removed providers are pruned.
     """
     if "cfg" in kwargs:
         if config is not None:
@@ -127,9 +139,7 @@ def save(
     if config is None:
         raise TypeError("save() missing required argument: 'config'")
     target = path or config_path()
-    auth_target = auth_path_for(target)
     temporary = _tmp_path(target)
-    auth_temporary = _tmp_path(auth_target)
     lock_path = _lock_path(target)
 
     try:
@@ -138,13 +148,15 @@ def save(
         else:
             target.parent.mkdir(parents=True, exist_ok=True)
         with FileLock(str(lock_path), timeout=5):
-            live = load_auth_keys(auth_target)
-            providers = {}
-            for pid, entry in config.providers.items():
-                key = entry.apiKey or live.get(pid)
-                if key:
-                    providers[pid] = {"apiKey": key}
-            _atomic_write_json(auth_target, {"providers": providers})
+            if vault is not None:
+                if vault.is_locked():
+                    raise VaultLockedError("vault is locked; unlock before saving config")
+                existing_ids = set(vault.provider_key_presence())
+                for pid, entry in config.providers.items():
+                    if entry.apiKey and vault.get_provider_key(pid) != entry.apiKey:
+                        vault.put_provider_key(pid, entry.apiKey)
+                for removed_pid in existing_ids - set(config.providers):
+                    vault.delete_provider_key(removed_pid)
             _atomic_write_json(target, config.to_dict())
     except FileLockTimeout as error:
         raise ConfigError(f"timed out waiting for config lock: {lock_path}") from error
@@ -153,13 +165,14 @@ def save(
     except OSError as error:
         raise ConfigError(f"cannot write {target}: {error}") from error
     except RuntimeError as error:
+        if type(error).__name__ in ("VaultLockedError", "VaultError", "VaultAuthError", "VaultCorruptError"):
+            raise
         raise ConfigError(f"cannot lock {target}: {error}") from error
     finally:
-        for stale in (temporary, auth_temporary):
-            try:
-                stale.unlink(missing_ok=True)
-            except OSError:
-                pass
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def _tmp_path(target: Path) -> Path:

@@ -39,9 +39,9 @@ Xóa provider còn model thì WebUI hỏi chuyển model sang provider khác (ch
 
 ## 3. Sửa config bằng tay (khi không mở được WebUI)
 
-- Hai file đi cặp: `~/.thyca/config.json` (cấu hình, không secret) và
-  `~/.thyca/auth.json` (chỉ chứa key). Cả hai mode 0600, thư mục 0700.
-  Không commit hai file này, không copy key sang file khác.
+- Hai thành phần đi cặp: `~/.thyca/config.json` (cấu hình, không chứa secret) và
+  `~/.thyca/secrets.db` (két SQLite mã hóa AES-256-GCM bằng mật khẩu chính, mode 0600, thư mục 0700).
+  Không commit hai file này, không copy key sang file text khác.
 - Đọc config hiện tại trước, chỉ đổi đúng chỗ cần đổi.
 - Khung `config.json` (giá trị ví dụ, không có key):
 
@@ -61,38 +61,20 @@ Xóa provider còn model thì WebUI hỏi chuyển model sang provider khác (ch
 }
 ```
 
-- Khung `auth.json`:
-
-```json
-{
-  "providers": {
-    "ten-provider": { "apiKey": "dán-key-của-provider-này" }
-  }
-}
-```
-
 - `baseUrl` phải bắt đầu `http://` hoặc `https://`, không kèm `/models` hay
   `/chat/completions` (Thyca tự nối). Sai định dạng vẫn lưu được nhưng sẽ rớt ở bước Kiểm tra/Test.
 - Mỗi model trong `models` nên ghi rõ `"provider"`. Bỏ trống nghĩa là dùng
   provider mặc định.
-- Xong thì mở chat hoặc `thyca --serve`: lỗi định dạng sẽ báo ngay lúc khởi động.
-  Rồi mở WebUI bấm **Test API** để chắc gọi được thật.
+- Xong thì mở chat hoặc `thyca --serve`: mở khóa két (mật khẩu mặc định là `thyca`, nên đổi mật khẩu riêng) rồi vào WebUI bấm **Test API** để chắc gọi được thật.
 
-## 4. API key nằm ở `auth.json` (ưu tiên từ trên xuống)
+## 4. API key nằm trong két mã hóa `secrets.db` (ưu tiên từ trên xuống)
 
-1. `auth.json`: WebUI lưu key vào đây khi bạn dán key và bấm Lưu. Sửa tay thì
-   mở đúng file này — đừng ghi key vào `config.json` (lần lưu sau sẽ bị gỡ).
-2. Biến môi trường: khi provider không có key trong `auth.json`, Thyca đọc
-   biến có tên trong `apiKeyEnv` (mặc định `THYCA_TOKEN`). Cách này chỉ là
-   dự phòng — bình thường không cần đụng tới bash.
+1. Két mã hóa `secrets.db`: WebUI lưu key provider vào két khi bạn dán key ở trang Provider và bấm Lưu (yêu cầu két đang mở khóa; DEK chỉ nằm trong RAM và tự xóa khi khóa két hoặc tắt máy chủ). Không ghi key trực tiếp vào `config.json`.
+2. Biến môi trường: khi provider không có key trong két, Thyca đọc biến có tên trong `apiKeyEnv` (mặc định `THYCA_TOKEN`) làm dự phòng.
 
-`apiKeyEnv` chỉ là *tên biến*, không phải key. WebUI giấu field này; nếu vẫn
-muốn dùng env cho nhiều provider thì mỗi provider đặt một tên riêng
-(ví dụ `META_KEY`, `OPENROUTER_KEY`), đừng để trùng nhau. Đừng dùng tên
-`OPENAI_API_KEY` để tránh tool khác quét nhầm key của Thyca.
+Đối với chìa khóa tool / MCP của từng bot: mỗi bot sở hữu khóa riêng trong két (Owner) hoặc nhận quyền dùng có giới hạn từ bot khác (Share). Quản lý trong **Hồ sơ → chọn bot → Chìa khóa / MCP riêng** hoặc cấp trực tiếp qua thẻ **Key Box** trong DM riêng của bot; dùng handle `{{key:<key_id>}}` hoặc `{{key:<owner>/<key_id>}}` thay vì dán key thô vào chat hay `mcp.json`.
 
-Không bao giờ in key ra màn hình, log, hay chat. Trang Provider không bao giờ
-trả key về trình duyệt (ô key luôn trống sau khi tải).
+Không bao giờ in key ra màn hình, log, hay chat. Trang Provider không bao giờ trả key về trình duyệt (ô key luôn trống sau khi tải).
 
 ## 5. Kiểu API của provider (Chính hãng & Custom API)
 
@@ -187,6 +169,6 @@ Xem chi tiết lỗi ở 3 nơi (message ở cả 3 là một, không chứa key
 
 ## 10. Quy tắc an toàn (nhớ kỹ)
 
-1. Không in/dán API key ra chat, log, commit, hay file khác ngoài `auth.json`.
-2. Giữ mode 0600 cho `config.json` và `auth.json`, 0700 cho `~/.thyca`.
+1. Không in/dán API key ra chat, log, commit, hay file text ngoài két mã hóa `secrets.db`.
+2. Giữ mode 0600 cho `config.json`, `secrets.db`, `bots/*/mcp.json` và 0700 cho `~/.thyca`.
 3. Sửa xong luôn Test API trước khi báo "xong".

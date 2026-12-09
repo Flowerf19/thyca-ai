@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import getpass
+import os
 import sys
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -17,6 +20,7 @@ from thyca.configs import GUIDE_NAME, ConfigError, ensure_thyca_dir, load, write
 from thyca.conversations.runtime import ConversationError
 from thyca.llms.llm_base import LLMError
 from thyca.memories.facade import MemoryFacade
+from thyca.vault import VaultAuthError, VaultError, VaultService
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -45,12 +49,85 @@ class Cli:
         stdin=None,
         stdout=None,
         stderr=None,
+        secret_prompt: Callable[[str], str] | None = None,
     ) -> None:
         self._thyca_dir = thyca_dir
         self._connect = connect
         self._stdin = stdin if stdin is not None else sys.stdin
         self._stdout = stdout if stdout is not None else sys.stdout
         self._stderr = stderr if stderr is not None else sys.stderr
+        self._secret_prompt = secret_prompt
+
+    def _is_interactive(self) -> bool:
+        if self._secret_prompt is not None:
+            return True
+        isatty = getattr(self._stdin, "isatty", None)
+        return bool(callable(isatty) and isatty())
+
+    def _prompt_secret(self, prompt: str) -> str:
+        if self._secret_prompt is not None:
+            return self._secret_prompt(prompt)
+        return getpass.getpass(prompt, stream=self._stderr)
+
+    def _unlock_cli_vault(self, vault: VaultService, ui: ChatUi) -> bool:
+        vault.ensure_initialized()
+        env_pass = os.environ.get("THYCA_VAULT_PASSPHRASE")
+        if env_pass:
+            try:
+                vault.unlock(env_pass)
+                return True
+            except VaultError as exc:
+                ui.error(f"Vault unlock failed: {exc}")
+                return False
+        if not self._is_interactive():
+            return True
+        status = vault.status()
+        prompt_text = (
+            "Vault passphrase (default 'thyca'): "
+            if status.is_default_passphrase
+            else "Vault passphrase: "
+        )
+        for _ in range(3):
+            try:
+                candidate = self._prompt_secret(prompt_text)
+            except (EOFError, KeyboardInterrupt):
+                return False
+            if not candidate:
+                ui.error("Vault passphrase cannot be empty")
+                continue
+            try:
+                vault.unlock(candidate)
+                return True
+            except VaultAuthError:
+                ui.error("Invalid vault passphrase")
+            except VaultError as exc:
+                ui.error(f"Vault unlock failed: {exc}")
+                return False
+        ui.error("Vault unlock failed after 3 attempts")
+        return False
+
+    def _cli_key_prompt(
+        self,
+        *,
+        bot_id: str,
+        key_id: str,
+        label: str,
+        reason: str,
+        targets: tuple[str, ...],
+    ) -> dict[str, object] | None:
+        print(
+            f"[Key Box] {bot_id} requests {label} ({key_id}) "
+            f"for {', '.join(targets)} — {reason}",
+            file=self._stderr,
+            flush=True,
+        )
+        try:
+            raw = self._prompt_secret(f"Enter secret for {key_id} (blank to deny): ")
+        except (EOFError, KeyboardInterrupt):
+            return {"denied": True}
+        if not raw:
+            return {"denied": True}
+        return {"value": raw, "storage": "vault", "ttl_mode": "persistent"}
 
     def main(self, argv: list[str] | None = None) -> int:
         args = build_parser().parse_args(argv)
@@ -101,15 +178,20 @@ class Cli:
 
         root = self._thyca_dir if self._thyca_dir is not None else Path.home() / ".thyca"
         ui = ChatUi(self._stdout, self._stderr)
+        vault = VaultService(root)
+        if not self._unlock_cli_vault(vault, ui):
+            return 1
         try:
-            cfg = load(root / "config.json")
+            cfg = load(root / "config.json", vault=vault)
         except ConfigError as exc:
             ui.error(str(exc))
             return 1
 
         app = None
         try:
-            app = ChatApp(root, cfg, connect=self._connect, stderr=self._stderr)
+            app = ChatApp(root, cfg, connect=self._connect, stderr=self._stderr, vault=vault)
+            if self._is_interactive() and not vault.is_locked():
+                app._admin_deps.cli_key_prompt = self._cli_key_prompt
             if args.group:
                 app.get_payload(args.group)
                 conversation_id = args.group
@@ -121,6 +203,17 @@ class Cli:
             model = args.model.strip() if args.model else None
             banner_cfg = replace(cfg, defaultModel=model) if model else cfg
             provider = banner_cfg.effective_provider()
+            target_pid = banner_cfg.provider_id_for(banner_cfg.defaultModel)
+            if (
+                self._connect is None
+                and vault.is_locked()
+                and not provider.apiKey
+                and vault.provider_key_presence().get(target_pid, False)
+            ):
+                ui.error(
+                    "Vault is locked. Set THYCA_VAULT_PASSPHRASE or run interactively to unlock."
+                )
+                return 1
 
             def diagnostics(report: dict) -> None:
                 system = report["system"]
@@ -193,8 +286,10 @@ class Cli:
                 return 1
             print(f"stopped {pid}", file=self._stdout)
             return 0
+        vault = VaultService(root)
+        vault.ensure_initialized()
         try:
-            cfg = load(root / "config.json")
+            cfg = load(root / "config.json", vault=vault)
         except ConfigError as exc:
             ui.error(str(exc))
             return 1
@@ -216,14 +311,16 @@ class Cli:
                 ui.error(str(exc))
                 return 1
         try:
+            chat_app = ChatApp(root, cfg, connect=self._connect, stderr=self._stderr)
             run(
                 host="127.0.0.1",
                 port=port,
                 webui=default_webui(),
                 facade=MemoryFacade(root, timezone_name=cfg.timeline.timezone),
-                chat=ChatApp(root, cfg, connect=self._connect, stderr=self._stderr),
+                chat=chat_app,
                 stdout=self._stdout,
                 config_file=root / "config.json",
+                vault=getattr(chat_app, "vault", vault),
             )
         except ServeError as exc:
             ui.error(str(exc))

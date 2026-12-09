@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from pathlib import Path
-from typing import TextIO
+from typing import TYPE_CHECKING, TextIO
 
 from thyca.agents.act import Act
 from thyca.agents.assemble import Assemble
@@ -34,6 +34,9 @@ from thyca.tools.profile_tools import register_profile_tools
 from thyca.tools.registry import ToolRegistry
 from thyca.tools.task_store import TaskStore
 
+if TYPE_CHECKING:
+    from thyca.vault import VaultService
+
 
 def build_tool_registry(
     root: Path, cfg: Config, background: BackgroundProcs, *, facade: MemoryFacade | None = None
@@ -55,10 +58,20 @@ def build_tool_gateway(
     *,
     soft_timeout_s: int,
     policy: Policy | None = None,
+    vault: VaultService | None = None,
+    spec_override=None,
 ) -> ToolGateway:
     """Assemble the execution front door over the registry + engines,
     and register its poll tools (tool_read, tool_kill)."""
-    gateway = ToolGateway(registry, tasks, background, soft_timeout_s=soft_timeout_s, policy=policy)
+    gateway = ToolGateway(
+        registry,
+        tasks,
+        background,
+        soft_timeout_s=soft_timeout_s,
+        policy=policy,
+        vault=vault,
+        spec_override=spec_override,
+    )
     registry.register(tool_read_spec(gateway))
     registry.register(tool_kill_spec(gateway))
     return gateway

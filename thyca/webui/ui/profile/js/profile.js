@@ -52,6 +52,7 @@ let botLimitDefs = BOT_LIMIT_DEFS.map(item => ({ ...item }));
 let botCatalogSeq = 0;
 let botCatalogDirty = false;
 const botCfg = { bot: '', settings: null, seq: 0, loading: false, savingFor: null, error: '' };
+const botVault = { bot: '', keys: null, mcp: null, seq: 0, loading: false, error: '', openKeys: false, openMcp: false, shareTargetKey: '' };
 let botLoadedCfg = null;
 const botDrafts = new Map();
 
@@ -891,6 +892,160 @@ function botFacts(b) {
   ].filter(Boolean);
 }
 
+function parseProfileTargets(raw) {
+  return String(raw || '').split(/[\s,]+/).map(s => s.trim()).filter(Boolean);
+}
+
+function mcpStatusLabel(st) {
+  if (!st) return { text: 'Chưa khởi động', cls: '' };
+  if (st.live) return { text: `Đang chạy (${st.toolCount || 0} tool)`, cls: 'is-ok' };
+  if (st.status === 'vault_locked') return { text: 'Chờ mở khóa két', cls: 'is-warn' };
+  if (st.status === 'key_missing' || st.status === 'key_denied' || st.status === 'key_expired') return { text: 'Chờ chìa khóa', cls: 'is-warn' };
+  return { text: st.status || 'Lỗi', cls: 'is-danger' };
+}
+
+function renderBotKeysBody(botId) {
+  const host = $('#bot-keys-body');
+  const countEl = $('#bot-keys-count');
+  if (!host) return;
+  const data = botVault.bot === botId ? botVault.keys : null;
+  if (!data) {
+    if (countEl) countEl.textContent = '';
+    host.innerHTML = botVault.error
+      ? `<p class="profile-section-empty">${escapeHTML(botVault.error)}</p>`
+      : '<p class="profile-section-empty">Đang tải danh sách chìa khóa…</p>';
+    return;
+  }
+  const owned = Array.isArray(data.owned) ? data.owned : [];
+  const shared = Array.isArray(data.shared) ? data.shared : [];
+  if (countEl) countEl.textContent = `${owned.length} sở hữu · ${shared.length} được chia sẻ`;
+  const peerBots = bots.filter(item => item.id !== botId);
+  const ownedHtml = owned.length
+    ? owned.map(item => {
+        const grants = Array.isArray(item.grants) ? item.grants : [];
+        const grantsHtml = grants.length
+          ? `<ul class="bot-grant-list">${grants.map(g => `<li><span>Chia sẻ cho <strong>${escapeHTML(g.grantee_bot_id)}</strong> · <code>${escapeHTML((g.targets || []).join(', '))}</code></span><button type="button" class="quiet-button profile-section-btn" data-revoke-grant data-key-id="${escapeHTML(item.key_id)}" data-grantee-id="${escapeHTML(g.grantee_bot_id)}">Thu hồi</button></li>`).join('')}</ul>`
+          : '';
+        const shareFormHtml = botVault.shareTargetKey === item.key_id
+          ? `<form class="bot-share-inline" data-bot-share-form data-key-id="${escapeHTML(item.key_id)}" novalidate>
+              <label class="field"><span>Chia sẻ cho bot</span><select data-share-grantee>${peerBots.map(p => `<option value="${escapeHTML(p.id)}">${escapeHTML(p.name)} (${escapeHTML(p.id)})</option>`).join('')}</select></label>
+              <label class="field"><span>Phạm vi (targets)</span><input type="text" data-share-targets value="${escapeHTML((item.targets || []).join(', '))}"></label>
+              <label class="field"><span>Thời hạn</span><select data-share-ttl><option value="">Theo khóa gốc</option><option value="3600">1 giờ</option><option value="28800">8 giờ</option><option value="86400">24 giờ</option><option value="604800">7 ngày</option></select></label>
+              <div class="bot-inline-actions"><button type="submit" class="primary-action">Cấp quyền dùng</button><button type="button" class="quiet-button" data-cancel-share>Hủy</button></div>
+            </form>`
+          : '';
+        return `<article class="bot-key-row">
+          <div class="bot-key-top">
+            <div class="bot-key-meta"><strong>${escapeHTML(item.label || item.key_id)}</strong><code>${escapeHTML(item.handle)}</code><span class="bot-key-pill">${item.storage === 'ram' ? 'Chỉ RAM' : 'Két mã hóa'}</span>${item.expires_at ? `<span class="bot-key-pill">Hết hạn: ${escapeHTML(item.expires_at.slice(0, 16).replace('T', ' '))}</span>` : ''}</div>
+            <div class="bot-key-actions">${peerBots.length ? `<button type="button" class="quiet-button profile-section-btn" data-open-share="${escapeHTML(item.key_id)}">Chia sẻ</button>` : ''}<button type="button" class="quiet-button profile-section-btn is-danger" data-delete-key="${escapeHTML(item.key_id)}">Xóa</button></div>
+          </div>
+          <div class="bot-key-targets">${(item.targets || []).map(t => `<span class="bot-target-chip">${escapeHTML(t)}</span>`).join('')}</div>
+          ${grantsHtml}
+          ${shareFormHtml}
+        </article>`;
+      }).join('')
+    : '<p class="profile-section-empty">Bot này chưa sở hữu chìa khóa nào.</p>';
+  const sharedHtml = shared.length
+    ? shared.map(item => `<article class="bot-key-row is-shared">
+        <div class="bot-key-top">
+          <div class="bot-key-meta"><strong>${escapeHTML(item.label || item.key_id)}</strong><code>${escapeHTML(item.handle)}</code><span class="bot-key-pill">Chủ sở hữu: ${escapeHTML(item.owner_bot_id)}</span><span class="bot-key-pill">Chỉ được dùng</span></div>
+        </div>
+        <div class="bot-key-targets">${(item.targets || []).map(t => `<span class="bot-target-chip">${escapeHTML(t)}</span>`).join('')}</div>
+      </article>`).join('')
+    : '<p class="profile-section-empty">Chưa có chìa khóa nào được chia sẻ cho bot này.</p>';
+  host.innerHTML = `
+    <div class="bot-keyring-group"><p class="bot-keyring-title">Sở hữu (Owner)</p>${ownedHtml}</div>
+    <div class="bot-keyring-group"><p class="bot-keyring-title">Được chia sẻ (Shared — chỉ được dùng)</p>${sharedHtml}</div>
+    <details class="bot-add-box" id="bot-add-key-box">
+      <summary>+ Thêm hoặc cập nhật chìa khóa</summary>
+      <form class="bot-inline-form" id="bot-add-key-form" novalidate>
+        <div class="bot-inline-grid">
+          <label class="field"><span>Mã khóa (key_id)</span><input id="bot-key-id" type="text" autocomplete="off" placeholder="discord_token" required></label>
+          <label class="field"><span>Tên hiển thị</span><input id="bot-key-label" type="text" autocomplete="off" placeholder="Discord Bot Token"></label>
+        </div>
+        <label class="field"><span>Giá trị bí mật</span><div class="bot-secret-row"><input id="bot-key-val" type="password" autocomplete="new-password" placeholder="Dán mã bí mật…" required><button type="button" class="quiet-button profile-section-btn" id="bot-key-val-toggle">Hiện</button></div></label>
+        <label class="field"><span>Phạm vi được phép (targets)</span><input id="bot-key-targets" type="text" autocomplete="off" placeholder="mcp:discord, tool:web_fetch" required></label>
+        <div class="bot-inline-grid">
+          <label class="field"><span>Nơi lưu</span><select id="bot-key-storage"><option value="vault">Két mã hóa</option><option value="ram">Chỉ RAM tạm thời</option></select></label>
+          <label class="field"><span>Thời hạn (TTL)</span><select id="bot-key-ttl"><option value="">Không giới hạn</option><option value="900">15 phút</option><option value="3600">1 giờ</option><option value="28800">8 giờ</option><option value="86400">24 giờ</option><option value="604800">7 ngày</option></select></label>
+        </div>
+        <p class="page-status" id="bot-key-form-status" role="status" hidden></p>
+        <div class="bot-inline-actions"><button type="submit" class="primary-action" id="bot-key-save-btn">Lưu chìa khóa</button></div>
+      </form>
+    </details>`;
+}
+
+function renderBotMcpBody(botId) {
+  const host = $('#bot-mcp-body');
+  const countEl = $('#bot-mcp-count');
+  if (!host) return;
+  const data = botVault.bot === botId ? botVault.mcp : null;
+  if (!data) {
+    if (countEl) countEl.textContent = '';
+    host.innerHTML = botVault.error
+      ? `<p class="profile-section-empty">${escapeHTML(botVault.error)}</p>`
+      : '<p class="profile-section-empty">Đang tải cấu hình MCP riêng…</p>';
+    return;
+  }
+  const servers = data.mcpServers && typeof data.mcpServers === 'object' ? data.mcpServers : {};
+  const statuses = data.statuses && typeof data.statuses === 'object' ? data.statuses : {};
+  const names = Object.keys(servers);
+  if (countEl) countEl.textContent = `${names.length} máy chủ`;
+  const rowsHtml = names.length
+    ? names.map(name => {
+        const cfg = servers[name] || {};
+        const st = mcpStatusLabel(statuses[name]);
+        const envEntries = Object.entries(cfg.env || {});
+        const envHtml = envEntries.length
+          ? `<div class="bot-mcp-env">${envEntries.map(([k, v]) => `<code>${escapeHTML(k)}=${escapeHTML(v || '(ẩn)')}</code>`).join(' ')}</div>`
+          : '';
+        return `<article class="bot-key-row">
+          <div class="bot-key-top">
+            <div class="bot-key-meta"><strong>${escapeHTML(name)}</strong><span class="bot-key-pill ${st.cls}">${escapeHTML(st.text)}</span></div>
+            <div class="bot-key-actions"><button type="button" class="quiet-button profile-section-btn is-danger" data-delete-mcp="${escapeHTML(name)}">Xóa</button></div>
+          </div>
+          <div class="bot-mcp-cmd"><code>${escapeHTML([cfg.command, ...(cfg.args || [])].filter(Boolean).join(' '))}</code></div>
+          ${envHtml}
+        </article>`;
+      }).join('')
+    : '<p class="profile-section-empty">Bot này chưa cấu hình MCP riêng.</p>';
+  host.innerHTML = `
+    ${rowsHtml}
+    <details class="bot-add-box" id="bot-add-mcp-box">
+      <summary>+ Thêm hoặc sửa MCP riêng</summary>
+      <form class="bot-inline-form" id="bot-add-mcp-form" novalidate>
+        <div class="bot-inline-grid">
+          <label class="field"><span>Tên MCP</span><input id="bot-mcp-name" type="text" autocomplete="off" placeholder="discord" required></label>
+          <label class="field"><span>Lệnh chạy (command)</span><input id="bot-mcp-cmd" type="text" autocomplete="off" placeholder="uvx hoặc python3" required></label>
+        </div>
+        <label class="field"><span>Tham số (args — mỗi đối số cách nhau dấu cách hoặc mảng JSON)</span><input id="bot-mcp-args" type="text" autocomplete="off" placeholder="-m thyca_discord_mcp"></label>
+        <label class="field"><span>Biến môi trường (JSON object, hỗ trợ {{key:...}})</span><textarea id="bot-mcp-env" rows="3" spellcheck="false" placeholder='{"DISCORD_TOKEN": "{{key:discord_token}}"}'></textarea></label>
+        <p class="page-status" id="bot-mcp-form-status" role="status" hidden></p>
+        <div class="bot-inline-actions"><button type="submit" class="primary-action" id="bot-mcp-save-btn">Lưu MCP</button></div>
+      </form>
+    </details>`;
+}
+
+async function loadBotSecurity(botId) {
+  const seq = ++botVault.seq;
+  botVault.bot = botId;
+  botVault.loading = true;
+  botVault.error = '';
+  const [keysRes, mcpRes] = await Promise.allSettled([
+    getJson(`/api/bots/${encodeURIComponent(botId)}/keys`),
+    getJson(`/api/bots/${encodeURIComponent(botId)}/mcp`),
+  ]);
+  if (seq !== botVault.seq || state.tab !== botId) return;
+  botVault.loading = false;
+  botVault.keys = keysRes.status === 'fulfilled' ? keysRes.value : null;
+  botVault.mcp = mcpRes.status === 'fulfilled' ? mcpRes.value : null;
+  if (keysRes.status === 'rejected' && mcpRes.status === 'rejected') {
+    botVault.error = keysRes.reason?.message || 'Không tải được dữ liệu bảo mật của bot.';
+  }
+  renderBotKeysBody(botId);
+  renderBotMcpBody(botId);
+}
+
 function renderBotDossier(b) {
   const facts = botFacts(b);
   el.root.innerHTML = `<section class="paper-card profile-bot">
@@ -926,6 +1081,24 @@ function renderBotDossier(b) {
         ${b.persona.trim()
           ? `<article class="markdown-body profile-content">${contentHtml(b.persona)}</article>`
           : '<p class="empty-note"><strong>Chưa có persona.</strong>Bot này chưa có mô tả tính cách.</p>'}
+        <div class="profile-bot-panels" id="bot-security-panels">
+          <details class="profile-section-card" id="bot-keys-panel" data-bot-panel="keys"${botVault.openKeys ? ' open' : ''}>
+            <summary class="profile-section-head">
+              <span class="profile-section-caret" aria-hidden="true">${icon('chevron')}</span>
+              <h3 class="profile-section-title">Chìa khóa</h3>
+              <span class="profile-section-tag" id="bot-keys-count"></span>
+            </summary>
+            <div class="profile-section-content" id="bot-keys-body"><p class="profile-section-empty">Đang tải danh sách chìa khóa…</p></div>
+          </details>
+          <details class="profile-section-card" id="bot-mcp-panel" data-bot-panel="mcp"${botVault.openMcp ? ' open' : ''}>
+            <summary class="profile-section-head">
+              <span class="profile-section-caret" aria-hidden="true">${icon('chevron')}</span>
+              <h3 class="profile-section-title">MCP riêng</h3>
+              <span class="profile-section-tag" id="bot-mcp-count"></span>
+            </summary>
+            <div class="profile-section-content" id="bot-mcp-body"><p class="profile-section-empty">Đang tải cấu hình MCP riêng…</p></div>
+          </details>
+        </div>
       </div>
     </div>
   </section>`;
@@ -937,6 +1110,7 @@ function renderBotDossier(b) {
   } else {
     void loadBotSettings(b.id, botDrafts.get(b.id) || null);
   }
+  void loadBotSecurity(b.id);
 }
 
 function renderUnknownBot(id) {
@@ -1222,12 +1396,14 @@ window.addEventListener('thyca:config-saved', () => {
 el.root.addEventListener('toggle', e => {
   const details = e.target;
   if (!details || details.tagName !== 'DETAILS' || !details.classList?.contains('profile-section-card')) return;
+  if (details.dataset?.botPanel === 'keys') { botVault.openKeys = details.open; return; }
+  if (details.dataset?.botPanel === 'mcp') { botVault.openMcp = details.open; return; }
   const idx = Number(details.dataset?.sectionIndex);
   if (!Number.isInteger(idx)) return;
   if (details.open) state.openSections.add(idx);
   else state.openSections.delete(idx);
 }, true);
-el.root.addEventListener('click', e => {
+el.root.addEventListener('click', async e => {
   const docBtn = e.target.closest('[data-doc]');
   if (docBtn) { selectDoc(docBtn.dataset.doc); return; }
   const modeBtn = e.target.closest('[data-edit-mode]');
@@ -1240,7 +1416,168 @@ el.root.addEventListener('click', e => {
   if (editBtn) { openEdit(editBtn.dataset.edit, editBtn); return; }
   const actionBtn = e.target.closest('[data-action]');
   if (actionBtn?.dataset.action === 'show-shared') { showShared(); return; }
-  if (actionBtn?.dataset.action === 'open-studio') { openBotStudio(state.tab); }
+  if (actionBtn?.dataset.action === 'open-studio') { openBotStudio(state.tab); return; }
+  const valToggle = e.target.closest('#bot-key-val-toggle');
+  if (valToggle) {
+    const inp = $('#bot-key-val');
+    if (inp) {
+      const show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      valToggle.textContent = show ? 'Ẩn' : 'Hiện';
+    }
+    return;
+  }
+  const openShareBtn = e.target.closest('[data-open-share]');
+  if (openShareBtn && state.tab) {
+    botVault.shareTargetKey = botVault.shareTargetKey === openShareBtn.dataset.openShare ? '' : openShareBtn.dataset.openShare;
+    renderBotKeysBody(state.tab);
+    return;
+  }
+  if (e.target.closest('[data-cancel-share]') && state.tab) {
+    botVault.shareTargetKey = '';
+    renderBotKeysBody(state.tab);
+    return;
+  }
+  const revokeBtn = e.target.closest('[data-revoke-grant]');
+  if (revokeBtn && state.tab) {
+    const keyId = revokeBtn.dataset.keyId;
+    const grantee = revokeBtn.dataset.granteeId;
+    revokeBtn.disabled = true;
+    try {
+      await removeJson(`/api/bots/${encodeURIComponent(state.tab)}/keys/${encodeURIComponent(keyId)}/grants/${encodeURIComponent(grantee)}`);
+      toast(`Đã thu hồi quyền dùng ${keyId} của ${grantee}.`);
+      await loadBotSecurity(state.tab);
+    } catch (err) {
+      revokeBtn.disabled = false;
+      toast(err?.message || 'Thu hồi thất bại.');
+    }
+    return;
+  }
+  const delKeyBtn = e.target.closest('[data-delete-key]');
+  if (delKeyBtn && state.tab) {
+    const keyId = delKeyBtn.dataset.deleteKey;
+    if (!window.confirm(`Xóa chìa khóa “${keyId}” của ${state.tab}? Mọi lượt chia sẻ liên quan cũng sẽ bị thu hồi.`)) return;
+    delKeyBtn.disabled = true;
+    try {
+      await removeJson(`/api/bots/${encodeURIComponent(state.tab)}/keys/${encodeURIComponent(keyId)}`);
+      toast(`Đã xóa chìa khóa ${keyId}.`);
+      await loadBotSecurity(state.tab);
+    } catch (err) {
+      delKeyBtn.disabled = false;
+      toast(err?.message || 'Xóa chìa khóa thất bại.');
+    }
+    return;
+  }
+  const delMcpBtn = e.target.closest('[data-delete-mcp]');
+  if (delMcpBtn && state.tab) {
+    const name = delMcpBtn.dataset.deleteMcp;
+    const current = { ...(botVault.mcp?.mcpServers || {}) };
+    delete current[name];
+    delMcpBtn.disabled = true;
+    try {
+      await postJson(`/api/bots/${encodeURIComponent(state.tab)}/mcp`, { mcpServers: current });
+      toast(`Đã xóa MCP riêng “${name}”.`);
+      await loadBotSecurity(state.tab);
+    } catch (err) {
+      delMcpBtn.disabled = false;
+      toast(err?.message || 'Xóa MCP thất bại.');
+    }
+  }
+});
+el.root.addEventListener('submit', async e => {
+  const addKeyForm = e.target.closest('#bot-add-key-form');
+  if (addKeyForm && state.tab) {
+    e.preventDefault();
+    const idEl = $('#bot-key-id'), labelEl = $('#bot-key-label'), valEl = $('#bot-key-val');
+    const targetsEl = $('#bot-key-targets'), storageEl = $('#bot-key-storage'), ttlEl = $('#bot-key-ttl');
+    const stEl = $('#bot-key-form-status'), btn = $('#bot-key-save-btn');
+    const value = valEl ? valEl.value : '';
+    if (valEl) { valEl.value = ''; valEl.type = 'password'; }
+    const keyId = (idEl?.value || '').trim();
+    const targets = parseProfileTargets(targetsEl?.value || '');
+    if (!keyId || !value || !targets.length) {
+      setStatus(stEl, 'Cần nhập đủ mã khóa, giá trị bí mật và ít nhất một target.', 's-error');
+      return;
+    }
+    const ttlSeconds = ttlEl?.value ? Number(ttlEl.value) : null;
+    if (btn) btn.disabled = true;
+    setStatus(stEl, 'Đang mã hóa và lưu…');
+    try {
+      await postJson(`/api/bots/${encodeURIComponent(state.tab)}/keys`, {
+        key_id: keyId,
+        label: (labelEl?.value || '').trim() || keyId,
+        value,
+        targets,
+        storage: storageEl ? storageEl.value : 'vault',
+        ttl_mode: ttlSeconds ? 'fixed' : 'persistent',
+        ttl_seconds: ttlSeconds,
+      });
+      toast(`Đã lưu chìa khóa {{key:${keyId}}}`);
+      await loadBotSecurity(state.tab);
+    } catch (err) {
+      setStatus(stEl, err?.message || 'Lưu chìa khóa thất bại.', 's-error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+    return;
+  }
+  const shareForm = e.target.closest('[data-bot-share-form]');
+  if (shareForm && state.tab) {
+    e.preventDefault();
+    const keyId = shareForm.dataset.keyId;
+    const grantee = shareForm.querySelector('[data-share-grantee]')?.value || '';
+    const targets = parseProfileTargets(shareForm.querySelector('[data-share-targets]')?.value || '');
+    const ttlVal = shareForm.querySelector('[data-share-ttl]')?.value || '';
+    const ttlSeconds = ttlVal ? Number(ttlVal) : null;
+    if (!grantee || !targets.length) { toast('Chọn bot nhận và ít nhất một target.'); return; }
+    try {
+      await postJson(`/api/bots/${encodeURIComponent(state.tab)}/keys/${encodeURIComponent(keyId)}/grants`, {
+        grantee_bot_id: grantee,
+        targets,
+        ttl_seconds: ttlSeconds,
+      });
+      botVault.shareTargetKey = '';
+      toast(`Đã chia sẻ ${keyId} cho ${grantee}.`);
+      await loadBotSecurity(state.tab);
+    } catch (err) {
+      toast(err?.message || 'Chia sẻ thất bại.');
+    }
+    return;
+  }
+  const mcpForm = e.target.closest('#bot-add-mcp-form');
+  if (mcpForm && state.tab) {
+    e.preventDefault();
+    const name = ($('#bot-mcp-name')?.value || '').trim();
+    const command = ($('#bot-mcp-cmd')?.value || '').trim();
+    const argsRaw = ($('#bot-mcp-args')?.value || '').trim();
+    const envRaw = ($('#bot-mcp-env')?.value || '').trim();
+    const stEl = $('#bot-mcp-form-status'), btn = $('#bot-mcp-save-btn');
+    if (!name || !command) { setStatus(stEl, 'Cần nhập tên MCP và lệnh chạy.', 's-error'); return; }
+    let args = [];
+    if (argsRaw) {
+      if (argsRaw.startsWith('[')) {
+        try { args = JSON.parse(argsRaw); } catch { setStatus(stEl, 'Tham số JSON không hợp lệ.', 's-error'); return; }
+      } else {
+        args = argsRaw.split(/\s+/).filter(Boolean);
+      }
+    }
+    let env = {};
+    if (envRaw) {
+      try { env = JSON.parse(envRaw); } catch { setStatus(stEl, 'Biến môi trường phải là JSON object hợp lệ.', 's-error'); return; }
+    }
+    const next = { ...(botVault.mcp?.mcpServers || {}), [name]: { command, args, env } };
+    if (btn) btn.disabled = true;
+    setStatus(stEl, 'Đang lưu cấu hình MCP…');
+    try {
+      await postJson(`/api/bots/${encodeURIComponent(state.tab)}/mcp`, { mcpServers: next });
+      toast(`Đã lưu MCP riêng “${name}”.`);
+      await loadBotSecurity(state.tab);
+    } catch (err) {
+      setStatus(stEl, err?.message || 'Lưu MCP thất bại.', 's-error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
 });
 
 function applyRoute(nextTab = state.tab, hash = decodeHash()) {

@@ -100,9 +100,9 @@ def _parse_mcp_servers(raw: Any) -> dict[str, McpServerCfg]:
     for name, value in raw.items():
         if not isinstance(name, str) or not name.strip():
             raise ConfigError("mcpServers keys must be non-empty strings")
-        if re.fullmatch(r"[A-Za-z0-9_-]+", name) is None:
+        if re.fullmatch(r"[A-Za-z0-9_-]+", name) is None or "__" in name:
             raise ConfigError(
-                f"mcpServers[{name!r}] must match [A-Za-z0-9_-]+"
+                f"mcpServers[{name!r}] must match [A-Za-z0-9_-]+ without '__'"
             )
         if not isinstance(value, dict):
             raise ConfigError(f"mcpServers[{name!r}] must be an object")

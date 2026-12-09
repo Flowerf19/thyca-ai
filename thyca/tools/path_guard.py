@@ -15,6 +15,15 @@ from thyca.skills.sharing import (
     validate_skill_write_path,
 )
 
+_VAULT_FILES = frozenset({
+    "secrets.db",
+    "secrets.db-wal",
+    "secrets.db-shm",
+    "secrets.db.lock",
+    "config_revision.key",
+    "auth.json",
+})
+
 
 def absolutize(value: str) -> Path:
     """~-expand + lexically normalize, without touching the filesystem.
@@ -88,17 +97,21 @@ class PathGuard:
             except ValueError as exc:
                 raise PathDenied(f"write denied: {target}: {exc}") from exc
             return target
+        if self._vault_protected(target) or self._vault_protected(lexical):
+            raise PathDenied(f"write denied: {target}")
         if self._blocked(target):
             raise PathDenied(f"write denied: {target}")
         return target
 
     def deny_read(self, path: str) -> Path:
-        """Resolve a read target, refusing bot-sensitive files to child bots."""
+        """Resolve a read target, refusing vault/secret and bot-sensitive files."""
         target = self.resolve(path)
         try:
             lexical = self._lexical_abs(path)
         except ValueError:
             lexical = target
+        if self._vault_protected(target) or self._vault_protected(lexical):
+            raise PathDenied(f"read denied: {target}")
 
         ref_lex, ref_res = self._skill_refs_for(lexical, target)
         if not skill_refs_match(ref_lex, ref_res):
@@ -178,6 +191,24 @@ class PathGuard:
         if len(parts) >= 2 and parts[-1] == "USER.md":
             return True
         return len(parts) >= 2 and parts[1] == "workspace"
+
+    def _vault_protected(self, target: Path) -> bool:
+        """Encrypted vault DB, revision HMAC key, legacy auth, and per-bot MCP configs
+        are off-limits to file tools for every bot (including system bot thyca)."""
+        root = self.thyca_dir
+        try:
+            rel = target.relative_to(root)
+        except ValueError:
+            return False
+        if len(rel.parts) == 1 and rel.parts[0] in _VAULT_FILES:
+            return True
+        if (
+            len(rel.parts) == 3
+            and rel.parts[0] == "bots"
+            and (rel.parts[2] == "mcp.json" or rel.parts[2].startswith("mcp.json."))
+        ):
+            return True
+        return target.name.startswith("secrets.db")
 
     def _bot_sensitive(self, target: Path) -> bool:
         """Team-control files a non-system bot must never touch.

@@ -1,7 +1,9 @@
 """Bot lifecycle tools: create / pause / delete / restore / edit_card / stop."""
 from __future__ import annotations
 
+import inspect
 import json
+import sys
 from dataclasses import replace
 
 from thyca.bots.card import (
@@ -221,6 +223,26 @@ def _delete_spec(deps: AdminDeps) -> ToolSpec:
             if pruned or dissolved:
                 return f"bot_delete failed: {exc} (bot already left {len(pruned) + len(dissolved)} groups)"
             return f"bot_delete failed: {exc}"
+        vault = getattr(deps, "vault", None)
+        if vault is not None:
+            try:
+                vault.purge_bot(bot_id)
+            except Exception as exc:
+                print(
+                    f"bot_delete vault purge failed for {bot_id}: {type(exc).__name__}",
+                    file=sys.stderr,
+                )
+        stop_bot_mcp = getattr(deps, "stop_bot_mcp", None)
+        if callable(stop_bot_mcp):
+            try:
+                outcome = stop_bot_mcp(bot_id)
+                if inspect.isawaitable(outcome):
+                    await outcome
+            except Exception as exc:
+                print(
+                    f"bot_delete mcp teardown failed for {bot_id}: {type(exc).__name__}",
+                    file=sys.stderr,
+                )
         return json.dumps(
             {"ok": True, "bot_id": bot_id, "private_memories_removed": removed,
              "groups_pruned": len(pruned), "groups_dissolved": len(dissolved)},

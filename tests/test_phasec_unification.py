@@ -123,8 +123,12 @@ def test_bot_and_operation_model_precedence_reaches_chat_and_compaction(
             ),
         },
     )
-    save(cfg, tmp_path / "config.json")
-    app = ChatApp(tmp_path, load(tmp_path / "config.json"))
+    from thyca.vault import DEFAULT_PASSPHRASE, VaultService  # noqa: PLC0415 -- reason: focused vault setup
+
+    vault = VaultService(tmp_path, kdf_params={"n": 1024, "r": 8, "p": 1, "dklen": 32})
+    vault.unlock(DEFAULT_PASSPHRASE)
+    save(cfg, tmp_path / "config.json", vault=vault)
+    app = ChatApp(tmp_path, load(tmp_path / "config.json", vault=vault), vault=vault)
     captured_providers = []
     captured_builds = []
     captured_compactions = []

@@ -71,6 +71,7 @@ async function getJson(url, options) {
 const postJson = (url, payload) => getJson(url, {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
 });
+const removeJson = (url) => getJson(url, { method: 'DELETE' });
 
 function toast(text) {
   const el = $('#toast'); if (!el) return;

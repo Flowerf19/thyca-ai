@@ -7,7 +7,7 @@ from thyca.memories.identity import current_bot_id
 class AdminDeps:
     """Everything admin handlers need (wired once by ChatApp)."""
 
-    def __init__(self, bots, runtime, facade_fn, dm_post=None, card_post=None, room_post=None, dm_resolve=None, channel_actions=None, room_bots=None, room_dm_owner=None, prune_groups_for_bot=None, delete_group=None) -> None:
+    def __init__(self, bots, runtime, facade_fn, dm_post=None, card_post=None, room_post=None, dm_resolve=None, channel_actions=None, room_bots=None, room_dm_owner=None, prune_groups_for_bot=None, delete_group=None, vault=None, cli_key_prompt=None, stop_bot_mcp=None) -> None:
         self.channel_actions = channel_actions
         self.bots = bots
         self.runtime = runtime
@@ -21,6 +21,9 @@ class AdminDeps:
         self.room_dm_owner = room_dm_owner
         self.prune_groups_for_bot = prune_groups_for_bot
         self.delete_group = delete_group
+        self.vault = vault
+        self.cli_key_prompt = cli_key_prompt
+        self.stop_bot_mcp = stop_bot_mcp
 
 
 def _caller() -> str | None:

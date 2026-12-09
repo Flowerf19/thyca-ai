@@ -56,6 +56,7 @@ class Execution:
         "listeners",
         "owner",
         "proc",
+        "scrub_map",
         "started",
         "status",
         "tool",
@@ -73,6 +74,7 @@ class Execution:
         self.entry: _TrackedTask | None = None
         self.proc: _BgProc | None = None
         self.exposed = False
+        self.scrub_map: dict[str, str] = {}
         self.listeners: list[Callable[[Execution], None]] = []
 
     def attach_proc(self, proc: _BgProc) -> None:

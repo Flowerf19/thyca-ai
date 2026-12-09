@@ -141,12 +141,21 @@ class BotPostingService:
                 ):
                     return {"ok": True, "conversation_id": dm["conversation_id"],
                             "deduped": True}
+        req_id = card.get("request_id") if isinstance(card, dict) else None
+        if isinstance(req_id, str) and req_id:
+            for m in reversed(list(room.current.messages)):
+                m_card = (m.meta or {}).get("card") or {}
+                if m_card.get("request_id") == req_id:
+                    return {"ok": True, "conversation_id": dm["conversation_id"],
+                            "deduped": True}
         room.append(Message(
             role="assistant",
             content=card.get("title", "question"),
             meta={"bot_id": bot_id, "kind": "card", "card": dict(card),
                   **self.display_meta(bot_id)},
         ))
+        card_type = card.get("type") if isinstance(card, dict) else None
+        self._deps.agent_status.note_card_posted(bot_id, dm["conversation_id"], card_type)
         return {"ok": True, "conversation_id": dm["conversation_id"]}
 
     def post_bot_room_message(self, bot_id: str, text: str,

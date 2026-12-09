@@ -30,16 +30,20 @@ from thyca.configs import (
     merge_saved_keys,
     save,
 )
-from thyca.configs.auth import auth_path_for, load_auth_keys
 from thyca.configs.coordination import CoordinationError, hold
 from thyca.llms.llm_base import ChatReply
 from thyca.memories.facade import MemoryFacade
 from thyca.serve import default_webui, make_server
+from thyca.vault import DEFAULT_PASSPHRASE, VaultService
 
 WEBUI = default_webui()
+_FAST_KDF = {"n": 1024, "r": 8, "p": 1, "dklen": 32}
 
 
-def _start(tmp_path: Path):
+def _start(tmp_path: Path, *, unlock: bool = True):
+    vault = VaultService(tmp_path, kdf_params=_FAST_KDF)
+    if unlock:
+        vault.unlock(DEFAULT_PASSPHRASE)
     save(default_config(), tmp_path / "config.json")
     facade = MemoryFacade(tmp_path, timezone_name="Asia/Ho_Chi_Minh")
     httpd = make_server(
@@ -48,6 +52,7 @@ def _start(tmp_path: Path):
         webui=WEBUI,
         facade=facade,
         config_file=tmp_path / "config.json",
+        vault=vault,
     )
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
@@ -114,7 +119,10 @@ def test_status_reflects_key(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     httpd, thread = _start(tmp_path)
     try:
         status, body = _call(httpd, "/api/config/status")
-        assert status == 200 and body == {"ready": False, "version": __version__}
+        assert status == 200
+        assert body["ready"] is False
+        assert body["version"] == __version__
+        assert body["vault"]["locked"] is False
     finally:
         _stop(httpd, thread)
 
@@ -150,7 +158,7 @@ def test_config_post_saves_and_keeps_key(tmp_path: Path) -> None:
         values["defaultModel"] = "gpt-5.6-luna"
         status, body = _call(httpd, "/api/config", method="POST", data=values)
         assert status == 200 and body == {"ok": True, "ready": True}
-        saved = load(tmp_path / "config.json")
+        saved = load(tmp_path / "config.json", vault=httpd.vault)
         assert saved.providers["default"].apiKey == "sk-live-123"
         assert saved.defaultModel == "gpt-5.6-luna"
     finally:
@@ -179,7 +187,7 @@ def test_config_post_empty_key_keeps_old(tmp_path: Path) -> None:
         values2["providers"]["default"]["apiKey"] = ""
         status, body = _call(httpd, "/api/config", method="POST", data=values2)
         assert status == 200 and body["ok"] is True
-        saved = load(tmp_path / "config.json")
+        saved = load(tmp_path / "config.json", vault=httpd.vault)
         assert saved.providers["default"].apiKey == "sk-first"
         assert saved.defaultModel == "m-2"
     finally:
@@ -209,7 +217,7 @@ def test_config_post_omitted_key_keeps_old(tmp_path: Path) -> None:
         del values2["providers"]["default"]["apiKey"]
         status, body = _call(httpd, "/api/config", method="POST", data=values2)
         assert status == 200 and body["ok"] is True
-        saved = load(tmp_path / "config.json")
+        saved = load(tmp_path / "config.json", vault=httpd.vault)
         assert saved.providers["default"].apiKey == "sk-first"
         assert saved.defaultModel == "m-2"
     finally:
@@ -467,11 +475,12 @@ def test_config_post_two_providers_keys_stay_isolated(tmp_path: Path) -> None:
         values["defaultModel"] = "model-b"
         status, body = _call(httpd, "/api/config", method="POST", data=values)
         assert status == 200 and body["ok"] is True
-        saved = load(tmp_path / "config.json")
+        saved = load(tmp_path / "config.json", vault=httpd.vault)
         assert saved.providers["second"].api_key() == "sk-b"
         assert saved.effective_provider_for("model-b").baseUrl == "https://b.example/v1"
-        auth_raw = json.loads((tmp_path / "auth.json").read_text(encoding="utf-8"))
-        assert auth_raw["providers"]["second"]["apiKey"] == "sk-b"
+        assert not (tmp_path / "auth.json").exists()
+        assert httpd.vault.get_provider_key("second") == "sk-b"
+        assert b"sk-b" not in (tmp_path / "secrets.db").read_bytes()
         conf_text = (tmp_path / "config.json").read_text(encoding="utf-8")
         assert "sk-a" not in conf_text and "sk-b" not in conf_text
         _, got2 = _call(httpd, "/api/config")
@@ -479,7 +488,7 @@ def test_config_post_two_providers_keys_stay_isolated(tmp_path: Path) -> None:
         assert got2["meta"]["providers"] == {"default": True, "second": True}
         status2, _ = _call(httpd, "/api/config", method="POST", data=got2["values"])
         assert status2 == 200
-        saved2 = load(tmp_path / "config.json")
+        saved2 = load(tmp_path / "config.json", vault=httpd.vault)
         assert saved2.providers["default"].api_key() == "sk-a"
         assert saved2.providers["second"].api_key() == "sk-b"
     finally:
@@ -777,7 +786,7 @@ def test_config_post_explicit_null_key_keeps_old(tmp_path: Path) -> None:
         values2["providers"]["default"]["apiKey"] = None
         status, body = _call(httpd, "/api/config", method="POST", data=values2)
         assert status == 200 and body["ok"] is True
-        saved = load(tmp_path / "config.json")
+        saved = load(tmp_path / "config.json", vault=httpd.vault)
         assert saved.providers["default"].apiKey == "sk-first"
     finally:
         _stop(httpd, thread)
@@ -818,7 +827,8 @@ def test_x4_merge_saved_keys_single_home() -> None:
 
 
 def _start_config_server(tmp_path: Path):
-
+    vault = VaultService(tmp_path, kdf_params=_FAST_KDF)
+    vault.unlock(DEFAULT_PASSPHRASE)
     save(default_config(), tmp_path / "config.json")
     facade = MemoryFacade(tmp_path, timezone_name="Asia/Ho_Chi_Minh")
     httpd = make_server(
@@ -827,6 +837,7 @@ def _start_config_server(tmp_path: Path):
         webui=default_webui(),
         facade=facade,
         config_file=tmp_path / "config.json",
+        vault=vault,
     )
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
@@ -856,6 +867,8 @@ def _start_guarded(tmp_path: Path, *, models: dict, bots: dict | None = None,
     so the guard scans the fixture inventory, never the live home dir."""
 
 
+    vault = VaultService(tmp_path, kdf_params=_FAST_KDF)
+    vault.unlock(DEFAULT_PASSPHRASE)
     cfg = replace(
         default_config(),
         providers={"alpha": ProviderEntry(baseUrl="https://alpha.invalid/v1", apiKey="k")},
@@ -863,7 +876,7 @@ def _start_guarded(tmp_path: Path, *, models: dict, bots: dict | None = None,
         defaultModel=default_model,
         models={name: ModelCfg(**spec) for name, spec in models.items()},
     )
-    save(cfg, tmp_path / "config.json")
+    save(cfg, tmp_path / "config.json", vault=vault)
     if bots is not None:
         reg = BotRegistry(tmp_path)
         reg.ensure_thyca()
@@ -878,6 +891,7 @@ def _start_guarded(tmp_path: Path, *, models: dict, bots: dict | None = None,
     httpd = make_server(
         host="127.0.0.1", port=0, webui=WEBUI, facade=facade, chat=None,
         config_file=tmp_path / "config.json",
+        vault=vault,
     )
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
@@ -957,6 +971,8 @@ def _start_guarded_chat(tmp_path: Path, *, models: dict, bots: dict,
         async def chat(self, messages, tools=None):
             return ChatReply(content="unused")
 
+    vault = VaultService(tmp_path, kdf_params=_FAST_KDF)
+    vault.unlock(DEFAULT_PASSPHRASE)
     cfg = replace(
         default_config(),
         providers={"alpha": ProviderEntry(baseUrl="https://alpha.invalid/v1", apiKey="k")},
@@ -964,8 +980,8 @@ def _start_guarded_chat(tmp_path: Path, *, models: dict, bots: dict,
         defaultModel=default_model,
         models={name: ModelCfg(**spec) for name, spec in models.items()},
     )
-    save(cfg, tmp_path / "config.json")
-    app = ChatApp(tmp_path, load(tmp_path / "config.json"), connect=IdleLLM())
+    save(cfg, tmp_path / "config.json", vault=vault)
+    app = ChatApp(tmp_path, load(tmp_path / "config.json", vault=vault), connect=IdleLLM(), vault=vault)
     for bot_id, model_id in bots.items():
         app._bots.create(BotCard(
             bot_id=bot_id, name=bot_id, role="R", description="d", persona="p",
@@ -1336,7 +1352,7 @@ def test_config_get_snapshot_cannot_be_split_by_post(tmp_path: Path, monkeypatch
         paused_once = []
         real_revision = config_api._config_revision
 
-        def hooked(config_file, root):
+        def hooked(config_file, root, *args, **kwargs):
             with gate:
                 first = not paused_once
                 if first:
@@ -1344,7 +1360,7 @@ def test_config_get_snapshot_cannot_be_split_by_post(tmp_path: Path, monkeypatch
             if first:
                 entered.set()
                 assert release.wait(timeout=10)
-            return real_revision(config_file, root)
+            return real_revision(config_file, root, *args, **kwargs)
 
         outcomes: dict = {}
 
@@ -1512,15 +1528,14 @@ def test_config_concurrent_key_only_saves_conflict_safely(tmp_path: Path) -> Non
         assert not first.is_alive() and not second.is_alive()
         assert fetched["a"] == fetched["b"]
         assert sorted(code for code in (outcomes["a"][0], outcomes["b"][0])) == [200, 409]
-        stored = load_auth_keys(auth_path_for(tmp_path / "config.json"))
-        assert stored.get("alpha") in ("kA", "kB")
+        assert httpd.vault.get_provider_key("alpha") in ("kA", "kB")
         "b" if outcomes["a"][0] == 200 else "a"
         _, got = _call(httpd, "/api/config")
         values = dict(got["values"])
         values["baseRevision"] = got["revision"]
         values["providers"] = {"alpha": {"baseUrl": "https://alpha.invalid/v1", "apiKey": "k-retry"}}
         assert _call(httpd, "/api/config", method="POST", data=values)[0] == 200
-        assert load_auth_keys(auth_path_for(tmp_path / "config.json"))["alpha"] == "k-retry"
+        assert httpd.vault.get_provider_key("alpha") == "k-retry"
     finally:
         _stop_guarded(httpd, thread)
 
@@ -1824,3 +1839,70 @@ def test_providers_test_dispatches_anthropic_and_google(tmp_path: Path) -> None:
         gstub.shutdown()
         gthread.join(timeout=2)
         gstub.server_close()
+
+
+def test_locked_vault_returns_423_on_config_post_and_provider_probes(tmp_path: Path) -> None:
+    httpd, thread = _start(tmp_path, unlock=False)
+    try:
+        status, body = _call(httpd, "/api/config/status")
+        assert status == 200
+        assert body["ready"] is False
+        assert body["vault"]["locked"] is True
+        assert body["vault"]["isDefaultPassphrase"] is True
+
+        _, got = _call(httpd, "/api/config")
+        post_status, post_body = _call(httpd, "/api/config", method="POST", data=got["values"])
+        assert post_status == 423
+        assert post_body["code"] == "vault_locked"
+
+        ver_status, ver_body = _call(
+            httpd,
+            "/api/onboarding/verify",
+            method="POST",
+            data={"baseUrl": "https://a.example/v1"},
+        )
+        assert ver_status == 423
+        assert ver_body["code"] == "vault_locked"
+
+        test_status, test_body = _call(
+            httpd,
+            "/api/providers/test",
+            method="POST",
+            data={"providerId": "default", "model": "m"},
+        )
+        assert test_status == 423
+        assert test_body["code"] == "vault_locked"
+    finally:
+        _stop(httpd, thread)
+
+
+def test_config_get_masks_raw_mcp_env_but_keeps_handles_and_roundtrips(tmp_path: Path) -> None:
+    httpd, thread = _start(tmp_path)
+    try:
+        from thyca.configs import McpServerCfg  # noqa: PLC0415 -- reason: focused MCP env masking test
+
+        cfg = replace(
+            default_config(),
+            mcpServers={
+                "demo": McpServerCfg(
+                    command="python3",
+                    args=["demo.py"],
+                    env={"SECRET_RAW": "top-secret-raw", "HANDLE_REF": "{{key:demo_tok}}"},
+                )
+            },
+        )
+        save(cfg, tmp_path / "config.json", vault=httpd.vault)
+        status, got = _call(httpd, "/api/config")
+        assert status == 200
+        env = got["values"]["mcpServers"]["demo"]["env"]
+        assert env["SECRET_RAW"] == ""
+        assert env["HANDLE_REF"] == "{{key:demo_tok}}"
+        assert "top-secret-raw" not in json.dumps(got)
+
+        post_status, _ = _call(httpd, "/api/config", method="POST", data=got["values"])
+        assert post_status == 200
+        reloaded = load(tmp_path / "config.json", vault=httpd.vault)
+        assert reloaded.mcpServers["demo"].env["SECRET_RAW"] == "top-secret-raw"
+        assert reloaded.mcpServers["demo"].env["HANDLE_REF"] == "{{key:demo_tok}}"
+    finally:
+        _stop(httpd, thread)

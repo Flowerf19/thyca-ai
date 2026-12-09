@@ -25,7 +25,7 @@ from thyca.conversations.runtime import ConversationCorrupt, ConversationNotFoun
 from thyca.conversations.store.contracts import ConversationStoreError
 from thyca.core.conversation import ConversationRef
 from thyca.memories.facade import MemoryFacade
-from thyca.serve import config_api
+from thyca.serve import config_api, vault_api
 from thyca.serve.bot_settings_api import bot_settings_get, bot_settings_post
 from thyca.serve.conversations_api import (
     bot_dm,
@@ -62,11 +62,13 @@ from thyca.serve.trace_api import (
     trace_list_payload,
     trace_stats_payload,
 )
+from thyca.vault import VaultService
 
 if TYPE_CHECKING:
     from thyca.app.chat_app import ChatApp
 
 _BOT = r"([a-z0-9]+(?:-[a-z0-9]+)*)"
+_KEY_ID = r"([a-z0-9][a-z0-9_.-]{0,63})"
 _GROUP = r"(group-[0-9a-f]{32})"
 _TRACE_RE = re.compile(r"^/api/traces$")
 _TRACE_STATS_RE = re.compile(r"^/api/traces/stats$")
@@ -94,6 +96,15 @@ _BOT_EXCHANGE_THREAD_RE = re.compile(
     rf"^/api/bots/{_BOT}/exchanges/{_BOT}$"
 )
 _BOT_SETTINGS_RE = re.compile(rf"^/api/bots/{_BOT}/settings$")
+_BOT_KEYS_RE = re.compile(rf"^/api/bots/{_BOT}/keys$")
+_BOT_KEY_RE = re.compile(rf"^/api/bots/{_BOT}/keys/{_KEY_ID}$")
+_BOT_KEY_GRANTS_RE = re.compile(rf"^/api/bots/{_BOT}/keys/{_KEY_ID}/grants$")
+_BOT_KEY_GRANT_RE = re.compile(rf"^/api/bots/{_BOT}/keys/{_KEY_ID}/grants/{_BOT}$")
+_BOT_KEY_FULFILL_RE = re.compile(rf"^/api/bots/{_BOT}/keys/fulfill$")
+_BOT_KEY_DENY_RE = re.compile(rf"^/api/bots/{_BOT}/keys/deny$")
+_BOT_SHARE_APPROVE_RE = re.compile(rf"^/api/bots/{_BOT}/keys/share/approve$")
+_BOT_SHARE_DENY_RE = re.compile(rf"^/api/bots/{_BOT}/keys/share/deny$")
+_BOT_MCP_RE = re.compile(rf"^/api/bots/{_BOT}/mcp$")
 def _body_cap() -> int:
     from thyca.app.turn_options import TEXT_MAX  # noqa: PLC0415 -- reason: serve/ lazy app import boundary
 
@@ -125,7 +136,21 @@ def make_handler(
     facade: MemoryFacade,
     chat: ChatApp | None,
     config_file: Path | None = None,
+    vault: VaultService | None = None,
 ) -> type[BaseHTTPRequestHandler]:
+    vault_root = (
+        config_file.parent
+        if config_file is not None
+        else getattr(facade, "thyca_dir", None)
+    )
+    vault_svc = (
+        vault
+        if vault is not None
+        else getattr(chat, "vault", None)
+        if chat is not None
+        else (VaultService(vault_root) if vault_root is not None else None)
+    )
+
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
@@ -138,10 +163,16 @@ def make_handler(
                 self._stats(bot_id)
                 return
             if path == "/api/config/status":
-                config_api.config_status(self, config_file)
+                config_api.config_status(self, config_file, vault=vault_svc)
                 return
             if path == "/api/config":
-                config_api.config_get(self, config_file)
+                config_api.config_get(self, config_file, vault=vault_svc)
+                return
+            if path == "/api/vault/status":
+                if vault_svc is None:
+                    self._json(503, {"error": "vault unavailable"})
+                    return
+                vault_api.vault_status_get(self, vault_svc)
                 return
             if path == "/api/conversations":
                 conversation_list(self, chat, parsed.query)
@@ -180,6 +211,20 @@ def make_handler(
             match = _BOT_SETTINGS_RE.fullmatch(path)
             if match:
                 bot_settings_get(self, chat, match.group(1))
+                return
+            match = _BOT_KEYS_RE.fullmatch(path)
+            if match:
+                if vault_svc is None:
+                    self._json(503, {"error": "vault unavailable"})
+                    return
+                vault_api.bot_keys_get(self, vault_svc.root, vault_svc, match.group(1))
+                return
+            match = _BOT_MCP_RE.fullmatch(path)
+            if match:
+                if vault_svc is None:
+                    self._json(503, {"error": "vault unavailable"})
+                    return
+                vault_api.bot_mcp_get(self, vault_svc.root, chat, match.group(1))
                 return
             if _TRACE_STATS_RE.fullmatch(path):
                 self._trace_stats(parsed.query)
@@ -221,13 +266,34 @@ def make_handler(
                 self._memory_post("forget")
                 return
             if path == "/api/config":
-                config_api.config_post(self, config_file)
+                config_api.config_post(self, config_file, vault=vault_svc)
                 return
             if path == "/api/onboarding/verify":
-                config_api.onboarding_verify(self, config_file)
+                config_api.onboarding_verify(self, config_file, vault=vault_svc)
                 return
             if path == "/api/providers/test":
-                config_api.providers_test(self, config_file)
+                config_api.providers_test(self, config_file, vault=vault_svc)
+                return
+            if path in (
+                "/api/vault/unlock",
+                "/api/vault/lock",
+                "/api/vault/passphrase",
+                "/api/vault/settings",
+                "/api/vault/reset",
+            ):
+                if vault_svc is None:
+                    self._json(503, {"error": "vault unavailable"})
+                    return
+                if path == "/api/vault/unlock":
+                    vault_api.vault_unlock_post(self, vault_svc)
+                elif path == "/api/vault/lock":
+                    vault_api.vault_lock_post(self, vault_svc)
+                elif path == "/api/vault/passphrase":
+                    vault_api.vault_passphrase_post(self, vault_svc)
+                elif path == "/api/vault/settings":
+                    vault_api.vault_settings_post(self, vault_svc)
+                else:
+                    vault_api.vault_reset_post(self, vault_svc)
                 return
             if path == "/api/memory/reinforce":
                 self._memory_post("reinforce")
@@ -252,6 +318,67 @@ def make_handler(
             match = _BOT_SETTINGS_RE.fullmatch(path)
             if match:
                 bot_settings_post(self, chat, match.group(1))
+                return
+            match = _BOT_KEY_FULFILL_RE.fullmatch(path)
+            if match:
+                if vault_svc is None:
+                    self._json(503, {"error": "vault unavailable"})
+                    return
+                vault_api.bot_key_fulfill_post(
+                    self, vault_svc.root, vault_svc, match.group(1)
+                )
+                return
+            match = _BOT_KEY_DENY_RE.fullmatch(path)
+            if match:
+                if vault_svc is None:
+                    self._json(503, {"error": "vault unavailable"})
+                    return
+                vault_api.bot_key_deny_post(
+                    self, vault_svc.root, vault_svc, match.group(1)
+                )
+                return
+            match = _BOT_SHARE_APPROVE_RE.fullmatch(path)
+            if match:
+                if vault_svc is None:
+                    self._json(503, {"error": "vault unavailable"})
+                    return
+                vault_api.bot_share_approve_post(
+                    self, vault_svc.root, vault_svc, match.group(1)
+                )
+                return
+            match = _BOT_SHARE_DENY_RE.fullmatch(path)
+            if match:
+                if vault_svc is None:
+                    self._json(503, {"error": "vault unavailable"})
+                    return
+                vault_api.bot_share_deny_post(
+                    self, vault_svc.root, vault_svc, match.group(1)
+                )
+                return
+            match = _BOT_KEY_GRANTS_RE.fullmatch(path)
+            if match:
+                if vault_svc is None:
+                    self._json(503, {"error": "vault unavailable"})
+                    return
+                vault_api.bot_key_grants_post(
+                    self, vault_svc.root, vault_svc, match.group(1), match.group(2)
+                )
+                return
+            match = _BOT_KEYS_RE.fullmatch(path)
+            if match:
+                if vault_svc is None:
+                    self._json(503, {"error": "vault unavailable"})
+                    return
+                vault_api.bot_keys_post(
+                    self, vault_svc.root, vault_svc, match.group(1)
+                )
+                return
+            match = _BOT_MCP_RE.fullmatch(path)
+            if match:
+                if vault_svc is None:
+                    self._json(503, {"error": "vault unavailable"})
+                    return
+                vault_api.bot_mcp_post(self, vault_svc.root, chat, match.group(1))
                 return
             match = _DM_TURN_RE.fullmatch(path)
             if match:
@@ -299,6 +426,29 @@ def make_handler(
 
         def do_DELETE(self) -> None:
             path = urlparse(self.path).path
+            match = _BOT_KEY_GRANT_RE.fullmatch(path)
+            if match:
+                if vault_svc is None:
+                    self._json(503, {"error": "vault unavailable"})
+                    return
+                vault_api.bot_key_grant_delete(
+                    self,
+                    vault_svc.root,
+                    vault_svc,
+                    match.group(1),
+                    match.group(2),
+                    match.group(3),
+                )
+                return
+            match = _BOT_KEY_RE.fullmatch(path)
+            if match:
+                if vault_svc is None:
+                    self._json(503, {"error": "vault unavailable"})
+                    return
+                vault_api.bot_key_delete(
+                    self, vault_svc.root, vault_svc, match.group(1), match.group(2)
+                )
+                return
             if path.startswith("/api/conversations"):
                 self._json(404, {"error": "conversation not found"})
                 return

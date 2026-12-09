@@ -26,8 +26,8 @@ Shared workflow policies (Inverted Trust Pyramid, permissions, clean cutover, co
 - Serve chỉ loopback (`127.0.0.1` / `::1` / `localhost`). API không trả secret, path nội bộ, hay stack trace.
 - Không chạm `~/.thyca` thật khi chạy test hoặc root cô lập (`ensure_default(target)` ghi guide cạnh `target.parent`).
 - Linux là target. Code và identifier tiếng Anh; giao tiếp theo ngôn ngữ user.
-- Secret chỉ qua env hoặc file ngoài Git (`~/.thyca/auth.json`, mode `0600`).
-- Layout backend (enforced by `scripts/checks/check-tier1.sh`): `thyca/{agents,app,bots,configs,conversations,core,llms,memories,platform,seeds,serve,skills,tools,webui}/` — cấm file lẻ top-level (trừ `__init__.py`/`__main__.py`) và cấm shim. `core/` và `platform/` là leaf (stdlib-only, không import `thyca.*` khác). `serve/` không import runtime `app/` ở mức module (chỉ `TYPE_CHECKING` + lazy).
+- Secret chỉ lưu trong két mã hóa ngoài Git (`~/.thyca/secrets.db`, mode `0600`, DEK chỉ sống trong RAM) hoặc biến môi trường dự phòng (`apiKeyEnv`); cấm `auth.json` ở mã runtime.
+- Layout backend (enforced by `scripts/checks/check-tier1.sh`): `thyca/{agents,app,bots,configs,conversations,core,llms,memories,platform,seeds,serve,skills,tools,vault,webui}/` — cấm file lẻ top-level (trừ `__init__.py`/`__main__.py`) và cấm shim. `core/` và `platform/` là leaf (stdlib-only, không import `thyca.*` khác). `vault/` không import `app/`/`serve/` và không truy cập `os.environ`. `serve/` không import runtime `app/` ở mức module (chỉ `TYPE_CHECKING` + lazy).
 
 ## Tier 1 & Tier 2 Verification
 

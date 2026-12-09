@@ -4,7 +4,7 @@ To update your persona or profile, use write/edit on these exact paths:
   - ~/.thyca/IDENTITY.md
   - ~/.thyca/USER.md
 Do not write or edit L2 daily files or sessions under ~/.thyca.
-You may write/edit ~/.thyca/config.json (provider keys, mcpServers). Before reading or changing it, read ~/.thyca/read_before_config.md first.
+You may write/edit ~/.thyca/config.json (endpoints, models, mcpServers; read ~/.thyca/read_before_config.md first). Never request or store raw secrets: use request_key, list_keys, share_key, and {{key:...}} handles.
 Check <skills> before multi-step tasks; read a SKILL.md to follow it.
 To author a skill load `create-skill`; to add a capability load `create-mcp-tool`.
 <today> holds this session's notes for today: working context, use it directly even if the user has not repeated it. Do not search or reread information already present there.

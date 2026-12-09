@@ -18,6 +18,7 @@ from thyca.core.protocol import Message, ToolCall
 from thyca.llms.llm_base import ChatReply, LLMError
 from thyca.tools.mcp import StartupDiagnostic
 from thyca.tools.registry import ToolSpec
+from thyca.vault import VaultService
 
 
 @dataclass
@@ -366,7 +367,15 @@ def test_print_model_override_routes_to_its_provider_http_auth(
         defaultModel="model-a",
         models={"model-a": ModelCfg(), "model-b": ModelCfg(provider="second")},
     )
-    save(cfg, tmp_path / "config.json")
+    vault = VaultService(tmp_path)
+    vault.unlock("thyca")
+    save(cfg, tmp_path / "config.json", vault=vault)
+    monkeypatch.delenv("THYCA_VAULT_PASSPHRASE", raising=False)
+    locked_cli, _locked_out, locked_err = _cli(tmp_path, None)
+    assert locked_cli.main(["-p", "--model", "model-b", "hi"]) == 1
+    assert "vault is locked" in locked_err.getvalue().lower()
+
+    monkeypatch.setenv("THYCA_VAULT_PASSPHRASE", "thyca")
     cli, out, _err = _cli(tmp_path, None)
     assert cli.main(["-p", "--model", "model-b", "hi"]) == 0
     assert out.getvalue().strip() == "stub-ok"
@@ -460,3 +469,77 @@ def test_group_flag_loads_group_by_id(tmp_path: Path) -> None:
     assert cli2.main(["--group", group_id, "-p", "hello"]) == 0
     reloaded = ConversationManager(tmp_path / "sessions").load(group_id)
     assert [m.content for m in reloaded.messages][-1] == "in-group"
+
+
+def test_cli_vault_unlock_env_rejects_wrong_passphrase(tmp_path: Path, monkeypatch) -> None:
+    save(seeded_config(), tmp_path / "config.json")
+    monkeypatch.setenv("THYCA_VAULT_PASSPHRASE", "wrong-pass")
+    out, err = StringIO(), StringIO()
+    cli = Cli(
+        thyca_dir=tmp_path,
+        connect=FakeLLM(ChatReply(content="unused")),
+        stdin=StringIO(""),
+        stdout=out,
+        stderr=err,
+    )
+    assert cli.main(["-p", "hi"]) == 1
+    assert "vault unlock failed" in err.getvalue().lower()
+
+
+def test_cli_interactive_unlock_and_keybox_prompt(tmp_path: Path, monkeypatch) -> None:
+    save(seeded_config(), tmp_path / "config.json")
+    monkeypatch.delenv("THYCA_VAULT_PASSPHRASE", raising=False)
+    prompts: list[str] = []
+    answers = iter(["thyca", "cli-secret-token-xyz"])
+
+    def fake_prompt(prompt: str) -> str:
+        prompts.append(prompt)
+        return next(answers)
+
+    @dataclass
+    class RequestKeyLLM:
+        replies: list[ChatReply] = field(
+            default_factory=lambda: [
+                ChatReply(
+                    content=None,
+                    tool_calls=[
+                        ToolCall(
+                            id="k1",
+                            name="request_key",
+                            arguments={
+                                "key_id": "cli_tok",
+                                "label": "CLI Token",
+                                "reason": "Need token",
+                                "targets": ["tool:web_fetch"],
+                            },
+                        )
+                    ],
+                ),
+                ChatReply(content="got handle"),
+            ]
+        )
+
+        async def chat(self, _messages, tools=None):
+            return self.replies.pop(0)
+
+    out, err = StringIO(), StringIO()
+    cli = Cli(
+        thyca_dir=tmp_path,
+        connect=RequestKeyLLM(),
+        stdin=StringIO(""),
+        stdout=out,
+        stderr=err,
+        secret_prompt=fake_prompt,
+    )
+    assert cli.main(["-p", "need key"]) == 0
+    assert out.getvalue().strip() == "got handle"
+    assert "cli-secret-token-xyz" not in out.getvalue()
+    assert "cli-secret-token-xyz" not in err.getvalue()
+    assert len(prompts) == 2
+
+    check_vault = VaultService(tmp_path)
+    check_vault.unlock("thyca")
+    resolved = check_vault.resolve_bot_key(
+        "thyca", owner_bot_id=None, key_id="cli_tok", target="tool:web_fetch"
+    )
+    assert resolved == "cli-secret-token-xyz"

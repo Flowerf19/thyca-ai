@@ -5,6 +5,7 @@
   const shellReady = bootShell();
   let current = null, route = null, generation = 0, styleRetrySeq = 0;
   let setupState = 'checking', setupGeneration = 0, startupRoute = null, startupReturn = null;
+  let lastVaultStatus = null, vaultUiBound = false;
   const chatWorkspace = document.querySelector('#chat-workspace');
   if (chatWorkspace) { chatWorkspace.hidden = true; chatWorkspace.inert = true; chatWorkspace.setAttribute('aria-hidden', 'true'); }
   const PAGE_IDS = ['chat', 'memories', 'profile', 'provider', 'dashboard'];
@@ -115,7 +116,8 @@
     if (navSidebar) navSidebar.inert = locked || (isNarrow && !navSidebar.classList.contains('mobile-open'));
     if (typeof syncSidebarChrome === 'function') syncSidebarChrome();
     for (const link of document.querySelectorAll('[data-page-link]')) {
-      if (locked && link.dataset.pageLink !== 'provider') {
+      const allowLink = !locked || (setupState !== 'vault_locked' && link.dataset.pageLink === 'provider');
+      if (!allowLink) {
         if (!link.hasAttribute('data-setup-original-tabindex')) link.dataset.setupOriginalTabindex = link.getAttribute('tabindex') ?? '';
         link.setAttribute('aria-disabled', 'true'); link.tabIndex = -1; link.classList.add('setup-disabled');
       } else {
@@ -126,6 +128,12 @@
           delete link.dataset.setupOriginalTabindex;
         }
       }
+    }
+    const vaultBtn = document.querySelector('#vault-open-btn');
+    if (vaultBtn) {
+      const showBtn = Boolean(lastVaultStatus && !lastVaultStatus.locked && setupState !== 'vault_locked');
+      vaultBtn.hidden = !showBtn;
+      vaultBtn.dataset.defaultPass = String(Boolean(lastVaultStatus?.isDefaultPassphrase));
     }
   }
   setNavigationLock();
@@ -143,7 +151,7 @@
     host.querySelectorAll(':scope > [data-setup-notice]').forEach(notice => notice.remove());
     if (!view) return;
     let notice = view.querySelector('[data-setup-notice]');
-    if (setupState === 'ready') { notice?.remove(); return; }
+    if (setupState === 'ready' || setupState === 'vault_locked') { notice?.remove(); return; }
     if (!notice) {
       notice = document.createElement('aside'); notice.dataset.setupNotice = 'true';
       notice.setAttribute('role', 'status'); notice.setAttribute('aria-live', 'polite');
@@ -185,7 +193,189 @@
     }
     return navigate('provider', next, { replace: true, force: true });
   }
+  function renderVaultGate(vaultInfo) {
+    const gate = document.querySelector('#vault-unlock-gate');
+    if (!gate) return;
+    const locked = setupState === 'vault_locked' && Boolean(vaultInfo?.locked);
+    gate.hidden = !locked;
+    if (!locked) {
+      const input = document.querySelector('#vault-passphrase');
+      if (input) input.value = '';
+      const errEl = document.querySelector('#vault-unlock-error');
+      if (errEl) { errEl.hidden = true; errEl.textContent = ''; }
+      return;
+    }
+    for (const item of pages.values()) setWorkspace(item, false);
+    if (chatWorkspace) { chatWorkspace.hidden = true; chatWorkspace.inert = true; chatWorkspace.setAttribute('aria-hidden', 'true'); }
+    const defaultHint = document.querySelector('#vault-default-hint');
+    if (defaultHint) defaultHint.hidden = !vaultInfo.isDefaultPassphrase;
+    const legacyWarn = document.querySelector('#vault-legacy-warning');
+    if (legacyWarn) legacyWarn.hidden = !vaultInfo.legacyAuthWarning;
+    const input = document.querySelector('#vault-passphrase');
+    if (input) { input.value = ''; input.focus(); }
+  }
+  function syncVaultDialog(vaultInfo) {
+    const stateEl = document.querySelector('#vault-dialog-state');
+    if (stateEl) stateEl.textContent = vaultInfo?.locked ? 'Đang khóa' : 'Đang mở khóa (DEK lưu trong RAM)';
+    const hint = document.querySelector('#vault-dialog-default-hint');
+    if (hint) hint.hidden = !vaultInfo?.isDefaultPassphrase;
+    const sel = document.querySelector('#vault-autolock-select');
+    if (sel) sel.value = vaultInfo?.autoLockS ? String(vaultInfo.autoLockS) : '';
+  }
+  function bindVaultUi() {
+    if (vaultUiBound) return;
+    vaultUiBound = true;
+    const toggleBtn = document.querySelector('#vault-passphrase-toggle');
+    const passInput = document.querySelector('#vault-passphrase');
+    if (toggleBtn && passInput) {
+      toggleBtn.addEventListener('click', () => {
+        const show = passInput.type === 'password';
+        passInput.type = show ? 'text' : 'password';
+        toggleBtn.textContent = show ? 'Ẩn' : 'Hiện';
+        toggleBtn.setAttribute('aria-pressed', String(show));
+      });
+    }
+    const unlockForm = document.querySelector('#vault-unlock-form');
+    if (unlockForm) {
+      unlockForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        const input = document.querySelector('#vault-passphrase');
+        const submit = document.querySelector('#vault-unlock-submit');
+        const errEl = document.querySelector('#vault-unlock-error');
+        const passphrase = input ? input.value : '';
+        if (input) input.value = '';
+        if (!passphrase) {
+          if (errEl) { errEl.textContent = 'Vui lòng nhập mật khẩu két.'; errEl.hidden = false; }
+          input?.focus();
+          return;
+        }
+        if (submit) submit.disabled = true;
+        if (errEl) { errEl.hidden = true; errEl.textContent = ''; }
+        try {
+          lastVaultStatus = await postJson('/api/vault/unlock', { passphrase });
+          if (passInput) passInput.type = 'password';
+          if (toggleBtn) { toggleBtn.textContent = 'Hiện'; toggleBtn.setAttribute('aria-pressed', 'false'); }
+          renderVaultGate(lastVaultStatus);
+          window.dispatchEvent(new Event('thyca:vault-changed'));
+        } catch (err) {
+          if (errEl) {
+            errEl.textContent = err?.status === 401 ? 'Mật khẩu chưa đúng.' : (err?.message || 'Không mở khóa được két.');
+            errEl.hidden = false;
+          }
+          input?.focus();
+        } finally {
+          if (submit) submit.disabled = false;
+        }
+      });
+    }
+    const wireReset = (inputSel, btnSel, errSel, dialogEl) => {
+      const btn = document.querySelector(btnSel);
+      if (!btn) return;
+      btn.addEventListener('click', async () => {
+        const inp = document.querySelector(inputSel);
+        const errEl = document.querySelector(errSel);
+        const confirm = inp ? inp.value.trim() : '';
+        if (errEl) { errEl.hidden = true; errEl.textContent = ''; }
+        if (confirm !== 'RESET_VAULT') {
+          if (errEl) { errEl.textContent = 'Cần gõ chính xác RESET_VAULT để xác nhận.'; errEl.hidden = false; }
+          return;
+        }
+        btn.disabled = true;
+        try {
+          lastVaultStatus = await postJson('/api/vault/reset', { confirm });
+          if (inp) inp.value = '';
+          if (dialogEl?.open) dialogEl.close();
+          window.dispatchEvent(new Event('thyca:vault-changed'));
+        } catch (err) {
+          if (errEl) { errEl.textContent = err?.message || 'Không đặt lại được két.'; errEl.hidden = false; }
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    };
+    const vaultDialog = document.querySelector('#vault-dialog');
+    wireReset('#vault-gate-reset-input', '#vault-gate-reset-btn', '#vault-gate-reset-error', null);
+    wireReset('#vault-dialog-reset-input', '#vault-dialog-reset-btn', '#vault-dialog-reset-error', vaultDialog);
+    const openBtn = document.querySelector('#vault-open-btn');
+    if (openBtn && vaultDialog) {
+      openBtn.addEventListener('click', async () => {
+        try { lastVaultStatus = await getJson('/api/vault/status'); } catch {}
+        syncVaultDialog(lastVaultStatus);
+        vaultDialog.showModal();
+      });
+    }
+    const lockBtn = document.querySelector('#vault-lock-now');
+    if (lockBtn) {
+      lockBtn.addEventListener('click', async () => {
+        lockBtn.disabled = true;
+        try {
+          lastVaultStatus = await postJson('/api/vault/lock', {});
+          if (vaultDialog?.open) vaultDialog.close();
+          window.dispatchEvent(new Event('thyca:vault-changed'));
+        } catch (err) {
+          if (typeof toast === 'function') toast(err?.message || 'Không khóa được két.');
+        } finally {
+          lockBtn.disabled = false;
+        }
+      });
+    }
+    const autoLockSave = document.querySelector('#vault-autolock-save');
+    if (autoLockSave) {
+      autoLockSave.addEventListener('click', async () => {
+        const sel = document.querySelector('#vault-autolock-select');
+        const out = document.querySelector('#vault-autolock-status');
+        const val = sel && sel.value ? Number(sel.value) : null;
+        autoLockSave.disabled = true;
+        try {
+          lastVaultStatus = await postJson('/api/vault/settings', { auto_lock_s: val });
+          syncVaultDialog(lastVaultStatus);
+          if (out) { out.textContent = 'Đã lưu cài đặt tự động khóa.'; out.className = 'vault-feedback'; out.hidden = false; }
+        } catch (err) {
+          if (out) { out.textContent = err?.message || 'Lưu thất bại.'; out.className = 'vault-feedback is-error'; out.hidden = false; }
+        } finally {
+          autoLockSave.disabled = false;
+        }
+      });
+    }
+    const passForm = document.querySelector('#vault-passphrase-form');
+    if (passForm) {
+      passForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        const curEl = document.querySelector('#vault-cur-pass');
+        const newEl = document.querySelector('#vault-new-pass');
+        const confEl = document.querySelector('#vault-confirm-pass');
+        const out = document.querySelector('#vault-pass-status');
+        const btn = document.querySelector('#vault-pass-submit');
+        const cur = curEl ? curEl.value : '';
+        const next = newEl ? newEl.value : '';
+        const conf = confEl ? confEl.value : '';
+        if (curEl) curEl.value = '';
+        if (newEl) newEl.value = '';
+        if (confEl) confEl.value = '';
+        if (!cur || !next) {
+          if (out) { out.textContent = 'Vui lòng nhập đầy đủ mật khẩu.'; out.className = 'vault-feedback is-error'; out.hidden = false; }
+          return;
+        }
+        if (next !== conf) {
+          if (out) { out.textContent = 'Mật khẩu mới nhập lại không khớp.'; out.className = 'vault-feedback is-error'; out.hidden = false; }
+          return;
+        }
+        if (btn) btn.disabled = true;
+        try {
+          lastVaultStatus = await postJson('/api/vault/passphrase', { current_passphrase: cur, new_passphrase: next });
+          syncVaultDialog(lastVaultStatus);
+          setNavigationLock();
+          if (out) { out.textContent = 'Đã đổi mật khẩu két.'; out.className = 'vault-feedback'; out.hidden = false; }
+        } catch (err) {
+          if (out) { out.textContent = err?.status === 401 ? 'Mật khẩu hiện tại chưa đúng.' : (err?.message || 'Đổi mật khẩu thất bại.'); out.className = 'vault-feedback is-error'; out.hidden = false; }
+        } finally {
+          if (btn) btn.disabled = false;
+        }
+      });
+    }
+  }
   async function startSetupCheck() {
+    bindVaultUi();
     const ticket = ++setupGeneration;
     updateSetupState('checking');
     let statusRequest;
@@ -196,6 +386,14 @@
       status = await statusRequest;
       if (!status || typeof status.ready !== 'boolean') throw new Error('invalid readiness response');
     } catch (error) { failure = error; }
+    if (ticket !== setupGeneration) return;
+    lastVaultStatus = status?.vault && typeof status.vault === 'object' ? status.vault : null;
+    if (!failure && lastVaultStatus?.locked === true) {
+      updateSetupState('vault_locked');
+      renderVaultGate(lastVaultStatus);
+      return;
+    }
+    renderVaultGate(lastVaultStatus);
     if (!failure && status.ready === false) {
       try {
         const config = await getJson('/api/config');
@@ -210,7 +408,8 @@
       return;
     }
     updateSetupState('ready');
-    await navigate(startupRoute.page, startupRoute, { replace: true, returnTo: startupReturn });
+    const dest = current?.page && current.page !== 'provider' ? currentRoute() : startupRoute;
+    await navigate(dest.page, dest, { replace: true, force: true, returnTo: startupReturn });
   }
   function notifyRoute(entry) {
     if (entry?.ctx) for (const fn of [...entry.ctx.listeners]) fn(currentRoute());
@@ -370,6 +569,7 @@
       page = 'dashboard';
     }
     if (!validPage(page)) return;
+    if (setupState === 'vault_locked') return;
     if (setupState !== 'ready' && page !== 'provider') return setupProviderRoute();
     const entry = pages.get(page);
     if (!entry) { showError(host, new Error(`Màn hình ${page} chưa đăng ký`), () => {}); return; }
@@ -525,6 +725,9 @@
   addEventListener('popstate', e => navigateFromState(e.state));
   window.addEventListener('thyca:config-saved', () => {
     if (setupState !== 'ready') void startSetupCheck();
+  });
+  window.addEventListener('thyca:vault-changed', () => {
+    void startSetupCheck();
   });
   document.addEventListener('click', e => {
     const link = e.target.closest('a[href]');

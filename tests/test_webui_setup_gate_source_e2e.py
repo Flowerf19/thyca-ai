@@ -201,6 +201,11 @@ E2E_SCRIPT = r"""
   const finish = value => { value.browserErrors=window.__sourceErrors; document.body.dataset.sourceE2eResult=JSON.stringify(value); };
   (async()=>{try{
     const mode=new URLSearchParams(location.search).get('e2eMode');
+    await wait(()=>window.ThycaRouter?.setupState()==='vault_locked' && !document.querySelector('#vault-unlock-gate').hidden);
+    const gatePass=document.querySelector('#vault-passphrase');
+    gatePass.value='thyca';
+    gatePass.dispatchEvent(new Event('input',{bubbles:true}));
+    document.querySelector('#vault-unlock-form').requestSubmit();
     if(mode==='env-ready'){
       await wait(()=>window.ThycaRouter?.setupState()==='ready' && window.ThycaRouter.currentPage()==='profile' && !document.querySelector('[data-page-workspace="profile"]').hidden);
       finish({passed:true,setup:window.ThycaRouter.setupState(),route:window.ThycaRouter.currentRoute(),notice:!!document.querySelector('[data-setup-notice]'),localStorageKeys:Object.keys(localStorage)}); return;
@@ -298,7 +303,7 @@ def test_source_cli_first_run_gate_and_environment_key_readiness(tmp_path: Path)
         assert not list((source_root / "sessions").glob("*.jsonl"))
         stored_conversations, _ = AdminStore(source_root).list()
         assert [(row.ref.kind, row.ref.id) for row in stored_conversations] == [("dm", "thyca")]
-        assert browser["postPaths"] == ["/api/onboarding/verify", "/api/config", "/api/config"] and browser["turnPostCount"] == 0
+        assert browser["postPaths"] == ["/api/vault/unlock", "/api/onboarding/verify", "/api/config", "/api/config"] and browser["turnPostCount"] == 0
         assert browser["modelProvider"] == "local" and browser["providerKeyMasked"] and browser["providerKeyPresent"]
         assert browser["settingsHttpOk"] and browser["settingsBot"] == "thyca" and browser["settingsEffectiveProvider"] == "local"
         assert browser["browserErrors"] == []
@@ -328,7 +333,10 @@ def test_source_cli_first_run_gate_and_environment_key_readiness(tmp_path: Path)
                 env_config = json.loads(response.read())
             env_page = f"http://127.0.0.1:{env_port}/ui/profile?bot=thyca&e2eMode=env-ready"
             env_browser = _browser_e2e(chrome, env_page, tmp_path / "chrome-env-ready", E2E_SCRIPT, None)
-            assert env_status["ready"] is True and not env_config["values"].get("models")
+            with urlopen(f"http://127.0.0.1:{env_port}/api/config/status", timeout=3) as response:
+                env_status_unlocked = json.loads(response.read())
+            assert env_status["vault"]["locked"] is True
+            assert env_status_unlocked["ready"] is True and not env_config["values"].get("models")
             assert env_browser.get("passed") is True and env_browser["setup"] == "ready" and env_browser["notice"] is False
             assert env_browser["route"] == {"page": "profile", "search": "?bot=thyca", "hash": ""}
             assert env_browser["browserErrors"] == [] and "synthetic-env-only-key" not in json.dumps(env_browser)
@@ -336,7 +344,7 @@ def test_source_cli_first_run_gate_and_environment_key_readiness(tmp_path: Path)
                                   "chatRestoration": {"route": browser["route"], "chatVisible": browser["chatVisible"], "conversationsBefore": browser["before"]["conversations"], "conversationsAfter": browser["conversationsAfter"], "storedConversationsBefore": len(initial_conversations), "storedConversationsAfter": len(stored_conversations), "conversationsDbPresent": (source_root / "conversations.db").is_file(), "conversationDm": browser["conversationDm"], "dmKind": browser["dmKind"], "dmConversationId": browser["dmConversationId"], "chatDmLookups": browser["chatDmLookups"], "defaultModel": browser["defaultModel"], "defaultProvider": browser["defaultProvider"], "effectiveModel": browser["settingsEffectiveModel"], "effectiveProvider": browser["settingsEffectiveProvider"], "modelProvider": browser["modelProvider"], "composerSelectsAbsent": browser["composerSelectsAbsent"], "postPaths": browser["postPaths"], "turnPostCount": browser["turnPostCount"]},
                                   "stub": {"modelListRequests": LocalModelStub.requests, "postRequests": LocalModelStub.post_requests, "postPaths": LocalModelStub.post_paths, "authorizationPresent": LocalModelStub.auth_present, "authorizationMatched": LocalModelStub.auth_matched},
                                   "savedConfigHasApiKey": "apiKey" in saved_config["providers"]["local"]},
-                     "environmentKeyLegacyConfig": {"statusReady": env_status["ready"], "registeredModels": list(env_config["values"].get("models", {})), "browser": env_browser},
+                     "environmentKeyLegacyConfig": {"statusReady": env_status_unlocked["ready"], "registeredModels": list(env_config["values"].get("models", {})), "browser": env_browser},
                      "artifacts": {"screenshot": str(screenshot), "serverLog": str(server_log), "environmentServerLog": str(env_log_path)}}
             evidence_path.write_text(json.dumps(proof, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         finally:

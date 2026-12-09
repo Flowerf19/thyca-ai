@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 from thyca.bots.scheduler import tick
 from thyca.memories.facade import MemoryFacade
 from thyca.serve.routes import make_handler
+from thyca.vault import VaultService
 
 if TYPE_CHECKING:
     from thyca.app.chat_app import ChatApp
@@ -72,15 +73,30 @@ def make_server(
     facade: MemoryFacade,
     chat: ChatApp | None = None,
     config_file: Path | None = None,
+    vault: VaultService | None = None,
 ) -> _QuietHTTPServer:
     if not _is_loopback(host):
         raise ServeError("bind must be loopback")
     root = webui.resolve()
     if not root.is_dir():
         raise ServeError(f"webui missing: {webui}")
-    return _QuietHTTPServer(
-        (host, port), make_handler(root, facade, chat, config_file)
+    vault_root = (
+        config_file.parent
+        if config_file is not None
+        else getattr(facade, "thyca_dir", None)
     )
+    resolved_vault = (
+        vault
+        if vault is not None
+        else getattr(chat, "vault", None)
+        if chat is not None
+        else (VaultService(vault_root) if vault_root is not None else None)
+    )
+    httpd = _QuietHTTPServer(
+        (host, port), make_handler(root, facade, chat, config_file, vault=resolved_vault)
+    )
+    httpd.vault = resolved_vault
+    return httpd
 
 
 SCHEDULER_INTERVAL_S = 60.0
@@ -122,6 +138,7 @@ def run(
     stdout,
     chat: ChatApp | None = None,
     config_file: Path | None = None,
+    vault: VaultService | None = None,
 ) -> None:
     httpd = make_server(
         host=host,
@@ -130,6 +147,7 @@ def run(
         facade=facade,
         chat=chat,
         config_file=config_file,
+        vault=vault,
     )
     bound_host, bound_port = httpd.server_address[:2]
     print(f"http://{bound_host}:{bound_port}/", file=stdout, flush=True)

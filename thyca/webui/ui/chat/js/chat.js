@@ -101,6 +101,226 @@ function renderErrorCard(card, answered, botId) {
   return `<section class="user-card card-error" aria-label="Bot gặp lỗi"><h3>Làm dở tới đâu</h3><ul class="card-progress">${steps.join('')}</ul><h3>Làm tiếp thế nào?</h3>${hint}${cardChoices(card, answered, botId, hook)}</section>`;
 }
 const decidedConsents = new Set();
+const resolvedKeyRequests = new Map();
+const resolvedShareRequests = new Map();
+function parseKeyTargets(raw) {
+  return String(raw || '').split(/[\s,]+/).map(s => s.trim()).filter(Boolean);
+}
+function renderKeyBoxCard(card, botId) {
+  const reqId = String(card.request_id || '');
+  const owner = String(card.bot_id || botId || '');
+  const keyId = String(card.key_id || '');
+  const label = String(card.label || keyId || 'Chìa khóa');
+  const reason = String(card.reason || '');
+  const targets = Array.isArray(card.targets) ? card.targets : [];
+  const state = resolvedKeyRequests.get(reqId) || '';
+  if (state === 'fulfilled') {
+    return `<section class="user-card card-key-box is-resolved" data-key-request-id="${escapeHTML(reqId)}" data-key-owner="${escapeHTML(owner)}" aria-label="${escapeHTML(label)}"><header class="key-box-head"><h3>${icon('key')}<span>${escapeHTML(label)}</span></h3><code class="key-handle-badge">{{key:${escapeHTML(keyId)}}}</code></header><p class="key-box-resolved is-ok">Đã cấp chìa khóa <code>{{key:${escapeHTML(keyId)}}}</code> — giá trị bí mật đã được xóa khỏi giao diện.</p></section>`;
+  }
+  if (state === 'denied' || state === 'cancelled' || state === 'expired') {
+    const msg = state === 'expired' ? 'Yêu cầu chìa khóa này đã hết hạn.' : 'Đã từ chối yêu cầu chìa khóa này.';
+    return `<section class="user-card card-key-box is-resolved" data-key-request-id="${escapeHTML(reqId)}" data-key-owner="${escapeHTML(owner)}" aria-label="${escapeHTML(label)}"><header class="key-box-head"><h3>${icon('key')}<span>${escapeHTML(label)}</span></h3><code class="key-handle-badge">{{key:${escapeHTML(keyId)}}}</code></header><p class="key-box-resolved is-denied">${msg}</p></section>`;
+  }
+  return `<section class="user-card card-key-box" data-key-request-id="${escapeHTML(reqId)}" data-key-owner="${escapeHTML(owner)}" aria-label="${escapeHTML(label)}">
+    <header class="key-box-head"><h3>${icon('key')}<span>${escapeHTML(label)}</span></h3><code class="key-handle-badge">{{key:${escapeHTML(keyId)}}}</code></header>
+    ${reason ? `<p class="card-sub">${escapeHTML(reason)}</p>` : ''}
+    <form class="key-box-form" data-key-box-form data-request-id="${escapeHTML(reqId)}" data-bot-id="${escapeHTML(owner)}" data-key-id="${escapeHTML(keyId)}" data-label="${escapeHTML(label)}" novalidate>
+      <label class="key-box-field"><span>Giá trị bí mật (chỉ gửi thẳng vào két, không lưu vào tin nhắn)</span><div class="key-box-secret-row"><input type="password" autocomplete="off" data-key-value placeholder="Dán API key hoặc token…" required><button type="button" class="quiet-button key-box-toggle" data-key-toggle aria-pressed="false">Hiện</button></div></label>
+      <label class="key-box-field"><span>Phạm vi được phép dùng (targets)</span><input type="text" autocomplete="off" data-key-targets value="${escapeHTML(targets.join(', '))}" placeholder="mcp:discord, tool:web_fetch"></label>
+      <div class="key-box-options">
+        <label class="key-box-field"><span>Nơi lưu</span><select data-key-storage><option value="vault">Két mã hóa (secrets.db)</option><option value="ram">Chỉ RAM tạm thời</option></select></label>
+        <label class="key-box-field"><span>Thời hạn (TTL)</span><select data-key-ttl><option value="">Không giới hạn</option><option value="900">15 phút</option><option value="3600">1 giờ</option><option value="28800">8 giờ</option><option value="86400">24 giờ</option><option value="604800">7 ngày</option></select></label>
+      </div>
+      <p class="key-box-status" data-key-status role="status" hidden></p>
+      <div class="key-box-actions"><button type="submit" class="primary-action" data-key-submit>Cấp chìa khóa</button><button type="button" class="quiet-button" data-key-deny>Từ chối</button></div>
+    </form>
+  </section>`;
+}
+function renderKeyShareCard(card, botId) {
+  const reqId = String(card.request_id || '');
+  const owner = String(card.owner_bot_id || botId || '');
+  const keyId = String(card.key_id || '');
+  const grantee = String(card.grantee_bot_id || '');
+  const reason = String(card.reason || '');
+  const targets = Array.isArray(card.targets) ? card.targets : [];
+  const ttl = Number.isInteger(card.ttl_seconds) ? String(card.ttl_seconds) : '';
+  const state = resolvedShareRequests.get(reqId) || '';
+  const handle = `{{key:${owner}/${keyId}}}`;
+  if (state === 'approved') {
+    return `<section class="user-card card-key-share is-resolved" data-share-request-id="${escapeHTML(reqId)}" data-share-owner="${escapeHTML(owner)}" aria-label="Chia sẻ chìa khóa"><header class="key-box-head"><h3>${icon('key')}<span>Chia sẻ cho ${escapeHTML(peerDisplayName(grantee))}</span></h3><code class="key-handle-badge">${escapeHTML(handle)}</code></header><p class="key-box-resolved is-ok">Đã cho phép ${escapeHTML(peerDisplayName(grantee))} dùng <code>${escapeHTML(handle)}</code> (chỉ được dùng, không được xem hoặc chia sẻ lại).</p></section>`;
+  }
+  if (state === 'denied' || state === 'cancelled' || state === 'expired') {
+    const msg = state === 'expired' ? 'Yêu cầu chia sẻ chìa khóa đã hết hạn.' : 'Đã từ chối yêu cầu chia sẻ chìa khóa.';
+    return `<section class="user-card card-key-share is-resolved" data-share-request-id="${escapeHTML(reqId)}" data-share-owner="${escapeHTML(owner)}" aria-label="Chia sẻ chìa khóa"><header class="key-box-head"><h3>${icon('key')}<span>Chia sẻ cho ${escapeHTML(peerDisplayName(grantee))}</span></h3><code class="key-handle-badge">${escapeHTML(handle)}</code></header><p class="key-box-resolved is-denied">${msg}</p></section>`;
+  }
+  return `<section class="user-card card-key-share" data-share-request-id="${escapeHTML(reqId)}" data-share-owner="${escapeHTML(owner)}" aria-label="Phê duyệt chia sẻ chìa khóa">
+    <header class="key-box-head"><h3>${icon('key')}<span>Cho phép chia sẻ cho ${escapeHTML(peerDisplayName(grantee))}?</span></h3><code class="key-handle-badge">${escapeHTML(handle)}</code></header>
+    ${reason ? `<p class="card-sub">${escapeHTML(reason)}</p>` : ''}
+    <form class="key-box-form" data-share-approval-form data-request-id="${escapeHTML(reqId)}" data-owner-id="${escapeHTML(owner)}" data-key-id="${escapeHTML(keyId)}" data-grantee-id="${escapeHTML(grantee)}" novalidate>
+      <label class="key-box-field"><span>Phạm vi được phép dùng (tập con của khóa gốc)</span><input type="text" autocomplete="off" data-share-targets value="${escapeHTML(targets.join(', '))}"></label>
+      <label class="key-box-field"><span>Thời hạn chia sẻ</span><select data-share-ttl><option value=""${ttl === '' ? ' selected' : ''}>Theo khóa gốc</option><option value="900"${ttl === '900' ? ' selected' : ''}>15 phút</option><option value="3600"${ttl === '3600' ? ' selected' : ''}>1 giờ</option><option value="28800"${ttl === '28800' ? ' selected' : ''}>8 giờ</option><option value="86400"${ttl === '86400' ? ' selected' : ''}>24 giờ</option><option value="604800"${ttl === '604800' ? ' selected' : ''}>7 ngày</option></select></label>
+      <p class="key-box-status" data-share-status role="status" hidden></p>
+      <div class="key-box-actions"><button type="submit" class="primary-action" data-share-approve>Cho phép chia sẻ</button><button type="button" class="quiet-button" data-share-deny>Từ chối</button></div>
+    </form>
+  </section>`;
+}
+async function hydrateKeyBoxStates(detail) {
+  const owner = detail && detail.kind === 'dm' ? detail.bot_id : null;
+  const sid = currentConversation;
+  if (!owner) return;
+  const hasKeyCard = Array.isArray(detail?.messages) && detail.messages.some(m => {
+    const t = m?.meta?.kind === 'card' ? m?.meta?.card?.type : '';
+    return t === 'key_box' || t === 'key_share_approval';
+  });
+  if (!hasKeyCard) return;
+  const list = $('#message-list');
+  if (!list) return;
+  let data;
+  try { data = await getJson(`/api/bots/${encodeURIComponent(owner)}/keys`); }
+  catch { return; }
+  if (currentConversation !== sid || !data) return;
+  let changed = false;
+  for (const [reqId, st] of Object.entries(data.request_states || {})) {
+    if (st && st !== 'waiting' && resolvedKeyRequests.get(reqId) !== st) {
+      resolvedKeyRequests.set(reqId, st);
+      changed = true;
+    }
+  }
+  for (const [reqId, st] of Object.entries(data.share_request_states || {})) {
+    if (st && st !== 'waiting' && resolvedShareRequests.get(reqId) !== st) {
+      resolvedShareRequests.set(reqId, st);
+      changed = true;
+    }
+  }
+  if (changed && Array.isArray(detail.messages)) {
+    list.innerHTML = renderTranscript(detail);
+    void renderExchangeGroups(detail);
+  }
+}
+async function submitKeyBoxForm(form) {
+  const reqId = form.dataset.requestId || '';
+  const botId = form.dataset.botId || '';
+  const keyId = form.dataset.keyId || '';
+  const label = form.dataset.label || keyId;
+  const valInput = form.querySelector('[data-key-value]');
+  const targetsInput = form.querySelector('[data-key-targets]');
+  const storageEl = form.querySelector('[data-key-storage]');
+  const ttlEl = form.querySelector('[data-key-ttl]');
+  const statusEl = form.querySelector('[data-key-status]');
+  const controls = [...form.querySelectorAll('input, select, button')];
+  const value = valInput ? valInput.value : '';
+  if (valInput) { valInput.value = ''; valInput.type = 'password'; }
+  const targets = parseKeyTargets(targetsInput?.value || '');
+  if (!value) {
+    if (statusEl) { statusEl.textContent = 'Vui lòng nhập giá trị bí mật.'; statusEl.className = 'key-box-status is-error'; statusEl.hidden = false; }
+    valInput?.focus();
+    return false;
+  }
+  if (!targets.length) {
+    if (statusEl) { statusEl.textContent = 'Cần ít nhất một target (ví dụ: mcp:discord).'; statusEl.className = 'key-box-status is-error'; statusEl.hidden = false; }
+    targetsInput?.focus();
+    return false;
+  }
+  const ttlSeconds = ttlEl && ttlEl.value ? Number(ttlEl.value) : null;
+  controls.forEach(c => { c.disabled = true; });
+  if (statusEl) { statusEl.hidden = true; statusEl.textContent = ''; }
+  try {
+    await postJson(`/api/bots/${encodeURIComponent(botId)}/keys/fulfill`, {
+      request_id: reqId,
+      value,
+      targets,
+      storage: storageEl ? storageEl.value : 'vault',
+      ttl_mode: ttlSeconds ? 'fixed' : 'persistent',
+      ttl_seconds: ttlSeconds,
+    });
+    resolvedKeyRequests.set(reqId, 'fulfilled');
+    const cardEl = form.closest('.card-key-box');
+    if (cardEl) cardEl.outerHTML = renderKeyBoxCard({ request_id: reqId, bot_id: botId, key_id: keyId, label }, botId);
+    toast(`Đã cấp chìa khóa {{key:${keyId}}}`);
+    return true;
+  } catch (err) {
+    controls.forEach(c => { c.disabled = false; });
+    if (statusEl) { statusEl.textContent = err?.message || 'Không lưu được chìa khóa.'; statusEl.className = 'key-box-status is-error'; statusEl.hidden = false; }
+    return false;
+  }
+}
+async function denyKeyBoxForm(form) {
+  const reqId = form.dataset.requestId || '';
+  const botId = form.dataset.botId || '';
+  const keyId = form.dataset.keyId || '';
+  const label = form.dataset.label || keyId;
+  const valInput = form.querySelector('[data-key-value]');
+  if (valInput) { valInput.value = ''; valInput.type = 'password'; }
+  const statusEl = form.querySelector('[data-key-status]');
+  const controls = [...form.querySelectorAll('input, select, button')];
+  controls.forEach(c => { c.disabled = true; });
+  try {
+    await postJson(`/api/bots/${encodeURIComponent(botId)}/keys/deny`, { request_id: reqId });
+    resolvedKeyRequests.set(reqId, 'denied');
+    const cardEl = form.closest('.card-key-box');
+    if (cardEl) cardEl.outerHTML = renderKeyBoxCard({ request_id: reqId, bot_id: botId, key_id: keyId, label }, botId);
+    toast('Đã từ chối yêu cầu chìa khóa.');
+    return true;
+  } catch (err) {
+    controls.forEach(c => { c.disabled = false; });
+    if (statusEl) { statusEl.textContent = err?.message || 'Thao tác thất bại.'; statusEl.className = 'key-box-status is-error'; statusEl.hidden = false; }
+    return false;
+  }
+}
+async function submitKeyShareForm(form) {
+  const reqId = form.dataset.requestId || '';
+  const owner = form.dataset.ownerId || '';
+  const keyId = form.dataset.keyId || '';
+  const grantee = form.dataset.granteeId || '';
+  const targetsInput = form.querySelector('[data-share-targets]');
+  const ttlEl = form.querySelector('[data-share-ttl]');
+  const statusEl = form.querySelector('[data-share-status]');
+  const targets = parseKeyTargets(targetsInput?.value || '');
+  if (!targets.length) {
+    if (statusEl) { statusEl.textContent = 'Cần ít nhất một target để chia sẻ.'; statusEl.className = 'key-box-status is-error'; statusEl.hidden = false; }
+    return false;
+  }
+  const ttlSeconds = ttlEl && ttlEl.value ? Number(ttlEl.value) : null;
+  const controls = [...form.querySelectorAll('input, select, button')];
+  controls.forEach(c => { c.disabled = true; });
+  try {
+    await postJson(`/api/bots/${encodeURIComponent(owner)}/keys/share/approve`, {
+      request_id: reqId,
+      targets,
+      ttl_seconds: ttlSeconds,
+    });
+    resolvedShareRequests.set(reqId, 'approved');
+    const cardEl = form.closest('.card-key-share');
+    if (cardEl) cardEl.outerHTML = renderKeyShareCard({ request_id: reqId, owner_bot_id: owner, key_id: keyId, grantee_bot_id: grantee }, owner);
+    toast(`Đã chia sẻ {{key:${owner}/${keyId}}} cho ${peerDisplayName(grantee)}`);
+    return true;
+  } catch (err) {
+    controls.forEach(c => { c.disabled = false; });
+    if (statusEl) { statusEl.textContent = err?.message || 'Không phê duyệt được chia sẻ.'; statusEl.className = 'key-box-status is-error'; statusEl.hidden = false; }
+    return false;
+  }
+}
+async function denyKeyShareForm(form) {
+  const reqId = form.dataset.requestId || '';
+  const owner = form.dataset.ownerId || '';
+  const keyId = form.dataset.keyId || '';
+  const grantee = form.dataset.granteeId || '';
+  const statusEl = form.querySelector('[data-share-status]');
+  const controls = [...form.querySelectorAll('input, select, button')];
+  controls.forEach(c => { c.disabled = true; });
+  try {
+    await postJson(`/api/bots/${encodeURIComponent(owner)}/keys/share/deny`, { request_id: reqId });
+    resolvedShareRequests.set(reqId, 'denied');
+    const cardEl = form.closest('.card-key-share');
+    if (cardEl) cardEl.outerHTML = renderKeyShareCard({ request_id: reqId, owner_bot_id: owner, key_id: keyId, grantee_bot_id: grantee }, owner);
+    toast('Đã từ chối chia sẻ chìa khóa.');
+    return true;
+  } catch (err) {
+    controls.forEach(c => { c.disabled = false; });
+    if (statusEl) { statusEl.textContent = err?.message || 'Thao tác thất bại.'; statusEl.className = 'key-box-status is-error'; statusEl.hidden = false; }
+    return false;
+  }
+}
 function consentKeyOf(card) {
   const pf = card && typeof card === 'object' ? card.private_followup : null;
   if (!pf || typeof pf !== 'object' || !pf.pending_id) return '';
@@ -111,7 +331,13 @@ function cardArticle(m, detail, time, userAfter) {
   const botId = String(m.meta?.bot_id || detail.bot_id || '');
   const names = (m.tool_calls || []).map(c => c.skill || c.name).filter(Boolean);
   const answered = userAfter || (consentKeyOf(card) && decidedConsents.has(consentKeyOf(card)));
-  const body = card.type === 'error' ? renderErrorCard(card, answered, botId) : renderQuestionCard(card, answered, botId);
+  const body = card.type === 'error'
+    ? renderErrorCard(card, answered, botId)
+    : card.type === 'key_box'
+      ? renderKeyBoxCard(card, botId)
+      : card.type === 'key_share_approval'
+        ? renderKeyShareCard(card, botId)
+        : renderQuestionCard(card, answered, botId);
   const content = typeof m.content === 'string' ? m.content.trim() : '';
   const lead = content && content !== String(card.title || '').trim() ? contentHtml(m.content) : '';
   return assistantMessage(botId, lead + body, time, names);
@@ -134,7 +360,8 @@ function renderTranscript(detail) {
     if (m.role !== 'assistant') continue;
     const card = m.meta?.card;
     if (m.meta?.kind === 'card' && card && typeof card === 'object'
-        && (card.type === 'question' || card.type === 'error')) {
+        && (card.type === 'question' || card.type === 'error'
+            || card.type === 'key_box' || card.type === 'key_share_approval')) {
       const userAfter = messages.slice(i + 1).some(next => next && next.role === 'user');
       nodes.push(stamp(cardArticle(m, detail, time, userAfter), m.ts));
       continue;
@@ -309,6 +536,7 @@ async function loadConversation(id, botId) {
     if (detail.bot_id && getBot(detail.bot_id)) selectedBot = detail.bot_id;
     $('#message-list').innerHTML = renderTranscript(detail);
     void renderExchangeGroups(detail);
+    void hydrateKeyBoxStates(detail);
     if (detail.running) followRunningTurn(id);
   } catch (err) {
     if (nav !== chatNavCurrent() || currentConversation !== id) return;
@@ -338,6 +566,7 @@ async function selectBot(id) {
     setDayDivider(detail);
     $('#message-list').innerHTML = renderTranscript(detail);
     void renderExchangeGroups(detail);
+    void hydrateKeyBoxStates(detail);
     if (detail.running) followRunningTurn(key);
     bots.forEach(updateCard);
     if (typeof refreshOpenPocketsOnWindowChange === 'function') refreshOpenPocketsOnWindowChange();
@@ -502,6 +731,7 @@ async function finishTurn(token, detail) {
       const fresh = detail && detail.messages ? detail : await getJson(convDetailUrl(token.conversationId));
       $('#message-list').innerHTML = renderTranscript(fresh);
       void renderExchangeGroups(fresh);
+      void hydrateKeyBoxStates(fresh);
       const tail = Array.isArray(fresh?.messages) ? fresh.messages.at(-1) : null;
       needsClarify = Boolean(tail && tail.role !== 'user' && tail.meta?.card?.type === 'question');
     } catch {  }

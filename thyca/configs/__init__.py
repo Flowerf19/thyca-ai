@@ -14,7 +14,6 @@ Config, load, save, ...`` keeps working.
 """
 from __future__ import annotations
 
-from .auth import merge_saved_keys
 from .defaults import (
     ANTHROPIC_BASE_URL,
     DEFAULT_LIMITS_CONTEXT_TOKENS,
@@ -42,6 +41,7 @@ from .pricing import PricingCfg
 from .providers import ProviderCfg, ProviderEntry
 from .root import Config, resolve_model_base_url
 from .schema import config_schema
+from .secrets import merge_saved_keys, merge_saved_mcp_env, merge_vault_keys
 from .store import (
     GUIDE_NAME,
     FileLock,
@@ -94,6 +94,8 @@ __all__ = [
     "ensure_thyca_dir",
     "load",
     "merge_saved_keys",
+    "merge_saved_mcp_env",
+    "merge_vault_keys",
     "resolve_model_base_url",
     "save",
     "write_config_guide",

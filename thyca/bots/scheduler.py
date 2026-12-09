@@ -107,7 +107,13 @@ def tick(app, now: datetime | None = None, *, idle_s: int = 900) -> dict:
     """
 
     moment = now or datetime.now().astimezone()
-    report: dict = {"swept": {}, "fired": [], "skipped": []}
+    report: dict = {"swept": {}, "vault": {}, "fired": [], "skipped": []}
+    vault = getattr(app, "vault", None)
+    if vault is not None and callable(getattr(vault, "sweep_expired", None)):
+        try:
+            report["vault"] = vault.sweep_expired()
+        except Exception as exc:
+            report["vault"] = {"error": type(exc).__name__}
     try:
         report["swept"] = app.sweep_idle_conversations(idle_s=idle_s)
     except Exception as exc:

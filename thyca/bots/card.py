@@ -64,6 +64,9 @@ BASELINE_BOT_TOOLS: tuple[str, ...] = (
     "memory_task",
     "memory_search",
     "memory_get",
+    "request_key",
+    "list_keys",
+    "share_key",
     "compact",
 )
 

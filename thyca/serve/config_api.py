@@ -12,6 +12,7 @@ import secrets as _secrets
 import sys
 import traceback
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from thyca import __version__
 from thyca.bots.registry import BotRegistry
@@ -25,53 +26,96 @@ from thyca.configs import (
     config_schema,
     load,
     merge_saved_keys,
+    merge_saved_mcp_env,
     resolve_model_base_url,
     save,
 )
-from thyca.configs.auth import auth_path_for
 from thyca.configs.coordination import CoordinationError, hold
 from thyca.serve.errors import _with_json
+from thyca.vault import VaultError, VaultLockedError
+from thyca.vault.handles import has_handles
+
+if TYPE_CHECKING:
+    from thyca.vault import VaultService
 
 
 def _config_values(cfg) -> dict:
-    """Config as UI values; API keys never leave the server."""
+    """Config as UI values; provider API keys and raw MCP env values never leave the server."""
     values = cfg.to_dict()
     providers = values.get("providers")
     if isinstance(providers, dict):
         for entry in providers.values():
             if isinstance(entry, dict):
                 entry["apiKey"] = ""
+    servers = values.get("mcpServers")
+    if isinstance(servers, dict):
+        for server in servers.values():
+            env = server.get("env") if isinstance(server, dict) else None
+            if isinstance(env, dict):
+                for key, val in list(env.items()):
+                    if isinstance(val, str) and val and not has_handles(val):
+                        env[key] = ""
     return values
 
 
-def _config_meta(cfg) -> dict:
+def _config_meta(cfg, vault: VaultService | None = None) -> dict:
     """Non-secret status the settings panel can show (validity via verify)."""
-    stored = {pid: bool(entry.apiKey) for pid, entry in cfg.providers.items()}
-    default = cfg.providers.get(cfg.defaultProvider)
-    return {"hasApiKey": bool(default.apiKey) if default else False, "providers": stored}
+    presence = vault.provider_key_presence() if vault is not None else {}
+    stored = {
+        pid: bool(entry.apiKey) or bool(presence.get(pid))
+        for pid, entry in cfg.providers.items()
+    }
+    return {
+        "hasApiKey": bool(stored.get(cfg.defaultProvider, False)),
+        "providers": stored,
+    }
 
 
 def _parse_config_payload(payload: dict, cfg):
 
-    return _parse_dict(merge_saved_keys(payload, cfg))
+    return _parse_dict(merge_saved_mcp_env(merge_saved_keys(payload, cfg), cfg))
 
 
-def _load_config(config_file: Path | None):
+def _load_config(config_file: Path | None, *, vault: VaultService | None = None):
     try:
-        return load(config_file) if config_file else load()
+        return load(config_file, vault=vault) if config_file else load(vault=vault)
     except ConfigError:
         return None
 
 
-def config_status(handler, config_file: Path | None) -> None:
+def config_status(
+    handler,
+    config_file: Path | None,
+    vault: VaultService | None = None,
+) -> None:
     from thyca.app.onboarding import provider_ready  # noqa: PLC0415 -- reason: serve/ lazy app import boundary
 
-    cfg = _load_config(config_file)
-    ready = cfg is not None and provider_ready(cfg)
-    handler._json(200, {"ready": ready, "version": __version__})
+    vault_info: dict | None = None
+    locked = False
+    if vault is not None:
+        try:
+            st = vault.status()
+            vault_info = st.to_dict()
+            locked = st.locked
+        except VaultError:
+            handler._json(503, {"error": "vault unavailable"})
+            return
+    if locked:
+        ready = False
+    else:
+        cfg = _load_config(config_file, vault=vault)
+        ready = cfg is not None and provider_ready(cfg)
+    body: dict = {"ready": ready, "version": __version__}
+    if vault_info is not None:
+        body["vault"] = vault_info
+    handler._json(200, body)
 
 
-def config_get(handler, config_file: Path | None) -> None:
+def config_get(
+    handler,
+    config_file: Path | None,
+    vault: VaultService | None = None,
+) -> None:
     """Config snapshot: values, metadata, and revision read atomically.
 
     The whole snapshot is taken under the coordination lock so a POST
@@ -85,21 +129,22 @@ def config_get(handler, config_file: Path | None) -> None:
     root = _config_root(config_file)
     try:
         with hold(root):
-            cfg = _load_config(config_file)
+            cfg = _load_config(config_file, vault=vault)
             if cfg is None:
                 handler._json(503, {"error": "config unavailable"})
                 return
-            revision = _config_revision(config_file, root)
+            revision = _config_revision(config_file, root, vault=vault)
             if revision is None:
                 handler._json(503, {"error": "config unavailable"})
                 return
+            meta = _config_meta(cfg, vault=vault)
             handler._json(200, {
                 "schema": config_schema(),
                 "values": _config_values(cfg),
-                "meta": _config_meta(cfg),
+                "meta": meta,
                 "revision": revision,
             })
-    except CoordinationError as exc:
+    except (CoordinationError, VaultError) as exc:
         handler._json(503, {"error": str(exc)})
 
 
@@ -172,27 +217,32 @@ def _read_bytes_or_missing(path: Path) -> tuple[bytes | None, bool]:
         return None, True
 
 
-def _config_revision(config_file: Path | None, root: Path) -> str | None:
-    """Opaque revision covering config content plus effective key state.
+def _config_revision(
+    config_file: Path | None,
+    root: Path,
+    vault: VaultService | None = None,
+) -> str | None:
+    """Opaque revision covering config content plus effective vault revision.
 
-    HMAC-SHA256 over ``config.json`` bytes plus the auth-file bytes with a
-    machine-local key, so key-only edits change the revision while the
+    HMAC-SHA256 over ``config.json`` bytes plus the monotonic vault revision
+    with a machine-local key, so key-only edits change the revision while the
     value itself reveals nothing about any secret (no unsalted digests).
-    Missing auth state hashes as empty; any unreadable input (or an
-    unusable key) yields ``None`` so callers fail closed. Callers must
-    hold the coordination lock across the snapshot this feeds.
     """
-
 
     key = _revision_key(root)
     if key is None:
         return None
     target = config_file if config_file is not None else config_path()
     config_bytes, bad_config = _read_bytes_or_missing(target)
-    auth_bytes, bad_auth = _read_bytes_or_missing(auth_path_for(target))
-    if bad_config or bad_auth or config_bytes is None:
+    if bad_config or config_bytes is None:
         return None
-    return hmac.new(key, config_bytes + b"\x00" + (auth_bytes or b""),
+    vault_rev_bytes = b""
+    if vault is not None:
+        try:
+            vault_rev_bytes = str(vault.revision()).encode("ascii")
+        except VaultError:
+            return None
+    return hmac.new(key, config_bytes + b"\x00" + vault_rev_bytes,
                       hashlib.sha256).hexdigest()
 
 
@@ -267,10 +317,22 @@ def _check_model_removal(root: Path, removed: list[str]) -> tuple[int, dict] | N
     }
 
 
-def _apply_config_post(handler, config_file: Path | None, root: Path, payload: dict) -> None:
+def _apply_config_post(
+    handler,
+    config_file: Path | None,
+    root: Path,
+    payload: dict,
+    vault: VaultService | None = None,
+) -> None:
+    if vault is not None and vault.is_locked():
+        handler._json(423, {
+            "code": "vault_locked",
+            "error": "két bí mật đang khóa; mở khóa két trước khi lưu cấu hình",
+        })
+        return
     base_revision = payload.pop("baseRevision", None)
     if base_revision is not None:
-        current = _config_revision(config_file, root)
+        current = _config_revision(config_file, root, vault=vault)
         if current is None:
             handler._json(503, {"error": "config unavailable"})
             return
@@ -283,7 +345,7 @@ def _apply_config_post(handler, config_file: Path | None, root: Path, payload: d
                 ),
             })
             return
-    cfg = _load_config(config_file)
+    cfg = _load_config(config_file, vault=vault)
     if cfg is None:
         handler._json(503, {"error": "config unavailable"})
         return
@@ -309,7 +371,13 @@ def _apply_config_post(handler, config_file: Path | None, root: Path, payload: d
         })
         return
     try:
-        save(updated, config_file) if config_file else save(updated)
+        save(updated, config_file, vault=vault) if config_file else save(updated, vault=vault)
+    except VaultLockedError:
+        handler._json(423, {
+            "code": "vault_locked",
+            "error": "két bí mật đang khóa; mở khóa két trước khi lưu cấu hình",
+        })
+        return
     except ConfigError as exc:
         handler._json(422, {"error": str(exc)})
         return
@@ -322,26 +390,34 @@ def _apply_config_post(handler, config_file: Path | None, root: Path, payload: d
     handler._json(200, {"ok": True, "ready": provider_ready(updated)})
 
 
-def config_post(handler, config_file: Path | None) -> None:
-    """Full config replacement, guarded against unsafe model removal.
+def config_post(
+    handler,
+    config_file: Path | None,
+    vault: VaultService | None = None,
+) -> None:
+    """Full config replacement, guarded against locked vault and unsafe model removal.
 
     The whole load-check-save runs under the model coordination lock so a
     bot model assignment cannot slip in between the reference check and
-    the save (lock order: coordination → config file → per-bot).
+    the save (lock order: coordination → config file → vault → per-bot).
     """
 
     def run(payload: dict) -> None:
         root = _config_root(config_file)
         try:
             with hold(root):
-                _apply_config_post(handler, config_file, root, payload)
+                _apply_config_post(handler, config_file, root, payload, vault=vault)
         except CoordinationError as exc:
             handler._json(503, {"error": str(exc)})
 
     _with_json(handler, run)
 
 
-def onboarding_verify(handler, config_file: Path | None) -> None:
+def onboarding_verify(
+    handler,
+    config_file: Path | None,
+    vault: VaultService | None = None,
+) -> None:
     def run(payload: dict) -> None:
         base_url = payload.get("baseUrl")
         if not isinstance(base_url, str) or not base_url.strip():
@@ -362,7 +438,13 @@ def onboarding_verify(handler, config_file: Path | None) -> None:
         resolved_api = raw_api.strip() if isinstance(raw_api, str) else ""
         api_key = payload.get("apiKey")
         if not isinstance(api_key, str) or not api_key.strip():
-            cfg = _load_config(config_file)
+            if vault is not None and vault.is_locked():
+                handler._json(423, {
+                    "code": "vault_locked",
+                    "error": "két bí mật đang khóa; mở khóa két trước khi kiểm tra",
+                })
+                return
+            cfg = _load_config(config_file, vault=vault)
             if cfg is None:
                 handler._json(503, {"error": "config unavailable"})
                 return
@@ -396,9 +478,19 @@ def onboarding_verify(handler, config_file: Path | None) -> None:
     _with_json(handler, run)
 
 
-def providers_test(handler, config_file: Path | None) -> None:
+def providers_test(
+    handler,
+    config_file: Path | None,
+    vault: VaultService | None = None,
+) -> None:
     def run(payload: dict) -> None:
-        cfg = _load_config(config_file)
+        if vault is not None and vault.is_locked():
+            handler._json(423, {
+                "code": "vault_locked",
+                "error": "két bí mật đang khóa; mở khóa két trước khi kiểm tra",
+            })
+            return
+        cfg = _load_config(config_file, vault=vault)
         if cfg is None:
             handler._json(503, {"error": "config unavailable"})
             return

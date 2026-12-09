@@ -73,6 +73,43 @@ def _is_system_bot() -> bool:
     return bot_id is None or bot_id == "thyca"
 
 
+_VAULT_SENSITIVE_NAMES = (
+    "secrets.db",
+    "config_revision.key",
+    "auth.json",
+    "mcp.json",
+)
+
+
+def _vault_roots() -> list[Path]:
+    ctx = current_bot_turn_context()
+    root = getattr(ctx, "thyca_dir", None) if ctx is not None else None
+    if root is None:
+        root = Path.home() / ".thyca"
+    try:
+        root = Path(root).resolve()
+    except (OSError, RuntimeError, ValueError):
+        root = Path(root)
+    return [
+        root / "secrets.db",
+        root / "config_revision.key",
+        root / "auth.json",
+    ]
+
+
+def _targets_vault_protected(value: str) -> bool:
+    """True when a path/command references vault DB, HMAC key, legacy auth, or per-bot mcp.json."""
+    if not isinstance(value, str) or not value:
+        return False
+    text = value.replace("\\", "/")
+    for target in _vault_roots():
+        absolute = str(target)
+        if absolute in text or absolute.replace(str(Path.home()), "~") in text:
+            return True
+    lowered = text.lower()
+    return any(name in lowered for name in _VAULT_SENSITIVE_NAMES)
+
+
 def _protected_roots() -> list[Path]:
     ctx = current_bot_turn_context()
     root = getattr(ctx, "thyca_dir", None) if ctx is not None else None
@@ -82,11 +119,18 @@ def _protected_roots() -> list[Path]:
         root = Path(root).resolve()
     except (OSError, RuntimeError, ValueError):
         root = Path(root)
-    return [root / "bots", root / "config.json", root / "skills-team"]
+    return [
+        root / "bots",
+        root / "config.json",
+        root / "skills-team",
+        *_vault_roots(),
+    ]
 
 
 def _targets_protected(value: str) -> bool:
-    """True when a path/command string references a team-control target."""
+    """True when a path/command string references a team-control or vault target."""
+    if _targets_vault_protected(value):
+        return True
     if not isinstance(value, str) or not value:
         return False
     text = value.replace("\\", "/")
@@ -107,6 +151,16 @@ class BotPolicy(Policy):
         hidden = _hidden_tools.get()
         if hidden and call.name in hidden:
             raise PolicyDenied(f"tool hidden by bot card: {call.name}")
+        # SECURITY: enforce vault & per-bot mcp.json protection for every bot including thyca.
+        if current_bot_id() is not None:
+            if call.name in _FILE_TOOLS:
+                vault_path = call.arguments.get("path") if isinstance(call.arguments, dict) else None
+                if isinstance(vault_path, str) and _targets_vault_protected(vault_path):
+                    raise PolicyDenied(f"bot may not access vault or per-bot mcp file: {vault_path}")
+            if call.name == "bash":
+                vault_cmd = call.arguments.get("command") if isinstance(call.arguments, dict) else None
+                if isinstance(vault_cmd, str) and _targets_vault_protected(vault_cmd):
+                    raise PolicyDenied("bot may not access vault or per-bot mcp files via bash")
         if _is_system_bot():
             return
         allowed = _allowed_tools.get()

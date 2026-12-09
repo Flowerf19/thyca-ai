@@ -61,6 +61,32 @@ $('#message-list').addEventListener('click', async e => {
   if (labelChip && !labelChip.disabled) answerCardLabel(labelChip.dataset.cardLabel, labelChip);
   const consentChip = e.target.closest('[data-pf-choice]');
   if (consentChip && !consentChip.disabled) void decidePrivateFollowup(consentChip.dataset.pendingId, consentChip.dataset.revision, consentChip.dataset.pfChoice, consentChip);
+  const keyToggle = e.target.closest('[data-key-toggle]');
+  if (keyToggle) {
+    const inp = keyToggle.closest('.key-box-secret-row')?.querySelector('[data-key-value]');
+    if (inp) {
+      const show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      keyToggle.textContent = show ? 'Ẩn' : 'Hiện';
+      keyToggle.setAttribute('aria-pressed', String(show));
+    }
+  }
+  const keyDeny = e.target.closest('[data-key-deny]');
+  if (keyDeny && !keyDeny.disabled) {
+    const form = keyDeny.closest('[data-key-box-form]');
+    if (form) void denyKeyBoxForm(form);
+  }
+  const shareDeny = e.target.closest('[data-share-deny]');
+  if (shareDeny && !shareDeny.disabled) {
+    const form = shareDeny.closest('[data-share-approval-form]');
+    if (form) void denyKeyShareForm(form);
+  }
+});
+$('#message-list').addEventListener('submit', e => {
+  const keyForm = e.target.closest('[data-key-box-form]');
+  if (keyForm) { e.preventDefault(); void submitKeyBoxForm(keyForm); return; }
+  const shareForm = e.target.closest('[data-share-approval-form]');
+  if (shareForm) { e.preventDefault(); void submitKeyShareForm(shareForm); }
 });
 $('#conversation-scroll').addEventListener('scroll', () => $('#to-bottom').hidden = isNearBottom()); $('#to-bottom').onclick = () => toBottom(true);
 

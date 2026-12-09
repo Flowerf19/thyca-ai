@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path as _Path
 
 import pytest
@@ -620,9 +620,10 @@ async def test_tool_task_new_and_continue(tmp_path) -> None:
     assert second["task_id"] == created["task_id"]
     assert second["created"] is False
     tid = facade.new_task_id()
-    facade.remember("past goal", "past work", now=at(1), task=tid,
-                      importance=5)
-    facade._refresh_index(at(5))
+    now = datetime.now(UTC)
+    facade.remember("past goal", "past work", now=now - timedelta(days=4),
+                      task=tid, importance=5)
+    facade._refresh_index(now)
     catalog = await call("memory_search", {"scope": "tasks"})
     assert [t["task_id"] for t in catalog["tasks"]] == [created["task_id"], tid]
     assert catalog["tasks"][1]["entry_count"] == 1

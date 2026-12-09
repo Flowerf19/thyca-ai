@@ -70,12 +70,22 @@ Mục tiêu của file này là mô tả trạng thái thật tại HEAD. Mã ng
 
 ## Bố cục gói
 
-- Layout backend là `thyca/{agents,app,bots,configs,conversations,core,llms,memories,platform,seeds,serve,skills,tools,webui}/`.
+- Layout backend là `thyca/{agents,app,bots,configs,conversations,core,llms,memories,platform,seeds,serve,skills,tools,vault,webui}/`.
 - Cấm file lẻ ở tầng cao nhất, trừ `__init__.py` và `__main__.py`. Cấm shim.
 - `core/` và `platform/` là lá (leaf): chỉ dùng thư viện chuẩn, không import `thyca.*` khác.
+- `vault/` không import `app/` hay `serve/` và không đọc/sửa `os.environ`.
 - `serve/` không import runtime `app/` ở mức module. Chỉ dùng `TYPE_CHECKING` và import lười (lazy).
 - MCP client nằm ở package `thyca/tools/mcp/` (`process`, `catalog`, `manager`). Không còn `thyca/tools/mcp.py`.
+- Không còn `thyca/configs/auth.py` (cắt hẳn sang Vault `secrets.db`).
 - Mọi ranh giới trên được kiểm tra tự động trong `scripts/checks/check-tier1.sh`.
+
+## Két bí mật (Vault) & MCP theo bot
+
+- Mọi khóa bí mật (Provider API keys + chìa khóa tool/MCP theo bot) nằm trong SQLite mã hóa `<root>/secrets.db` (WAL, mode `0600`) dùng Envelope Encryption 2 lớp (`scrypt` -> `KEK` bọc `DEK` 32B; `AES-256-GCM` + AAD `v1|<scope>|<owner>|<key_id>`).
+- `DEK` chỉ sống trong RAM và bị xóa khi khóa két, auto-lock, tắt hoặc khởi động lại; `thyca --serve` luôn khởi động ở trạng thái khóa (mật khẩu mặc định `thyca`, đổi trực tiếp trong WebUI bằng re-wrap DEK).
+- Mọi chìa khóa bot phân tách rõ **Sở hữu (Owner: `{{key:<key_id>}}`)** và **Được chia sẻ (Shared: `{{key:<owner>/<key_id>}}`, chỉ dùng theo giao tập target, không xem/sửa/chia sẻ lại, thu hồi theo tầng)**. Wildcard `*` không bao giờ cho phép `bash`.
+- Agent không bao giờ thấy chuỗi bí mật thô: yêu cầu khóa qua `request_key` (thẻ Key Box trong DM riêng hoặc `getpass` ở CLI), chia sẻ qua `share_key` (cần người dùng duyệt), truyền handle mờ vào tool để `ToolGateway` tiêm bản sao mới và lọc `[REDACTED:key:...]` ở đầu ra.
+- MCP riêng của từng bot nằm tại `bots/<bot_id>/mcp.json` (mode `0600`), cô lập chặt (ẩn và chặn cả `thyca`), tự tắt ngay khi khóa két, thu hồi/hết hạn khóa/grant hoặc xóa bot.
 
 ## MCP runtime
 

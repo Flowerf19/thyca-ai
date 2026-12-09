@@ -68,6 +68,7 @@ class BotOperationsDeps:
     turns: TurnState
     agent_status: Any
     skills_root: Path
+    mcp_visibility: Callable[[str], tuple[frozenset[str], frozenset[str]]] | None = None
 
 
 class BotOperationsService:
@@ -266,7 +267,21 @@ class BotOperationsService:
             window = self._deps.window_for(room)
             doc = self._deps.bots.get(bot_id)
             card = doc.card if doc.ok else None
-            filtered = filtered_tool_schemas(self._deps.tools_fn(), card) if card else self._deps.tools_fn()
+            owned_mcp, foreign_mcp = (
+                self._deps.mcp_visibility(bot_id)
+                if self._deps.mcp_visibility is not None
+                else (frozenset(), frozenset())
+            )
+            filtered = (
+                filtered_tool_schemas(
+                    self._deps.tools_fn(),
+                    card,
+                    owned_mcp_tools=owned_mcp,
+                    foreign_mcp_tools=foreign_mcp,
+                )
+                if card
+                else self._deps.tools_fn()
+            )
             _, tools_tokens = overhead_tokens(tool_schemas=filtered)
             canonical = self._workspace_conversation(room, bot_id, turn_cfg)
             messages = list(canonical.messages) if canonical is not None else []

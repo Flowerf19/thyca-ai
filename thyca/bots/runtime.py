@@ -75,34 +75,25 @@ PEER_TOOL_NAMES = frozenset({"bot_send", "bot_fetch", "task_open", "message_user
 
 
 def filtered_tool_schemas(
-    schemas: list[dict] | None, card: BotCard
+    schemas: list[dict] | None,
+    card: BotCard,
+    *,
+    owned_mcp_tools: frozenset[str] = frozenset(),
+    foreign_mcp_tools: frozenset[str] = frozenset(),
+    bot_mcp_schemas: dict[str, dict] | None = None,
 ) -> list[dict] | None:
-    """Apply the card's allowlist + hidden_tools (+ role defaults).
+    """Apply the card's allowlist + hidden_tools + per-bot MCP isolation.
 
-    Rules (master §2): ``hidden_tools`` wins over ``tools``; child bots
-    never see ``bot_*`` admin tools (``bot_send``, the peer-send tool, is
-    the one exception); ``memory{read,write}`` and
-    ``bash: deny`` drop their tool families.
-
-    Fail-closed for non-system bots: ``tools`` *is* the allowlist, so an
-    empty ``tools`` means NO tools at all — nothing is implicit, and the
-    gateway poll tools (``tool_read``/``tool_kill``) stay visible only
-    when the card lists them explicitly. The Thyca system card keeps the
-    full snapshot (root/tools parity).
-
-    One exception, recorded by the context review: the current
-    ``BASELINE_BOT_TOOLS`` (peer send/fetch, ``task_open``, memory
-    basics) are always kept for non-system bots, even when a card was
-    written before a baseline tool existed and never listed it — a
-    pre-existing card must gain ``bot_fetch``/``task_open`` on load, not
-    only at creation. ``hidden_tools`` and the memory/bash policies
-    above still win: they removed their names from ``keep`` before this
-    allowlist is applied, so a baseline name they dropped stays dropped.
+    Rules (master §2): ``hidden_tools`` wins over ``tools``; per-bot MCP
+    tools belonging exclusively to other bots (``foreign_mcp_tools``) are
+    hidden from every bot including Thyca; child bots never see ``bot_*``
+    admin tools (``bot_send`` is the one exception); ``memory{read,write}``
+    and ``bash: deny`` drop their tool families.
     """
     if schemas is None:
         return None
     names = {schema.get("function", {}).get("name") for schema in schemas}
-    keep: set[str] = set(names) - set(card.hidden_tools)
+    keep: set[str] = set(names) - set(card.hidden_tools) - set(foreign_mcp_tools)
     if not card.system:
         keep = {
             name
@@ -116,11 +107,12 @@ def filtered_tool_schemas(
     if card.bash == "deny":
         keep.discard("bash")
     if not card.system:
-        keep &= set(card.tools) | set(BASELINE_BOT_TOOLS)
+        keep &= set(card.tools) | set(BASELINE_BOT_TOOLS) | set(owned_mcp_tools)
     elif card.tools:
-        keep &= set(card.tools) | {"tool_read", "tool_kill"}
+        keep &= set(card.tools) | {"tool_read", "tool_kill"} | set(owned_mcp_tools)
+    overrides = bot_mcp_schemas or {}
     return [
-        schema
+        overrides.get(schema.get("function", {}).get("name"), schema)
         for schema in schemas
         if schema.get("function", {}).get("name") in keep
     ]
@@ -680,7 +672,22 @@ class BotRuntime:
             raise
         owns = scope.injected_connect is None
         try:
-            filtered = filtered_tool_schemas(scope.tools, card)
+            owned_mcp: frozenset[str] = frozenset()
+            foreign_mcp: frozenset[str] = frozenset()
+            if scope.mcp_visibility is not None:
+                owned_mcp, foreign_mcp = scope.mcp_visibility(card.bot_id)
+            bot_schemas = (
+                scope.mcp_schemas(card.bot_id)
+                if scope.mcp_schemas is not None
+                else None
+            )
+            filtered = filtered_tool_schemas(
+                scope.tools,
+                card,
+                owned_mcp_tools=owned_mcp,
+                foreign_mcp_tools=foreign_mcp,
+                bot_mcp_schemas=bot_schemas,
+            )
             loop = build_agent_loop(
                 conversations=conversations,
                 connect=connect,
@@ -829,7 +836,7 @@ class BotRuntime:
                 )
             bot_token = bind_bot_id(card.bot_id)
             chat_token = bind_chat_conversation(room_id)
-            hidden_token = bind_hidden_tools(frozenset(card.hidden_tools))
+            hidden_token = bind_hidden_tools(frozenset(card.hidden_tools) | foreign_mcp)
             allowed_token = bind_allowed_tools(allowed)
             ctx_token = bind_bot_turn_context(
                 BotTurnContext(

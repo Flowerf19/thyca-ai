@@ -171,15 +171,9 @@ class DemoState:
             "searcher": [],
             "march7th": [],
         }
-        self.group_messages: list[dict] = [
-            {
-                "role": "assistant",
-                "content": "Chào mọi người! Phòng **Bản tin cộng đồng** đã sẵn sàng — có thể gọi `@searcher` tra cứu hoặc `@march7th` biên tập ngay tại đây.",
-                "ts": _iso(-25),
-                "meta": {"bot_id": "thyca"},
-            }
-        ]
+        self.group_messages: list[dict] = []
         self.exchanges: dict[str, list[dict]] = {}
+        self.peer_exchanges: dict[str, dict[str, list[dict]]] = {}
         self.leaves: list[dict] = [
             {
                 "chunk_id": "mem-compaction-1",
@@ -228,14 +222,14 @@ class DemoState:
                 {
                     "chunk_id": "mem-remember-3",
                     "memory_id": "m-remember-03",
-                    "heading": f"{datetime.now(UTC).strftime('%H:%M')} — Lịch đăng bản tin model thứ Sáu (memory_remember)",
-                    "snippet": "Tối thứ Sáu hàng tuần đăng bản tin Discord về model mới: Searcher kiểm tra nguồn chính thức trước, sau đó March 7th biên tập bản chuẩn mực.",
+                    "heading": f"{datetime.now(UTC).strftime('%H:%M')} — Quy trình bản tin AI (memory_note)",
+                    "snippet": "Khi được bảo chạy bản tin AI: searcher tìm 1 tin AI nổi bật kèm link, rồi nhắn thẳng march7th biên tập 3–4 dòng (bọc link <...>) và đăng lên kênh Discord m7.",
                     "timeline_day": _today(),
                     "is_today": True,
                     "kind": "habit",
-                    "habit": "bản tin cộng đồng",
+                    "habit": "bảng xếp hạng AA",
                     "status": None,
-                    "bots": ["thyca", "searcher", "march7th"],
+                    "bots": ["searcher"],
                     "get_count": 1,
                     "search_count": 0,
                     "last_get_at": _iso(0),
@@ -345,9 +339,9 @@ class DemoState:
                 },
                 {
                     "kind": "group",
-                    "group_id": "grp-community",
+                    "group_id": "grp-discord-news",
                     "turn_index": 1,
-                    "title": "Bản tin cộng đồng",
+                    "title": "Discord News",
                     "started_at": _iso(-1),
                     "status": "completed",
                     "model": "claude-sonnet-4-6",
@@ -396,8 +390,42 @@ class DemoState:
                 "latency_ms_p90": 6420,
             },
             "by_day": [
-                {"day": yesterday, "requests": 4, "total_tokens": 14200, "cost_usd": 0.031},
-                {"day": today, "requests": 6, "total_tokens": 18050, "cost_usd": 0.0431},
+                {
+                    "day": yesterday,
+                    "requests": 4,
+                    "total_tokens": 14200,
+                    "prompt_tokens": 10400,
+                    "cached_tokens": 5200,
+                    "completion_tokens": 3800,
+                    "cost_usd": 0.031,
+                    "by_model": [
+                        {"model": "gemini-2.5-pro", "requests": 2, "total_tokens": 7600, "cost_usd": 0.016},
+                        {"model": "claude-sonnet-4-6", "requests": 2, "total_tokens": 6600, "cost_usd": 0.015},
+                    ],
+                    "by_bot": [
+                        {"bot_id": "thyca", "requests": 2, "total_tokens": 7600, "cost_usd": 0.016},
+                        {"bot_id": "searcher", "requests": 2, "total_tokens": 6600, "cost_usd": 0.015},
+                    ],
+                },
+                {
+                    "day": today,
+                    "requests": 6,
+                    "total_tokens": 18050,
+                    "prompt_tokens": 14450,
+                    "cached_tokens": 6000,
+                    "completion_tokens": 3600,
+                    "cost_usd": 0.0431,
+                    "by_model": [
+                        {"model": "gemini-2.5-pro", "requests": 3, "total_tokens": 5700, "cost_usd": 0.0138},
+                        {"model": "claude-sonnet-4-6", "requests": 1, "total_tokens": 5340, "cost_usd": 0.0131},
+                        {"model": "gpt-5.2", "requests": 2, "total_tokens": 7010, "cost_usd": 0.0162},
+                    ],
+                    "by_bot": [
+                        {"bot_id": "thyca", "requests": 3, "total_tokens": 5700, "cost_usd": 0.0138},
+                        {"bot_id": "searcher", "requests": 1, "total_tokens": 5340, "cost_usd": 0.0131},
+                        {"bot_id": "march7th", "requests": 2, "total_tokens": 7010, "cost_usd": 0.0162},
+                    ],
+                },
             ],
             "by_bot": [
                 {
@@ -592,6 +620,16 @@ class DemoState:
         }
 
 
+CONTEXT_STATE = {
+    "estimated_tokens": 18420,
+    "transcript_tokens": 12100,
+    "overhead_tokens": 6320,
+    "context_tokens": 272000,
+    "ratio": 0.0677,
+    "calibration": 1.0,
+}
+
+
 def _make_handler(state: DemoState):
     class DemoHandler(BaseHTTPRequestHandler):
         def log_message(self, *_args) -> None:
@@ -627,21 +665,26 @@ def _make_handler(state: DemoState):
                 self._json(state.config_payload())
                 return
             if path == "/api/bots":
-                self._json({"bots": state.bots})
+                self._json({"bots": [dict(b, status="ready", skills=[], tools=[]) for b in state.bots]})
                 return
             if path == "/api/conversations":
                 convs = [
                     {
                         "kind": "dm",
                         "bot_id": "thyca",
+                        "bots": ["thyca"],
+                        "channel": "webui",
+                        "message_count": len(state.dm_messages["thyca"]),
                         "turns": max(1, len(state.dm_messages["thyca"]) // 2),
                         "updated_at": _iso(0),
                     },
                     {
                         "kind": "group",
-                        "group_id": "grp-community",
-                        "title": "Bản tin cộng đồng",
-                        "bots": ["thyca", "searcher", "march7th"],
+                        "group_id": "grp-discord-news",
+                        "title": "Discord News",
+                        "bots": ["march7th", "searcher"],
+                        "channel": "webui",
+                        "message_count": len(state.group_messages),
                         "turns": max(1, len(state.group_messages) // 2),
                         "updated_at": _iso(-1),
                     },
@@ -654,50 +697,55 @@ def _make_handler(state: DemoState):
                     {
                         "kind": "dm",
                         "bot_id": bot_id,
+                        "bots": [bot_id],
+                        "channel": "webui",
+                        "model": "gemini-2.5-pro",
                         "messages": list(state.dm_messages.get(bot_id, [])),
+                        "context": CONTEXT_STATE,
+                        "ask_remember": False,
                         "running": False,
                     }
                 )
                 return
             if path.startswith("/api/bots/") and path.endswith("/dm/operations"):
-                self._json({"context_tokens": 18420, "context_limit": 272000})
+                self._json({"context": CONTEXT_STATE, "bot_id": path.split("/")[3]})
                 return
             if path.startswith("/api/bots/") and path.endswith("/tasks"):
                 self._json({"tasks": []})
                 return
-            if path == "/api/groups/grp-community":
+            if path == "/api/groups/grp-discord-news":
                 self._json(
                     {
                         "kind": "group",
-                        "group_id": "grp-community",
-                        "title": "Bản tin cộng đồng",
-                        "bots": ["thyca", "searcher", "march7th"],
+                        "group_id": "grp-discord-news",
+                        "title": "Discord News",
+                        "bots": ["march7th", "searcher"],
+                        "channel": "webui",
+                        "model": "gemini-2.5-pro",
                         "messages": list(state.group_messages),
+                        "context": CONTEXT_STATE,
+                        "ask_remember": False,
                         "running": False,
                     }
                 )
                 return
-            if path == "/api/groups/grp-community/operations":
-                self._json({"context_tokens": 9650, "context_limit": 272000})
+            if path == "/api/groups/grp-discord-news/operations":
+                self._json({"context": CONTEXT_STATE, "group_id": "grp-discord-news"})
                 return
             if path.startswith("/api/bots/") and path.endswith("/exchanges"):
                 bot_id = path.split("/")[3]
-                if bot_id == "thyca" and state.exchanges:
-                    items = [
-                        {
-                            "partner": partner,
-                            "count": len(msgs),
-                            "last_ts": msgs[-1]["ts"],
-                        }
-                        for partner, msgs in state.exchanges.items()
-                    ]
-                    self._json({"exchanges": items})
-                else:
-                    self._json({"exchanges": []})
+                table = state.exchanges if bot_id == "thyca" else state.peer_exchanges.get(bot_id, {})
+                items = [
+                    {"partner": partner, "count": len(msgs), "last_ts": msgs[-1]["ts"]}
+                    for partner, msgs in table.items()
+                ]
+                self._json({"exchanges": items})
                 return
             if "/exchanges/" in path:
+                owner = path.split("/")[3]
                 partner = path.split("/exchanges/")[1]
-                self._json({"messages": list(state.exchanges.get(partner, []))})
+                table = state.exchanges if owner == "thyca" else state.peer_exchanges.get(owner, {})
+                self._json({"messages": list(table.get(partner, []))})
                 return
             if path.startswith("/api/bots/") and path.endswith("/settings"):
                 bot_id = path.split("/")[3]
@@ -732,6 +780,7 @@ def _make_handler(state: DemoState):
                         "total": len(leaves),
                         "used": used_count,
                         "searched": searched_count,
+                        "unused": len(leaves) - used_count,
                         "untouched": untouched_count,
                         "counts": {
                             "total": len(leaves),
@@ -990,9 +1039,68 @@ def _make_handler(state: DemoState):
                 self._stream(events)
                 return
 
-            if path == "/api/groups/grp-community/turn/stream":
+            if path == "/api/groups/grp-discord-news/turn/stream":
                 text = str(payload.get("text") or "")
                 t_now = _iso(0)
+                if "nhớ" in text.lower() or "lưu" in text.lower():
+                    note_msg = (
+                        "Đã lưu quy trình vào bộ nhớ (`memory_note`):\n\n"
+                        "- **Kích hoạt:** khi bạn bảo *chạy bản tin AI*.\n"
+                        "- **Bước 1:** tra 1 tin AI nổi bật mới nhất kèm link nguồn.\n"
+                        "- **Bước 2:** `bot_send` thẳng cho `march7th` biên tập 3–4 dòng và đăng Discord m7."
+                    )
+                    state.group_messages.append({"role": "user", "content": text, "ts": t_now})
+                    state.group_messages.append(
+                        {
+                            "role": "assistant",
+                            "content": note_msg,
+                            "ts": t_now,
+                            "meta": {"bot_id": "searcher"},
+                            "tool_calls": [{"name": "memory_note"}],
+                        }
+                    )
+                    state.add_remembered_habit()
+                    note_events = [
+                        (0.05, {"type": "turn.accepted", "bot_id": "searcher"}),
+                        (0.25, {"type": "llm.started", "bot_id": "searcher"}),
+                        (0.35, {"type": "llm.thinking", "bot_id": "searcher"}),
+                        (
+                            0.45,
+                            {
+                                "type": "tool.started",
+                                "bot_id": "searcher",
+                                "name": "memory_note",
+                                "call_id": "g-mem-1",
+                            },
+                        ),
+                        (
+                            0.85,
+                            {
+                                "type": "tool.finished",
+                                "bot_id": "searcher",
+                                "name": "memory_note",
+                                "call_id": "g-mem-1",
+                            },
+                        ),
+                        (0.25, {"type": "llm.started", "bot_id": "searcher"}),
+                        (0.30, {"type": "llm.content", "bot_id": "searcher", "delta": note_msg}),
+                        (
+                            0.40,
+                            {
+                                "type": "turn.completed",
+                                "bot_id": "searcher",
+                                "detail": {
+                                    "kind": "group",
+                                    "group_id": "grp-discord-news",
+                                    "title": "Discord News",
+                                    "bots": ["march7th", "searcher"],
+                                    "messages": list(state.group_messages),
+                                },
+                            },
+                        ),
+                    ]
+                    self._stream(note_events)
+                    return
                 searcher_msg = (
                     "Mình đã gom đủ 3 liên kết tài liệu chính thức cho bài đăng:\n"
                     "- OpenAI Reasoning Models: `https://platform.openai.com/docs/guides/reasoning`\n"
@@ -1008,6 +1116,20 @@ def _make_handler(state: DemoState):
                     "Nguồn chính thức đã gắn kèm từ Searcher — cả nhà phản hồi bên dưới nếu muốn đội test thêm model nào nhé!"
                 )
                 state.group_messages.append({"role": "user", "content": text, "ts": t_now})
+                state.peer_exchanges["searcher"] = {
+                    "march7th": [
+                        {
+                            "author": "searcher",
+                            "ts": t_now,
+                            "content": "March 7th, đây là tin AI nổi bật kèm link nguồn — biên tập 3–4 dòng, bọc link <...> rồi đăng lên kênh m7 giúp mình nhé.",
+                        },
+                        {
+                            "author": "march7th",
+                            "ts": t_now,
+                            "content": "Đã đăng lên Discord #m7 thành công! `message_id: 1574994033930014811`",
+                        },
+                    ]
+                }
                 state.group_messages.append(
                     {
                         "role": "assistant",
@@ -1072,9 +1194,9 @@ def _make_handler(state: DemoState):
                             "bot_id": "march7th",
                             "detail": {
                                 "kind": "group",
-                                "group_id": "grp-community",
-                                "title": "Bản tin cộng đồng",
-                                "bots": ["thyca", "searcher", "march7th"],
+                                "group_id": "grp-discord-news",
+                                "title": "Discord News",
+                                "bots": ["march7th", "searcher"],
                                 "messages": list(state.group_messages),
                             },
                         },
@@ -1242,221 +1364,86 @@ class CDPSession:
             pass
 
 
-DEMO_CHOREOGRAPHY_JS = r"""
+PREROLL_JS = r"""
 (async () => {
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const waitFor = async (fn, ms = 12000, label = 'condition') => {
+  const $ = s => document.querySelector(s);
+  const waitFor = async (fn, ms, label) => {
     const end = Date.now() + ms;
     while (Date.now() < end) {
-      const val = fn();
-      if (val) return val;
-      await sleep(50);
+      let v = null;
+      try { v = fn(); } catch { v = null; }
+      if (v) return v;
+      await sleep(80);
     }
-    throw new Error('timeout waiting for ' + label);
+    throw new Error('preroll timeout waiting for ' + label);
   };
-
-  const style = document.createElement('style');
-  style.textContent = `
-    #demo-caption {
-      position: fixed; left: 46%; top: 8px; transform: translateX(-50%);
-      z-index: 99998; pointer-events: none;
-      background: rgba(29, 36, 31, 0.88); color: #f8f5ec;
-      padding: 5px 14px; border-radius: 999px;
-      font: 500 12px/1.3 system-ui, -apple-system, sans-serif;
-      box-shadow: 0 4px 14px rgba(0,0,0,.16);
-      border: 1px solid rgba(255,255,255,.14);
-      letter-spacing: 0.01em; transition: opacity .25s ease;
-      max-width: 640px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    }
-    #demo-cursor {
-      position: fixed; left: 640px; top: 360px; width: 20px; height: 20px;
-      margin: -10px 0 0 -10px; border-radius: 50%; z-index: 99999;
-      pointer-events: none;
-      background: rgba(166, 90, 66, 0.28);
-      border: 2px solid #a65a42;
-      box-shadow: 0 2px 10px rgba(0,0,0,.22);
-      transition: left .42s cubic-bezier(.22,1,.36,1), top .42s cubic-bezier(.22,1,.36,1), transform .14s ease;
-    }
-    #demo-cursor.click { transform: scale(0.72); background: rgba(166, 90, 66, 0.55); }
-  `;
-  document.head.appendChild(style);
-  const captionEl = document.createElement('div');
-  captionEl.id = 'demo-caption';
-  document.body.appendChild(captionEl);
-  const cursorEl = document.createElement('div');
-  cursorEl.id = 'demo-cursor';
-  document.body.appendChild(cursorEl);
-
-  const caption = text => { captionEl.textContent = text; };
-  const moveTo = async el => {
-    if (!el) return;
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    await sleep(180);
-    const r = el.getBoundingClientRect();
-    cursorEl.style.left = Math.round(r.left + r.width / 2) + 'px';
-    cursorEl.style.top = Math.round(r.top + r.height / 2) + 'px';
-    await sleep(460);
-  };
-  const clickEl = async el => {
-    await moveTo(el);
-    cursorEl.classList.add('click');
-    await sleep(110);
-    el.click();
-    await sleep(140);
-    cursorEl.classList.remove('click');
-    await sleep(180);
-  };
-  const typeComposer = async text => {
-    const box = await waitFor(() => document.querySelector('#message'));
-    await clickEl(box);
-    box.focus();
-    box.value = '';
-    for (let i = 0; i < text.length; i += 3) {
-      box.value += text.slice(i, i + 3);
-      box.dispatchEvent(new Event('input', { bubbles: true }));
-      await sleep(24);
-    }
-    await sleep(300);
-  };
-
   try {
-  await waitFor(() => window.ThycaRouter?.currentPage() === 'chat' && document.querySelector('#bot-thyca') && document.querySelector('#bot-searcher') && document.querySelector('#bot-march7th'));
-  caption('Thyca · Đội 3 bot local-first: thyca (điều phối), searcher (tìm nguồn), march7th (Discord)');
-  await sleep(1600);
-
-  caption('1 · Giao việc cho thyca → tự điều phối searcher (Tavily) & march7th (biên tập Discord)');
-  await typeComposer('Tìm các model reasoning / decision mạnh nhất hiện giờ rồi nhờ March 7th soạn bản tin ngắn cho Discord nhé.');
-  await clickEl(document.querySelector('#send-message'));
-  await waitFor(() => document.querySelector('#message-list [data-exchange-partner="searcher"]'), 15000);
-  await sleep(1600);
-
-  caption('1 · Mở lịch sử trao đổi nội bộ giữa các bot (thyca ⇄ searcher)');
-  await clickEl(document.querySelector('#message-list [data-exchange-partner="searcher"]'));
-  await waitFor(() => document.querySelector('#exchange-modal')?.open);
-  await sleep(2400);
-  await clickEl(document.querySelector('#exchange-modal .dialog-close'));
-  await sleep(450);
-
-  caption('1 · Xem tiếp trao đổi nội bộ (thyca ⇄ march7th)');
-  await clickEl(document.querySelector('#message-list [data-exchange-partner="march7th"]'));
-  await waitFor(() => document.querySelector('#exchange-modal')?.open);
-  await sleep(2200);
-  await clickEl(document.querySelector('#exchange-modal .dialog-close'));
-  await sleep(450);
-
-  caption('2 · Bộ nhớ dài hạn: chỉ lưu khi chủ động bảo bot (memory_remember) hoặc khi nén ngữ cảnh');
-  await typeComposer('Nhớ giùm quy trình: tối thứ Sáu hàng tuần đăng bản tin Discord về model mới, Searcher kiểm tra nguồn trước rồi March 7th biên tập nhé.');
-  await clickEl(document.querySelector('#send-message'));
-  await waitFor(() => !document.querySelector('#send-message').hidden && document.querySelector('#message-list').textContent.includes('memory_remember'), 12000, 'memory_remember reply');
-  await sleep(1400);
-
-  caption('2 · Màn Nhật ký / Bộ nhớ: ghi chú mới vừa lưu cạnh ghi chú trích từ Nén ngữ cảnh');
-  await clickEl(document.querySelector('[data-page-link="memories"]'));
-  await waitFor(() => ThycaRouter.currentPage() === 'memories' && document.querySelector('#memory-leaves').textContent.includes('memory_remember'), 12000, 'memories leaf');
-  await sleep(2500);
-
-  caption('3 · Hội thoại nhóm “Bản tin cộng đồng” — 3 bot phối hợp nối tiếp');
-  await clickEl(document.querySelector('[data-page-link="chat"]'));
-  await waitFor(() => ThycaRouter.currentPage() === 'chat', 12000, 'back to chat');
-  const grpBtn = await waitFor(() => document.querySelector('[data-group-open="grp-community"]'), 12000, 'group button');
-  await clickEl(grpBtn);
-  await waitFor(() => document.querySelector('#chat-title')?.textContent.includes('Bản tin cộng đồng'), 12000, 'group title');
-  await sleep(600);
-  await typeComposer('@searcher bổ sung link tài liệu chính thức, rồi @march7th chốt bản đăng Discord gọn gàng nhé.');
-  await clickEl(document.querySelector('#send-message'));
-  await waitFor(() => !document.querySelector('#send-message').hidden && document.querySelectorAll('#message-list .message-assistant').length >= 3, 15000, 'group replies');
-  await sleep(2200);
-
-  caption('4 · Hồ sơ từng bot: model riêng, mức suy luận & mục Nâng cao (32k – 1M tokens)');
-  await clickEl(document.querySelector('[data-page-link="profile"]'));
-  await waitFor(() => ThycaRouter.currentPage() === 'profile');
-  await clickEl(document.querySelector('#bot-searcher [data-action="select"]'));
-  await waitFor(() => document.querySelector('#bot-advanced'));
-  await sleep(900);
-  await clickEl(document.querySelector('#bot-advanced summary'));
-  await sleep(2000);
-
-  caption('4 · Xưởng biểu cảm của march7th: thử nhịp làm việc & tùy biến nhân vật');
-  await clickEl(document.querySelector('#bot-march7th [data-action="select"]'));
-  await waitFor(() => document.querySelector('#open-studio'));
-  await clickEl(document.querySelector('#open-studio'));
-  await waitFor(() => document.querySelector('#expressions-dialog')?.open);
-  await sleep(700);
-  const thinkBtn = document.querySelector('#expression-grid button[data-expression="thinking"]');
-  if (thinkBtn) { await clickEl(thinkBtn); await sleep(800); }
-  const workBtn = document.querySelector('#expression-grid button[data-expression="working"]');
-  if (workBtn) { await clickEl(workBtn); await sleep(800); }
-  const doneBtn = document.querySelector('#lab-done');
-  if (doneBtn) { await clickEl(doneBtn); await sleep(900); }
-  await clickEl(document.querySelector('#expressions-dialog .dialog-close'));
-  await sleep(400);
-
-  caption('5 · Provider đa chuẩn: OpenAI, Anthropic Messages & Google Gemini');
-  await clickEl(document.querySelector('[data-page-link="provider"]'));
-  await waitFor(() => ThycaRouter.currentPage() === 'provider');
-  await sleep(2000);
-
-  caption('5 · Sử dụng & Trace chi tiết từng vòng gọi model, bot_send, tavily-search & nén ngữ cảnh');
-  await clickEl(document.querySelector('[data-page-link="dashboard"]'));
-  await waitFor(() => ThycaRouter.currentPage() === 'dashboard' && document.querySelector('[data-usage-view="trace"]'));
-  await sleep(1100);
-  await clickEl(document.querySelector('[data-usage-view="trace"]'));
-  const firstTurn = await waitFor(() => document.querySelector('#trace-conversations button.tl-turn'));
-  await sleep(700);
-  await clickEl(firstTurn);
-  await waitFor(() => !document.querySelector('#turn-detail-view').hidden);
-  await sleep(1600);
-  const detailScroll = document.querySelector('[data-page-workspace="dashboard"]');
-  if (detailScroll) {
-    detailScroll.scrollBy({ top: 340, behavior: 'smooth' });
-    await sleep(1800);
-  }
-
-  caption('Thyca · Đội bot chạy trên máy bạn — rõ ràng, minh bạch, kiểm soát hoàn toàn');
-  await clickEl(document.querySelector('[data-page-link="chat"]'));
-  await waitFor(() => ThycaRouter.currentPage() === 'chat');
-  await sleep(2000);
-  window.__demoDone = { ok: true };
+    await waitFor(() => window.ThycaRouter?.currentPage() === 'chat' && $('#bot-thyca') && $('#bot-searcher') && $('#bot-march7th'), 25000, 'chat ready');
+    if (document.documentElement.dataset.theme === 'dark') $('#theme-toggle')?.click();
+    const shell = $('.notebook-shell');
+    if (shell?.dataset.navCollapsed === 'true') $('#nav-toggle')?.click();
+    if (shell?.dataset.sidebarCollapsed === 'true') $('#sidebar-toggle')?.click();
+    await sleep(300);
+    const pre = Array.from(document.querySelectorAll('.group-card')).find(el => ((el.querySelector('.conversation-name') || {}).textContent || '').trim().toLowerCase() === 'discord news');
+    const preBtn = pre ? pre.querySelector('button.group-select') : null;
+    if (preBtn) preBtn.click();
+    else $('#bot-thyca [data-action="select"]')?.click();
+    await sleep(900);
+    const sc = $('#conversation-scroll');
+    if (sc) sc.scrollTop = sc.scrollHeight;
+    const side = $('#chat-sidebar .side-scroll');
+    if (side) side.scrollTop = 0;
+    await sleep(300);
+    window.__prerollDone = { ok: true };
   } catch (err) {
-    window.__demoDone = { ok: false, error: String(err && (err.stack || err)) };
+    window.__prerollDone = { ok: false, error: String(err && (err.stack || err)) };
   }
 })();
 """
 
 
-LIVE_CHOREOGRAPHY_JS = r"""
+CHOREOGRAPHY_JS = r"""
 (async () => {
+  const LIVE = __LIVE__;
+  const QUIET_MS = LIVE ? 6000 : 2200;
+  const FAST_SPEED = 3.5;
+  const TURN1_MS = LIVE ? 180000 : 45000;
+  const TURN2_MS = LIVE ? 360000 : 45000;
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const waitFor = async (fn, ms = 180000, label = 'condition') => {
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const waitFor = async (fn, ms = 15000, label = 'condition') => {
     const end = Date.now() + ms;
     while (Date.now() < end) {
-      const val = fn();
-      if (val) return val;
-      await sleep(100);
+      let v = null;
+      try { v = fn(); } catch { v = null; }
+      if (v) return v;
+      await sleep(60);
     }
     throw new Error('timeout waiting for ' + label);
+  };
+  const tryWait = async (fn, ms, label) => {
+    try { return await waitFor(fn, ms, label); } catch { return null; }
   };
 
   const style = document.createElement('style');
   style.textContent = `
-    #demo-caption {
-      position: fixed; left: 46%; top: 8px; transform: translateX(-50%);
-      z-index: 99998; pointer-events: none;
-      background: rgba(29, 36, 31, 0.88); color: #f8f5ec;
-      padding: 5px 14px; border-radius: 999px;
-      font: 500 12px/1.3 system-ui, -apple-system, sans-serif;
-      box-shadow: 0 4px 14px rgba(0,0,0,.16);
-      border: 1px solid rgba(255,255,255,.14);
-      letter-spacing: 0.01em; transition: opacity .25s ease;
-      max-width: 640px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    #demo-caption, #demo-cursor {
+      position: fixed; pointer-events: none; margin: 0; inset: auto; overflow: hidden;
     }
+    #demo-caption {
+      left: 50%; top: 8px; transform: translateX(-50%); max-width: 640px;
+      background: rgba(29, 36, 31, 0.92); color: #f8f5ec; padding: 5px 14px; border-radius: 999px;
+      font: 500 12px/1.3 system-ui, -apple-system, sans-serif; letter-spacing: 0.01em;
+      box-shadow: 0 4px 14px rgba(0,0,0,.18); border: 1px solid rgba(255,255,255,.22);
+      white-space: nowrap; text-overflow: ellipsis;
+    }
+    #demo-caption.is-fast { border-color: #d97d54; }
     #demo-cursor {
-      position: fixed; left: 640px; top: 360px; width: 20px; height: 20px;
-      margin: -10px 0 0 -10px; border-radius: 50%; z-index: 99999;
-      pointer-events: none;
-      background: rgba(166, 90, 66, 0.28);
-      border: 2px solid #a65a42;
-      box-shadow: 0 2px 10px rgba(0,0,0,.22);
+      left: 640px; top: 360px; width: 20px; height: 20px; margin: -10px 0 0 -10px;
+      border-radius: 50%; padding: 0; border: 2px solid #a65a42;
+      background: rgba(166, 90, 66, 0.28); box-shadow: 0 2px 10px rgba(0,0,0,.22);
       transition: left .42s cubic-bezier(.22,1,.36,1), top .42s cubic-bezier(.22,1,.36,1), transform .14s ease;
     }
     #demo-cursor.click { transform: scale(0.72); background: rgba(166, 90, 66, 0.55); }
@@ -1464,22 +1451,45 @@ LIVE_CHOREOGRAPHY_JS = r"""
   document.head.appendChild(style);
   const captionEl = document.createElement('div');
   captionEl.id = 'demo-caption';
-  document.body.appendChild(captionEl);
   const cursorEl = document.createElement('div');
   cursorEl.id = 'demo-cursor';
-  document.body.appendChild(cursorEl);
+  const layer = [captionEl, cursorEl];
+  layer.forEach(el => { el.setAttribute('popover', 'manual'); document.body.appendChild(el); });
+  const raise = () => layer.forEach(el => {
+    try { el.hidePopover(); } catch {}
+    try { el.showPopover(); } catch {}
+  });
+  raise();
 
-  const caption = text => { captionEl.textContent = text; };
+  window.__demoStartPerf = performance.now();
+  window.__demoSpeedMarks = [{ t: 0, speed: 1 }];
+  let curSpeed = 1;
+  let curCaption = '';
+  const paintCaption = () => {
+    captionEl.textContent = curSpeed > 1 ? curCaption + ' · ⏩ ' + curSpeed + '×' : curCaption;
+    captionEl.classList.toggle('is-fast', curSpeed > 1);
+    raise();
+  };
+  const setSpeed = m => {
+    if (m === curSpeed) return;
+    curSpeed = m;
+    window.__demoSpeedMarks.push({ t: (performance.now() - window.__demoStartPerf) / 1000, speed: m });
+    paintCaption();
+  };
+  const caption = text => { curCaption = text; paintCaption(); };
+  const toBottom = () => { const sc = $('#conversation-scroll'); if (sc) sc.scrollTop = sc.scrollHeight; };
   const moveTo = async el => {
     if (!el) return;
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    await sleep(180);
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    await sleep(160);
     const r = el.getBoundingClientRect();
     cursorEl.style.left = Math.round(r.left + r.width / 2) + 'px';
     cursorEl.style.top = Math.round(r.top + r.height / 2) + 'px';
+    raise();
     await sleep(460);
   };
   const clickEl = async el => {
+    if (!el) throw new Error('clickEl: missing element');
     await moveTo(el);
     cursorEl.classList.add('click');
     await sleep(110);
@@ -1487,196 +1497,197 @@ LIVE_CHOREOGRAPHY_JS = r"""
     await sleep(140);
     cursorEl.classList.remove('click');
     await sleep(180);
+    raise();
   };
-  const typeComposer = async text => {
-    const box = await waitFor(() => document.querySelector('#message'), 10000, 'composer');
+  const typeInto = async (box, text, pauseAtFirst = 0) => {
     await clickEl(box);
     box.focus();
     box.value = '';
-    for (let i = 0; i < text.length; i += 4) {
-      box.value += text.slice(i, i + 4);
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    const step = LIVE ? 4 : 3;
+    let i = 0;
+    while (i < text.length) {
+      const n = (i === 0 && pauseAtFirst) ? 1 : step;
+      box.value += text.slice(i, i + n);
+      i += n;
       box.dispatchEvent(new Event('input', { bubbles: true }));
-      await sleep(22);
+      await sleep(i === 1 && pauseAtFirst ? pauseAtFirst : 22);
     }
-    await sleep(280);
+    await sleep(300);
   };
-  const waitTurnDone = async (label, ms = 240000) => {
-    await waitFor(() => document.querySelector('#send-message')?.hidden === true, 15000, label + ' start');
-    await waitFor(() => document.querySelector('#send-message')?.hidden === false, ms, label + ' finish');
-    const sc = document.querySelector('#conversation-scroll');
-    if (sc) sc.scrollTop = sc.scrollHeight;
-    await sleep(1800);
+  const typeComposer = async (text, pauseAtFirst = 0) => {
+    const box = await waitFor(() => $('#message'), 10000, 'composer');
+    await typeInto(box, text, pauseAtFirst);
+  };
+  const stateOf = id => $('#bot-' + id)?.dataset.state || '';
+  const isActive = id => ['thinking', 'working', 'writing', 'group'].includes(stateOf(id));
+  const page = () => window.ThycaRouter?.currentPage();
+  const goPage = async (name, readyFn, label) => {
+    await clickEl($(`[data-page-link="${name}"]`));
+    await waitFor(() => page() === name && (!readyFn || readyFn()), 20000, label || name);
+  };
+
+  const watchTurn = async (label, maxMs, captionFor) => {
+    await waitFor(() => $('#send-message')?.hidden === true, 20000, label + ' start');
+    const t0 = Date.now();
+    let lastKey = '', lastChange = Date.now(), lastCap = '';
+    while (Date.now() - t0 < maxMs) {
+      if ($('#send-message')?.hidden === false) break;
+      const live = $('#message-list .running-response');
+      const key = ['thyca', 'searcher', 'march7th'].map(stateOf).join('|')
+        + '|' + Math.floor(((live && live.textContent) || '').length / 30)
+        + '|' + ($('.peer-pill')?.textContent || '')
+        + '|' + ($('.group-card .group-meta')?.textContent || '');
+      if (key !== lastKey) { lastKey = key; lastChange = Date.now(); setSpeed(1); }
+      else if (Date.now() - lastChange > QUIET_MS) setSpeed(FAST_SPEED);
+      const cap = captionFor ? captionFor() : null;
+      if (cap && cap !== lastCap) { caption(cap); lastCap = cap; }
+      toBottom();
+      await sleep(120);
+    }
+    setSpeed(1);
+    await waitFor(() => $('#send-message')?.hidden === false, 8000, label + ' finish');
+    toBottom();
+  };
+
+  const pickTrace = () => {
+    const turns = $$('#trace-conversations button.tl-turn').slice(0, 6);
+    if (!turns.length) return null;
+    const txt = t => t.textContent || '';
+    return turns.find(t => /Hội thoại chung|Chat nhóm|\+\d/i.test(txt(t)) && /\d+\s*tool/i.test(txt(t)))
+      || turns.find(t => /\+\d/i.test(txt(t)))
+      || turns.find(t => /Hội thoại chung|Chat nhóm/i.test(txt(t)))
+      || turns[0];
   };
 
   try {
-    await waitFor(() => window.ThycaRouter?.currentPage() === 'chat' && document.querySelector('#bot-thyca') && document.querySelector('#bot-searcher') && document.querySelector('#bot-march7th'), 20000, 'chat ready');
-    await clickEl(document.querySelector('#bot-thyca [data-action="select"]'));
-    await sleep(900);
-    const sc0 = document.querySelector('#conversation-scroll');
-    if (sc0) sc0.scrollTop = sc0.scrollHeight;
+    await waitFor(() => page() === 'chat' && $('#bot-thyca') && $('#bot-searcher') && $('#bot-march7th'), 25000, 'chat ready');
+    toBottom();
 
-    caption('Thyca Live · Đội 3 bot thật: thyca (điều phối), searcher (Tavily MCP), march7th (Discord #m7)');
+    caption('Thyca · Đội bot 2.5D chạy local: thyca, searcher, march7th + nhóm Discord News');
+    await sleep(2800);
+
+    caption('1 · Dạy 1 quy trình ngắn cho searcher (lưu vào bộ nhớ bằng memory_note)');
+    await typeComposer('@searcher nhớ quy trình bản tin AI này nhé: khi mình bảo chạy bản tin AI, bạn tự tra 1 tin AI nổi bật mới nhất kèm link nguồn, rồi gọi bot_send nhắn thẳng cho march7th biên tập gọn 3–4 dòng (bọc link <...>) và đăng lên kênh Discord m7 (bé-bảy) luôn. Chỉ lưu vào bộ nhớ trước, chưa chạy ngay nhé.', 700);
+    await clickEl($('#send-message'));
+    await watchTurn('scene1', TURN1_MS, null);
     await sleep(1600);
 
-    caption('1 · Giao việc live: top model LLM mạnh nhất hiện tại theo Artificial Analysis (AA) → Discord #m7');
-    await typeComposer('Nhờ searcher tra nhanh bảng xếp hạng Artificial Analysis (AA) tìm top 3 model LLM mạnh nhất hiện tại (kèm điểm AA Intelligence Index và nguồn URL), rồi nhờ march7th biên tập thành bản tin 4–5 dòng thật gọn (bọc mọi URL trong dấu <...> để Discord không bung embed) và gửi vào kênh Discord m7 giúp mình nhé.');
-    await clickEl(document.querySelector('#send-message'));
-
-    await waitFor(() => document.querySelector('#send-message')?.hidden === true, 15000, 'scene1 start');
-    const waitDelegateOrDone = async (botId, ms = 120000) => {
-      const end = Date.now() + ms;
-      while (Date.now() < end) {
-        const card = document.querySelector(`#bot-${botId}`);
-        const st = card?.dataset?.state || '';
-        if (['thinking', 'working', 'writing'].includes(st)) return 'active';
-        if (document.querySelector('#send-message')?.hidden === false) return 'done';
-        await sleep(120);
-      }
-      return 'timeout';
-    };
-
-    const waitExchangeLoaded = async () => {
-      await waitFor(() => document.querySelector('#exchange-modal')?.open && !document.querySelector('#exchange-modal-body .exchange-loading'), 8000, 'exchange body loaded');
-      await sleep(300);
-    };
-
-    const sState = await waitDelegateOrDone('searcher', 90000);
-    if (sState === 'active') {
-      caption('1 · thyca giao task → chuyển qua xem searcher đang tra bảng xếp hạng AA');
-      await sleep(700);
-      await clickEl(document.querySelector('#bot-searcher [data-action="select"]'));
-      await sleep(400);
-      const scS = document.querySelector('#conversation-scroll');
-      if (scS) scS.scrollTop = scS.scrollHeight;
-      await sleep(2000);
-      await clickEl(document.querySelector('#bot-thyca [data-action="select"]'));
-      await sleep(500);
+    await goPage('memories', () => $('#memory-loading')?.hidden === true, 'memories loaded');
+    caption('1 · Nhật ký mới: quy trình của searcher hiện ngay dưới mục Hôm nay');
+    await sleep(1000);
+    const leaves = $$('#memory-leaves details.mem-leaf');
+    const titleOf = el => ($('h4.mem-leaf-title', el)?.textContent || '');
+    const leaf = leaves.find(el => /quy trình|bản tin ai/i.test(titleOf(el))) || leaves[0];
+    if (leaf) {
+      await clickEl($('summary', leaf));
+      await sleep(2400);
     }
 
-    const mState = await waitDelegateOrDone('march7th', 140000);
-    if (mState === 'active') {
-      caption('1 · thyca chuyển kết quả sang march7th → qua xem march7th soạn & gửi Discord #m7');
-      await sleep(700);
-      await clickEl(document.querySelector('#bot-march7th [data-action="select"]'));
-      await sleep(400);
-      const scM = document.querySelector('#conversation-scroll');
-      if (scM) scM.scrollTop = scM.scrollHeight;
-      await sleep(2000);
-      await clickEl(document.querySelector('#bot-thyca [data-action="select"]'));
-      await sleep(500);
-    }
-
-    await waitFor(() => document.querySelector('#send-message')?.hidden === false, 260000, 'scene1 finish');
-    const sc1 = document.querySelector('#conversation-scroll');
-    if (sc1) sc1.scrollTop = sc1.scrollHeight;
-    await sleep(1500);
-
-    for (const partner of ['searcher', 'march7th']) {
-      const exBtn = [...document.querySelectorAll(`#message-list [data-exchange-partner="${partner}"]`)].at(-1);
-      if (exBtn) {
-        caption(`1 · Mở trao đổi nội bộ (thyca ⇄ ${partner}) — tự cuộn tới tin mới nhất`);
-        await clickEl(exBtn);
-        await waitExchangeLoaded();
-        await sleep(2600);
-        await clickEl(document.querySelector('#exchange-modal .dialog-close'));
-        await sleep(450);
-      }
-      const partnerCard = document.querySelector(`#bot-${partner} [data-action="select"]`);
-      if (partnerCard) {
-        caption(`1 · Chuyển sang không gian của ${partner} (agent được giao task)`);
-        await clickEl(partnerCard);
-        await sleep(700);
-        const scP = document.querySelector('#conversation-scroll');
-        if (scP) scP.scrollTop = scP.scrollHeight;
-        await sleep(1200);
-        const peerEx = [...document.querySelectorAll('#message-list [data-exchange-partner="thyca"]')].at(-1);
-        if (peerEx) {
-          await clickEl(peerEx);
-          await waitExchangeLoaded();
-          await sleep(1800);
-          await clickEl(document.querySelector('#exchange-modal .dialog-close'));
-          await sleep(400);
-        }
-        await clickEl(document.querySelector('#bot-thyca [data-action="select"]'));
-        await sleep(600);
-      }
-    }
-
-    caption('2 · Bộ nhớ dài hạn: chủ động bảo thyca lưu quy trình qua memory_remember');
-    await typeComposer('Hãy dùng memory_remember lưu lại quy trình: mỗi tối thứ Sáu cập nhật bảng xếp hạng top LLM theo Artificial Analysis (AA) vào kênh Discord m7, luôn bọc URL trong <...> để không bung embed.');
-    await clickEl(document.querySelector('#send-message'));
-    await waitTurnDone('scene2 memory turn', 120000);
-
-    caption('2 · Mở màn Nhật ký / Bộ nhớ xem ghi chú thật vừa lưu & ghi chú từ Nén ngữ cảnh');
-    await clickEl(document.querySelector('[data-page-link="memories"]'));
-    await waitFor(() => ThycaRouter.currentPage() === 'memories' && document.querySelector('#memory-loading')?.hidden === true, 15000, 'memories loaded');
-    await sleep(2400);
-
-    caption('3 · Hội thoại nhóm 3 bot thật: searcher & march7th phối hợp trực tiếp');
-    await clickEl(document.querySelector('[data-page-link="chat"]'));
-    await waitFor(() => ThycaRouter.currentPage() === 'chat', 10000, 'chat return');
-    const createGroupBtn = document.querySelector('#team-shared-create');
-    if (createGroupBtn) {
-      await clickEl(createGroupBtn);
-      await waitFor(() => document.querySelector('#group-dialog')?.open, 8000, 'group dialog');
-      const nameInput = document.querySelector('#group-name');
-      if (nameInput) {
-        nameInput.value = 'Top LLM theo AA · m7';
-        nameInput.dispatchEvent(new Event('input', { bubbles: true }));
-      }
-      await sleep(400);
-      await clickEl(document.querySelector('#group-form button[type="submit"]'));
-      await waitFor(() => !document.querySelector('#group-dialog')?.open && document.querySelector('#chat-title')?.textContent.includes('Top LLM theo AA · m7'), 12000, 'group opened');
-      await sleep(600);
-      await typeComposer('@searcher chốt nhanh 1 câu model đang dẫn đầu bảng Artificial Analysis (AA) có ưu thế gì nhất, rồi @march7th xác nhận bài đã gửi lên kênh m7 nhé.');
-      await clickEl(document.querySelector('#send-message'));
-      await waitTurnDone('scene3 group turn', 200000);
-      caption('3 · Chuyển từ Hội thoại nhóm về lại DM của thyca trực tiếp ở sidebar');
-      await clickEl(document.querySelector('#bot-thyca [data-action="select"]'));
-      await waitFor(() => document.querySelector('#chat-title')?.textContent.toLowerCase().includes('thyca'), 10000, 'back to thyca DM');
-      await sleep(900);
-    }
-
-    caption('4 · Hồ sơ từng bot: cấu hình model riêng, mục Nâng cao (32k–1M tokens) & Xưởng biểu cảm');
-    await clickEl(document.querySelector('[data-page-link="profile"]'));
-    await waitFor(() => ThycaRouter.currentPage() === 'profile', 10000, 'profile page');
-    await clickEl(document.querySelector('#bot-searcher [data-action="select"]'));
-    await waitFor(() => document.querySelector('#bot-advanced'), 10000, 'searcher advanced');
+    await goPage('chat', () => $('#bot-thyca'), 'back to chat');
+    const grpCard = await waitFor(() => $$('.group-card').find(el => ($('.conversation-name', el)?.textContent || '').trim().toLowerCase() === 'discord news') || $('.group-card'), 15000, 'Discord News card');
+    caption('2 · Nhóm “Discord News”: chỉ nhắn 1 câu ngắn → searcher tự nhớ quy trình & chạy luôn');
+    await moveTo(grpCard);
     await sleep(700);
-    await clickEl(document.querySelector('#bot-advanced summary'));
-    await sleep(1800);
-    await clickEl(document.querySelector('#bot-march7th [data-action="select"]'));
-    await waitFor(() => document.querySelector('#open-studio'), 10000, 'studio btn');
-    await clickEl(document.querySelector('#open-studio'));
-    await waitFor(() => document.querySelector('#expressions-dialog')?.open, 8000, 'studio open');
+    if (!$('#chat-title')?.textContent.includes('Discord News')) {
+      await clickEl($('button.group-select', grpCard));
+    }
+    await waitFor(() => $('#chat-title')?.textContent.includes('Discord News'), 15000, 'group title');
+    toBottom();
     await sleep(600);
-    for (const sel of ['#expression-grid button[data-expression="thinking"]', '#expression-grid button[data-expression="working"]', '#lab-done']) {
-      const btn = document.querySelector(sel);
-      if (btn) { await clickEl(btn); await sleep(700); }
-    }
-    await clickEl(document.querySelector('#expressions-dialog .dialog-close'));
-    await sleep(400);
+    await typeComposer('@searcher chạy quy trình bản tin AI hôm nay nhé!', 900);
+    await clickEl($('#send-message'));
+    await watchTurn('scene2', TURN2_MS, () => (
+      isActive('march7th') || /march7th/.test($('.group-meta', grpCard)?.textContent || '')
+        ? '2 · searcher tự gọi bot_send nhắn thẳng march7th → biên tập & đăng Discord #m7'
+        : '2 · Nhóm “Discord News”: sân khấu chung 2.5D, thẻ riêng của bot hiện rời bàn ↗'
+    ));
+    await sleep(2500);
 
-    caption('5 · Sử dụng & Trace thật: toàn bộ vòng gọi model, tool call, token & độ trễ thực tế');
-    await clickEl(document.querySelector('[data-page-link="dashboard"]'));
-    await waitFor(() => ThycaRouter.currentPage() === 'dashboard' && document.querySelector('[data-usage-view="trace"]'), 12000, 'dashboard');
-    await sleep(1200);
-    await clickEl(document.querySelector('[data-usage-view="trace"]'));
-    const firstTurn = await waitFor(() => document.querySelector('#trace-conversations button.tl-turn'), 15000, 'trace list');
+    caption('2 · Thu gọn thanh bot → điều khiển nhanh bằng thanh avatar mini trên header');
+    await clickEl($('#sidebar-toggle'));
+    await sleep(2200);
+    await clickEl($('#sidebar-toggle'));
+    await sleep(600);
+
+    await clickEl($('#bot-searcher [data-action="select"]'));
     await sleep(700);
-    await clickEl(firstTurn);
-    await waitFor(() => !document.querySelector('#turn-detail-view').hidden, 12000, 'trace detail');
-    await sleep(1600);
-    const detailScroll = document.querySelector('[data-page-workspace="dashboard"]');
-    if (detailScroll) {
-      detailScroll.scrollBy({ top: 360, behavior: 'smooth' });
-      await sleep(1800);
+    toBottom();
+    const exBtn = await tryWait(() => $$('#message-list [data-exchange-partner="march7th"]').at(-1), 8000, 'exchange march7th');
+    if (exBtn) {
+      caption('3 · Trao đổi ngang hàng searcher ⇄ march7th — hai avatar 2.5D đối diện nhau');
+      await clickEl(exBtn);
+      await waitFor(() => $('#exchange-modal')?.open && !$('#exchange-modal-body .exchange-loading'), 12000, 'exchange loaded');
+      await sleep(3200);
+      await clickEl($('#exchange-modal .dialog-close'));
+      await sleep(450);
     }
 
-    caption('Thyca · Đội bot chạy thật trên máy bạn — rõ ràng, minh bạch, kiểm soát hoàn toàn');
-    await clickEl(document.querySelector('[data-page-link="chat"]'));
-    await waitFor(() => ThycaRouter.currentPage() === 'chat', 10000, 'final chat');
+    caption('4 · Hồ sơ & Xưởng biểu cảm 2.5D: model riêng, Nâng cao & nhịp biểu cảm');
+    await goPage('profile', () => $('#profile-root')?.children.length, 'profile');
+    await sleep(900);
+    await clickEl($('#bot-searcher [data-action="select"]'));
+    await waitFor(() => $('#bot-advanced'), 10000, 'searcher advanced');
+    await sleep(600);
+    await clickEl($('#bot-advanced summary'));
+    await sleep(1400);
+    await clickEl($('#bot-march7th [data-action="select"]'));
+    await waitFor(() => $('#open-studio'), 10000, 'studio button');
+    await clickEl($('#open-studio'));
+    await waitFor(() => $('#expressions-dialog')?.open, 8000, 'studio open');
+    await sleep(900);
+    for (const sel of [
+      '#expression-grid button[data-expression="thinking"]',
+      '#expression-grid button[data-expression="working"]',
+      '#lab-done',
+      '#expression-extras button[data-expression="group"]',
+      '#group-preview-members button[data-speaker="march7th"]',
+      '#idle-tab',
+      '#idle-random',
+    ]) {
+      const btn = $(sel);
+      if (btn && !btn.hidden) { await clickEl(btn); await sleep(900); }
+    }
+    await clickEl($('#expressions-dialog .dialog-close'));
+    await sleep(450);
+
+    caption('4 · Provider đa chuẩn: OpenAI, Anthropic, Google Gemini & Custom API');
+    await goPage('provider', () => $('#connection-tabs'), 'provider');
     await sleep(2000);
+
+    caption('4 · Sử dụng mới: phân tách token theo bot/model & tab Chi phí');
+    await goPage('dashboard', () => $('#usage-chart-mode') && $('[data-usage-view="cost"]'), 'dashboard');
+    await sleep(1300);
+    const modeSel = $('#usage-chart-mode');
+    modeSel.value = 'tokens:bot';
+    modeSel.dispatchEvent(new Event('change', { bubbles: true }));
+    await sleep(1800);
+    await clickEl($('[data-usage-view="cost"]'));
+    await sleep(1800);
+
+    caption('4 · Chế độ tối & Trace chi tiết lượt đa bot (searcher → march7th)');
+    await clickEl($('#theme-toggle'));
+    await sleep(1400);
+    await clickEl($('[data-usage-view="trace"]'));
+    const turn = await waitFor(pickTrace, 15000, 'trace list');
+    await sleep(800);
+    await clickEl(turn);
+    await waitFor(() => !$('#turn-detail-view').hidden, 12000, 'trace detail');
+    await sleep(1600);
+    $('#usage-scroll')?.scrollBy({ top: 380, behavior: 'smooth' });
+    await sleep(2200);
+
+    caption('Thyca · Đội bot chạy thật trên máy bạn — nhớ quy trình & tự phối hợp');
+    await goPage('chat', () => $('#bot-thyca'), 'final chat');
+    const finalGrp = $$('.group-card').find(el => ($('.conversation-name', el)?.textContent || '').trim().toLowerCase() === 'discord news');
+    if (finalGrp) {
+      await clickEl($('button.group-select', finalGrp));
+      await sleep(600);
+      toBottom();
+    }
+    await sleep(1600);
+    await clickEl($('#theme-toggle'));
+    await sleep(1500);
     window.__demoDone = { ok: true };
   } catch (err) {
     window.__demoDone = { ok: false, error: String(err && (err.stack || err)) };
@@ -1705,7 +1716,7 @@ DISCORD_TAB_CHOREOGRAPHY_JS = r"""
   document.head.appendChild(style);
   const cap = document.createElement('div');
   cap.id = 'thyca-demo-discord-caption';
-  cap.textContent = '6 · Kết quả thực tế trên Discord #🤖｜bé-bảy (march7th vừa gửi)';
+  cap.textContent = '5 · Kết quả thực tế trên Discord #🤖｜bé-bảy (march7th vừa gửi)';
   document.body.appendChild(cap);
 
   await sleep(600);
@@ -1717,52 +1728,81 @@ DISCORD_TAB_CHOREOGRAPHY_JS = r"""
     const scroller = latest.closest('[class*="scroller"]');
     if (scroller) scroller.scrollTop = Math.max(0, scroller.scrollTop - 48);
   }
-  await sleep(4200);
+  await sleep(4800);
   cap.remove();
   style.remove();
 })();
 """
 
 
+def _run_spectacle(args: list[str], out_png: Path) -> bool:
+    out_png.unlink(missing_ok=True)
+    res = subprocess.run(
+        ["spectacle", "-b", "-n", *args, "-o", str(out_png)],
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    return res.returncode == 0 and out_png.is_file() and out_png.stat().st_size > 1000
+
+
 def _capture_discord_still(mode: str, out_png: Path) -> bool:
     if not shutil.which("spectacle"):
         return False
-    flag = "-a" if mode == "active" else "-m"
-    cmd = ["spectacle", "-b", "-n", flag, "-e", "-S", "-o", str(out_png)]
-    res = subprocess.run(cmd, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    if res.returncode == 0 and out_png.is_file() and out_png.stat().st_size > 1000:
-        return True
-    if flag == "-a":
-        fallback = ["spectacle", "-b", "-n", "-m", "-o", str(out_png)]
-        res2 = subprocess.run(
-            fallback, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-        )
-        return res2.returncode == 0 and out_png.is_file() and out_png.stat().st_size > 1000
-    return False
+    if mode == "full":
+        return _run_spectacle(["-f"], out_png)
+    if mode == "active":
+        return _run_spectacle(["-a", "-e", "-S"], out_png) or _run_spectacle(["-m"], out_png)
+    return _run_spectacle(["-m"], out_png) or _run_spectacle(["-f"], out_png)
 
 
-def _prepare_discord_frame(src_png: Path, out_jpg: Path) -> bool:
-    res = subprocess.run(
-        [
-            "ffmpeg",
-            "-y",
-            "-i",
-            str(src_png),
-            "-vf",
-            (
-                "scale=1280:720:force_original_aspect_ratio=decrease:flags=lanczos,"
-                "pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=#1e1f22"
-            ),
-            "-q:v",
-            "2",
-            str(out_jpg),
-        ],
-        check=False,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
-        text=True,
+DISCORD_CAPTION = "5 · Kết quả thực tế trên Discord #bé-bảy (march7th vừa gửi)"
+CAPTION_FONTS = (
+    "/usr/share/fonts/google-noto/NotoSans-Medium.ttf",
+    "/usr/share/fonts/google-noto/NotoSans-Regular.ttf",
+    "/usr/share/fonts/google-noto/NotoSans-Bold.ttf",
+)
+
+
+def _prepare_discord_frame(src_png: Path, out_jpg: Path, crop: str | None = None) -> bool:
+    fit = (
+        (f"crop={crop}," if crop else "")
+        + "scale=1280:720:force_original_aspect_ratio=decrease:flags=lanczos,"
+        "pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=#1e1f22"
     )
-    return res.returncode == 0 and out_jpg.is_file()
+    font = next((f for f in CAPTION_FONTS if Path(f).is_file()), None)
+    filters = [fit]
+    if font is not None:
+        caption_file = out_jpg.with_suffix(".caption.txt")
+        caption_file.write_text(DISCORD_CAPTION, encoding="utf-8")
+        filters.insert(
+            0,
+            fit
+            + ",drawbox=x=(iw-660)/2:y=6:w=660:h=28:color=0x1d241f@0.92:t=fill"
+            + f",drawtext=fontfile={font}:textfile={caption_file}:fontcolor=0xf8f5ec"
+            + ":fontsize=14:x=(w-text_w)/2:y=12",
+        )
+    for vf in filters:
+        res = subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-i",
+                str(src_png),
+                "-vf",
+                vf,
+                "-q:v",
+                "2",
+                str(out_jpg),
+            ],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        if res.returncode == 0 and out_jpg.is_file():
+            return True
+    return False
 
 
 def _encode_video(
@@ -1772,13 +1812,27 @@ def _encode_video(
     *,
     max_gap: float = 2.0,
     ending_still: tuple[Path, float] | None = None,
+    speed_marks: list[dict] | None = None,
+    recording_start: float = 0.0,
+    speed_cutoff: int | None = None,
 ) -> None:
     if len(frames) < 2:
         raise RuntimeError(f"Too few frames captured ({len(frames)})")
+    marks = sorted(speed_marks or [], key=lambda m: m["t"])
     concat_path = frames_dir / "frames.txt"
     lines: list[str] = []
     for idx, (ts, frame_path) in enumerate(frames):
-        dur = max(0.016, min(frames[idx + 1][0] - ts, max_gap)) if idx + 1 < len(frames) else 1.0
+        speed = 1.0
+        if speed_cutoff is None or idx < speed_cutoff:
+            rel = ts - recording_start
+            for mark in marks:
+                if mark["t"] <= rel:
+                    speed = float(mark["speed"])
+        dur = (
+            max(0.016, min(frames[idx + 1][0] - ts, max_gap) / speed)
+            if idx + 1 < len(frames)
+            else 1.0
+        )
         lines.append(f"file '{frame_path.as_posix()}'")
         lines.append(f"duration {dur:.4f}")
     if ending_still is not None:
@@ -1835,13 +1889,14 @@ def record(
     verify_dir: Path | None = None,
     discord_capture: str | None = None,
     cdp_port: int | None = None,
+    discord_crop: str | None = None,
 ) -> dict:
     server: ThreadingHTTPServer | None = None
     srv_thread: threading.Thread | None = None
     if live_url:
         target_url = live_url.rstrip("/") + "/"
-        script = LIVE_CHOREOGRAPHY_JS
-        eval_timeout = 600.0
+        script = CHOREOGRAPHY_JS.replace("__LIVE__", "true")
+        eval_timeout = 1500.0
         max_gap = 1.6
     else:
         state = DemoState()
@@ -1849,8 +1904,8 @@ def record(
         srv_thread = threading.Thread(target=server.serve_forever, daemon=True)
         srv_thread.start()
         target_url = f"http://127.0.0.1:{server.server_port}/"
-        script = DEMO_CHOREOGRAPHY_JS
-        eval_timeout = 120.0
+        script = CHOREOGRAPHY_JS.replace("__LIVE__", "false")
+        eval_timeout = 300.0
         max_gap = 2.5
 
     with tempfile.TemporaryDirectory(prefix="thyca-demo-") as tmp_str:
@@ -1937,6 +1992,18 @@ def record(
             )
             session.call("Page.navigate", {"url": target_url})
             time.sleep(1.5)
+            session.call(
+                "Runtime.evaluate",
+                {"expression": PREROLL_JS, "awaitPromise": True},
+                timeout=60.0,
+            )
+            preroll = session.call(
+                "Runtime.evaluate",
+                {"expression": "JSON.stringify(window.__prerollDone || null)", "returnByValue": True},
+            )
+            preroll_val = preroll.get("result", {}).get("result", {}).get("value")
+            if preroll_val != '{"ok":true}':
+                raise RuntimeError(f"Preroll did not complete cleanly: {preroll_val}")
 
             session.start_recording()
             started = time.monotonic()
@@ -1947,6 +2014,17 @@ def record(
             )
             elapsed = time.monotonic() - started
             session.stop_recording()
+
+            marks_raw = session.call(
+                "Runtime.evaluate",
+                {
+                    "expression": "JSON.stringify(window.__demoSpeedMarks || [])",
+                    "returnByValue": True,
+                },
+            )
+            speed_marks = json.loads(
+                marks_raw.get("result", {}).get("result", {}).get("value") or "[]"
+            )
 
             check = session.call(
                 "Runtime.evaluate",
@@ -2016,7 +2094,7 @@ def record(
                 raw_png = tmp / "discord-raw.png"
                 fitted_jpg = frames_dir / "discord_ending.jpg"
                 if _capture_discord_still(discord_capture, raw_png) and _prepare_discord_frame(
-                    raw_png, fitted_jpg
+                    raw_png, fitted_jpg, discord_crop
                 ):
                     ending_still = (fitted_jpg, 5.0)
                     discord_captured = True
@@ -2030,11 +2108,17 @@ def record(
                 frames_dir,
                 max_gap=max_gap,
                 ending_still=ending_still,
+                speed_marks=speed_marks,
+                recording_start=started,
+                speed_cutoff=len(session.frames),
             )
             if verify_dir is not None:
                 verify_dir.mkdir(parents=True, exist_ok=True)
                 total = len(session.frames)
-                for idx, frac in enumerate((0.10, 0.30, 0.55, 0.78, 0.92), start=1):
+                for idx, frac in enumerate(
+                    (0.04, 0.12, 0.22, 0.32, 0.42, 0.52, 0.62, 0.72, 0.80, 0.88, 0.94, 0.99),
+                    start=1,
+                ):
                     src = session.frames[min(total - 1, int(total * frac))][1]
                     shutil.copy2(src, verify_dir / f"live-frame-{idx}.jpg")
             size_kb = round(output.stat().st_size / 1024, 1)
@@ -2042,6 +2126,7 @@ def record(
                 "output": str(output),
                 "mode": "live" if live_url else "demo",
                 "frames": len(all_frames),
+                "speed_marks": len(speed_marks),
                 "elapsed_s": round(elapsed, 1),
                 "size_kb": size_kb,
                 "discord_captured": discord_captured,
@@ -2069,8 +2154,9 @@ def main() -> int:
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--live-url", type=str, default=None)
     parser.add_argument("--verify-dir", type=Path, default=None)
-    parser.add_argument("--discord-capture", choices=("active", "monitor"), default=None)
+    parser.add_argument("--discord-capture", choices=("active", "monitor", "full"), default=None)
     parser.add_argument("--cdp-port", type=int, default=None)
+    parser.add_argument("--discord-crop", type=str, default=None)
     args = parser.parse_args()
     result = record(
         args.output,
@@ -2078,6 +2164,7 @@ def main() -> int:
         verify_dir=args.verify_dir,
         discord_capture=args.discord_capture,
         cdp_port=args.cdp_port,
+        discord_crop=args.discord_crop,
     )
     print(json.dumps(result, ensure_ascii=False))
     return 0

@@ -332,6 +332,7 @@ function initShellApp() {
       paint($('#bot-' + id), b);
       $$('[data-bot-avatar="' + id + '"]').forEach(el => paint(el, b));
       if (typeof renderHeaderBots === 'function') renderHeaderBots();
+      if (typeof syncGroupAvatars === 'function') syncGroupAvatars();
       if (typeof updateComposer === 'function') updateComposer();
       if ($('#expressions-dialog')?.open) buildExpressions();
       return true;

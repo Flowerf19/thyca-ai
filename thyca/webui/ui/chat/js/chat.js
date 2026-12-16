@@ -55,7 +55,7 @@ function framedConversationFallback(text) {
 function assistantMessage(botId, content, time, toolNames = []) {
   const b = getBot(botId) || { id: botId, name: botId || 'Thyca', palette: derivePalette('#a65a42') };
   const tools = toolNames.length ? `<span class="usage-pill">${icon('leaf')}Đã dùng: ${toolNames.map(escapeHTML).join(', ')}</span>` : '';
-  return `<article class="message-assistant" style="${paletteStyle(b)}"><header class="message-byline"><span>${escapeHTML(b.name)}</span><time>${time}</time></header><div class="live-copy markdown-body">${content}</div><footer class="message-footer">${tools}<button class="again" data-retry="${b.id}">${icon('retry')}Thử lại</button><button data-copy aria-label="Sao chép phản hồi">${icon('copy')}</button></footer></article>`;
+  return `<article class="message-assistant" data-bot="${escapeHTML(b.id || '')}" style="${paletteStyle(b)}"><header class="message-byline"><span>${escapeHTML(b.name)}</span><time>${time}</time></header><div class="live-copy markdown-body">${content}</div><footer class="message-footer">${tools}<button class="again" data-retry="${b.id}">${icon('retry')}Thử lại</button><button data-copy aria-label="Sao chép phản hồi">${icon('copy')}</button></footer></article>`;
 }
 const contentHtml = text => window.formatMarkdown
   ? window.formatMarkdown(text)
@@ -460,12 +460,53 @@ async function openExchangeModal(ownerId, partnerId) {
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(scrollLatest);
 }
 
+function conversationBots(convId) {
+  const parts = convParts(convId);
+  if (!parts) return [...bots];
+  if (parts.kind === 'dm') {
+    const b = getBot(parts.bot_id);
+    return b ? [b] : [];
+  }
+  const g = groups.find(x => x.id === parts.group_id);
+  return g ? g.bots.map(id => getBot(id)).filter(Boolean) : [];
+}
+function activeGroupForConv(convId) {
+  const parts = convParts(convId);
+  if (!parts || parts.kind !== 'group') return null;
+  return groups.find(x => x.id === parts.group_id) || null;
+}
+function resolveTurnRecipient(convId, text, preferredBotId) {
+  const parts = convParts(convId);
+  if (parts?.kind === 'dm') return parts.bot_id;
+  if (parts?.kind === 'group') {
+    const members = conversationBots(convId);
+    const active = members.filter(b => b.state !== 'offline');
+    const activeIds = new Set(active.map(b => b.id));
+    const raw = String(text || '');
+    const rx = /@([a-z0-9]+(?:-[a-z0-9]+)*)/gi;
+    let hit;
+    while ((hit = rx.exec(raw)) !== null) {
+      const id = hit[1].toLowerCase();
+      if (activeIds.has(id)) return id;
+    }
+    if (preferredBotId && activeIds.has(preferredBotId) && !raw.trim()) return preferredBotId;
+    return active[0]?.id || members[0]?.id || preferredBotId || bots[0]?.id || '';
+  }
+  return preferredBotId || selectedBot || bots[0]?.id || '';
+}
+
 function answerCardLabel(label, button) {
   label = String(label || '').trim();
   if (!label || !currentConversation || runs.has(currentConversation)) return false;
   if (button) button.disabled = true;
   const botId = String(button?.dataset?.cardBot || '') || selectedBot;
-  void Promise.resolve(sendTurn(label, botId)).then(
+  const group = activeGroupForConv(currentConversation);
+  let outgoing = label;
+  if (group && botId && group.bots.includes(botId)) {
+    const already = new RegExp(`@${botId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9-])`, 'i').test(label);
+    if (!already) outgoing = `@${botId} ${label}`;
+  }
+  void Promise.resolve(sendTurn(outgoing, botId)).then(
     ok => { if (!ok && button) button.disabled = false; },
     () => { if (button) button.disabled = false; });
   return true;
@@ -496,6 +537,16 @@ async function decidePrivateFollowup(pendingId, revision, choice, button) {
 }
 
 function updateComposer() {
+  const group = activeGroupForConv(currentConversation);
+  if (group) {
+    const primaryId = typeof primaryGroupBotId === 'function' ? primaryGroupBotId(group) : group.bots[0];
+    const primary = getBot(primaryId) || getBot(group.bots[0]) || getBot(selectedBot) || bots[0];
+    if (primary?.palette) document.documentElement.style.setProperty('--active-ink', primary.palette.ink);
+    const title = groupTitleOf(group.title);
+    $('#composer-label-text').textContent = 'Gửi nhóm ' + title + ',';
+    $('#message').placeholder = 'Viết vài dòng cho nhóm ' + title + '…';
+    return;
+  }
   const b = getBot(selectedBot) || bots[0];
   if (!b) return;
   document.documentElement.style.setProperty('--active-ink', b.palette.ink);
@@ -507,11 +558,23 @@ function saveHistory() { if (currentConversation && !runs.has(currentConversatio
 function setDayDivider(detail) {
   const el = document.querySelector('.day-divider');
   if (!el) return;
+  if (detail && detail.kind === 'group') {
+    const g = groups.find(x => x.id === detail.group_id);
+    const rawTitle = (typeof detail.title === 'string' && detail.title.trim()) ? detail.title.trim() : (g && g.title ? g.title : '');
+    const memberIds = Array.isArray(detail.bots) && detail.bots.length ? detail.bots : (g?.bots || []);
+    const names = memberIds.map(id => getBot(id)?.name || id).filter(Boolean);
+    if (rawTitle && names.length) { el.textContent = `${rawTitle} · ${names.join(', ')}`; return; }
+    if (rawTitle) { el.textContent = rawTitle; return; }
+    if (names.length) { el.textContent = `Hội thoại chung · ${names.join(', ')}`; return; }
+    el.textContent = 'Hôm nay, một khởi đầu mới';
+    return;
+  }
   const b = detail && detail.kind !== 'group' ? getBot(detail.bot_id || selectedBot) : null;
   const desc = b && typeof b.description === 'string' ? b.description.trim() : '';
   el.textContent = desc || 'Hôm nay, một khởi đầu mới';
 }
 
+let loadedConversation = '';
 async function loadConversation(id, botId) {
   const parts = convParts(id);
   if (!parts) return;
@@ -520,10 +583,35 @@ async function loadConversation(id, botId) {
       ? '?g=' + encodeURIComponent(parts.group_id)
       : '?bot=' + encodeURIComponent(parts.bot_id), hash: '' });
   }
-  stopLab(); setGroupActivity(null); saveHistory();
-  currentConversation = id; if (botId) selectedBot = botId;
+  if (currentConversation === id && (runs.has(id) || loadedConversation === id)) {
+    updateComposer();
+    bots.forEach(updateCard);
+    if (typeof syncGroupAvatars === 'function') syncGroupAvatars();
+    if (typeof renderHeaderBots === 'function') renderHeaderBots();
+    closeMobile();
+    return;
+  }
+  const prevOpen = typeof openGroupForView === 'function' ? openGroupForView() : null;
+  const prevOpenIds = prevOpen && (parts.kind !== 'group' || prevOpen.id !== parts.group_id) ? [...prevOpen.bots] : [];
+  stopLab();
+  if (typeof activeGroup !== 'undefined' && activeGroup && !runs.has(groupKey(activeGroup.id))) {
+    setGroupActivity(null);
+  }
+  saveHistory();
+  currentConversation = id;
+  loadedConversation = '';
+  if (botId && getBot(botId)) selectedBot = botId;
+  else if (parts.kind === 'group') {
+    const g = groups.find(x => x.id === parts.group_id);
+    const primary = g && typeof primaryGroupBotId === 'function' ? primaryGroupBotId(g) : g?.bots?.[0];
+    if (primary && getBot(primary)) selectedBot = primary;
+  }
+  if (prevOpenIds.length && typeof markReturningBots === 'function') markReturningBots(prevOpenIds);
   const nav = nextChatNav();
   updateComposer();
+  bots.forEach(updateCard);
+  if (typeof syncGroupAvatars === 'function') syncGroupAvatars();
+  if (typeof renderHeaderBots === 'function') renderHeaderBots();
   $('#chat-title').textContent = '…';
   try {
     const detail = await getJson(convDetailUrl(id));
@@ -534,7 +622,12 @@ async function loadConversation(id, botId) {
     $('#conversation-eyebrow').textContent = group ? groupTitle : 'Sổ trò chuyện · ' + ((getBot(detail.bot_id || selectedBot) || {}).name || 'Thyca');
     setDayDivider(detail);
     if (detail.bot_id && getBot(detail.bot_id)) selectedBot = detail.bot_id;
+    else if (group && Array.isArray(detail.bots) && detail.bots.length) {
+      const activeMember = detail.bots.find(bid => { const m = getBot(bid); return m && m.state !== 'offline'; }) || detail.bots[0];
+      if (activeMember && getBot(activeMember)) selectedBot = activeMember;
+    }
     $('#message-list').innerHTML = renderTranscript(detail);
+    loadedConversation = id;
     void renderExchangeGroups(detail);
     void hydrateKeyBoxStates(detail);
     if (detail.running) followRunningTurn(id);
@@ -545,6 +638,8 @@ async function loadConversation(id, botId) {
   updateComposer();
   if (nav !== chatNavCurrent()) return;
   bots.forEach(updateCard);
+  if (typeof syncGroupAvatars === 'function') syncGroupAvatars();
+  if (typeof renderHeaderBots === 'function') renderHeaderBots();
   if (typeof refreshOpenPocketsOnWindowChange === 'function') refreshOpenPocketsOnWindowChange();
   closeMobile(); busy(runs.has(id)); toBottom(true);
 }
@@ -552,13 +647,19 @@ async function loadConversation(id, botId) {
 async function selectBot(id) {
   const b = getBot(id); if (!b) return;
   if (window.ThycaRouter?.currentPage() === 'chat') ThycaRouter.updateCurrent({ search: '?bot=' + encodeURIComponent(id), hash: '' });
-  if (selectedBot === id && currentConversation === dmKey(id)) return;
+  if (selectedBot === id && currentConversation === dmKey(id)) {
+    closeMobile();
+    return;
+  }
   const nav = nextChatNav();
   try {
     const detail = await getJson(`/api/bots/${encodeURIComponent(id)}/dm`);
     if (nav !== chatNavCurrent()) return;
+    const prevOpen = typeof openGroupForView === 'function' ? openGroupForView() : null;
+    const prevOpenIds = prevOpen ? [...prevOpen.bots] : [];
     const key = dmKey(detail.bot_id || id);
-    saveHistory(); currentConversation = key; selectedBot = id;
+    saveHistory(); currentConversation = key; selectedBot = id; loadedConversation = key;
+    if (prevOpenIds.length && typeof markReturningBots === 'function') markReturningBots(prevOpenIds);
     updateComposer();
     if (nav !== chatNavCurrent()) return;
     $('#chat-title').textContent = b.name;
@@ -569,8 +670,10 @@ async function selectBot(id) {
     void hydrateKeyBoxStates(detail);
     if (detail.running) followRunningTurn(key);
     bots.forEach(updateCard);
+    if (typeof syncGroupAvatars === 'function') syncGroupAvatars();
+    if (typeof renderHeaderBots === 'function') renderHeaderBots();
     if (typeof refreshOpenPocketsOnWindowChange === 'function') refreshOpenPocketsOnWindowChange();
-    busy(runs.has(key)); toBottom(true);
+    closeMobile(); busy(runs.has(key)); toBottom(true);
   } catch (err) {
     if (nav !== chatNavCurrent()) return;
     toast('Không mở được phiên với ' + b.name + ': ' + err.message);
@@ -583,21 +686,47 @@ function busy(value) { $('#send-message').hidden = value; $('#stop-button').hidd
 
 async function sendTurn(text, botId = selectedBot, { retry = false } = {}) {
   if (runs.has(currentConversation) || !currentConversation) return false;
-  const b = getBot(botId) || bots[0]; if (!b) return false;
-  if (b.state === 'offline') { toast(b.name + ' đang offline. Khôi phục kết nối trước khi gửi.'); return false; }
+  const parts = convParts(currentConversation);
+  const isGroup = parts?.kind === 'group';
+  const resolvedId = resolveTurnRecipient(currentConversation, text, botId);
+  const b = isGroup
+    ? (getBot(resolvedId) || conversationBots(currentConversation)[0] || getBot(botId) || bots[0])
+    : (getBot(botId) || getBot(resolvedId) || bots[0]);
+  if (!b) return false;
+  if (isGroup) {
+    const members = conversationBots(currentConversation);
+    if (members.length && members.every(m => m.state === 'offline')) {
+      toast('Tất cả bot trong nhóm đang offline. Khôi phục kết nối trước khi gửi.');
+      return false;
+    }
+    if (!members.length && b.state === 'offline') {
+      toast(b.name + ' đang offline. Khôi phục kết nối trước khi gửi.');
+      return false;
+    }
+  } else if (b.state === 'offline') {
+    toast(b.name + ' đang offline. Khôi phục kết nối trước khi gửi.');
+    return false;
+  }
   stopLab();
   const now = fmtTime();
   const list = $('#message-list');
   list.querySelector('.conversation-empty')?.remove();
   if (text && !retry) list.insertAdjacentHTML('beforeend', userMessage(text, now));
-  const node = document.createElement('article'); node.className = 'message-assistant running-response'; paint(node, b);
+  const node = document.createElement('article'); node.className = 'message-assistant running-response'; node.dataset.bot = b.id; paint(node, b);
   node.innerHTML = `<header class="message-byline"><span>${escapeHTML(b.name)}</span><time>đang lắng nghe</time></header><div class="live-copy"><p class="live-message">${dots}<span>Mình đang đọc lời nhắn của bạn…</span></p></div>`;
   list.append(node);
-  const token = { botId: b.id, conversationId: currentConversation, start: Date.now(), node, text: text || '', phase: 'waiting', timers: [], tools: [] };
+  const token = { botId: b.id, conversationId: currentConversation, start: Date.now(), node, text: text || '', phase: 'waiting', timers: [], tools: [], participants: new Set([b.id]), rootAdopted: false };
   runs.set(token.conversationId, token); run = token; busy(true); toBottom(true);
   clearLiveCalls(b, token.conversationId); updateCard(b);
   setState(b.id, 'waiting', 'Mình đang đọc yêu cầu\nvà ghi nhận những điều bạn cần.', 0);
-  token.interval = setInterval(() => { if (runs.get(token.conversationId) !== token) { clearInterval(token.interval); return; } b.elapsed = Math.floor((Date.now() - token.start) / 1000); const e = $('.elapsed', $('#bot-' + b.id)); if (e) e.textContent = formatElapsed(b.elapsed); }, 1000);
+  token.interval = setInterval(() => {
+    if (runs.get(token.conversationId) !== token) { clearInterval(token.interval); return; }
+    const cur = getBot(token.botId);
+    if (!cur) return;
+    cur.elapsed = Math.floor((Date.now() - token.start) / 1000);
+    const e = $('.elapsed', $('#bot-' + cur.id));
+    if (e) e.textContent = formatElapsed(cur.elapsed);
+  }, 1000);
 
   const body = { text, retry };
   try {
@@ -629,9 +758,34 @@ async function readNdjson(stream, onEvent) {
   const s = buf.trim(); if (s) { try { onEvent(JSON.parse(s)); } catch {} }
 }
 
+function adoptTokenResponder(token, nextBotId) {
+  if (!nextBotId || token.rootAdopted) return;
+  token.rootAdopted = true;
+  const prevId = token.botId;
+  if (nextBotId === prevId) return;
+  token.botId = nextBotId;
+  if (token.participants) token.participants.add(nextBotId);
+  const prevBot = getBot(prevId);
+  const nextBot = getBot(nextBotId);
+  if (prevBot && !botHasRun(prevId)) {
+    clearLiveCalls(prevBot, token.conversationId);
+    setState(prevId, 'idle');
+  }
+  if (nextBot && token.node) {
+    token.node.dataset.bot = nextBot.id;
+    paint(token.node, nextBot);
+    const byline = $('.message-byline span', token.node);
+    if (byline) byline.textContent = nextBot.name;
+  }
+}
+
 function handleStreamEvent(token, ev) {
   if (!token || token.superseded) return;
-  const type = ev.type, botId = ev.bot_id || token.botId;
+  const type = ev.type;
+  if (type === 'turn.accepted' && ev.bot_id) adoptTokenResponder(token, ev.bot_id);
+  const botId = ev.bot_id || token.botId;
+  const participants = token.participants || (token.participants = new Set([token.botId].filter(Boolean)));
+  if (botId) participants.add(botId);
   const fb = getBot(botId);
   const liveCopy = $('.live-copy', token.node);
   const own = botId === token.botId;
@@ -713,18 +867,63 @@ function handleStreamEvent(token, ev) {
     case 'llm.retry': toast(`Đang thử lại (${ev.attempt}/${ev.max_attempts})…`); break;
   }
   const group = groups.find(g => groupKey(g.id) === token.conversationId);
-  if (group) {
-    if (ev.type === 'llm.content' && ev.bot_id) setGroupActivity(group.id, ev.bot_id);
-    else if (['turn.started', 'llm.started', 'llm.thinking', 'tool.started', 'skill.started'].includes(ev.type)) setGroupActivity(group.id, null);
-  } else if (ev.bot_id && ev.bot_id !== token.botId && getBot(ev.bot_id) && typeof setPeerExchange === 'function') {
+  if (group && !['turn.completed', 'turn.cancelled', 'turn.failed'].includes(ev.type)) {
+    const wantSpeaker = ev.type === 'llm.content' && ev.bot_id && group.bots.includes(ev.bot_id) ? ev.bot_id : null;
+    const shouldHuddle = ['turn.accepted', 'turn.started', 'llm.started', 'llm.thinking', 'tool.started', 'skill.started'].includes(ev.type);
+    if (wantSpeaker) {
+      if (typeof activeGroup === 'undefined' || activeGroup?.id !== group.id || activeGroup?.speaker !== wantSpeaker) setGroupActivity(group.id, wantSpeaker);
+    } else if (shouldHuddle) {
+      if (typeof activeGroup === 'undefined' || activeGroup?.id !== group.id || activeGroup?.speaker !== null) setGroupActivity(group.id, null);
+    }
+  } else if (!group && ev.bot_id && ev.bot_id !== token.botId && getBot(ev.bot_id) && typeof setPeerExchange === 'function') {
     setPeerExchange({ a: token.botId, b: ev.bot_id, sender: ev.bot_id });
     mentionBot(token.botId);
   }
 }
 
+function cleanupTurnParticipants(token) {
+  const ids = new Set([token.botId, ...(token.participants || [])].filter(Boolean));
+  ids.forEach(id => {
+    clearMusic(id);
+    const b = getBot(id);
+    if (!b) return;
+    clearLiveCalls(b, token.conversationId);
+    if (id !== token.botId && !botHasRun(id) && !['offline', 'error', 'idle', 'done'].includes(b.state)) {
+      setState(id, 'idle');
+    } else {
+      updateCard(b);
+    }
+    if (typeof refreshOpenPocket === 'function') refreshOpenPocket(b);
+  });
+}
+
+function reconcileSidebarAfterRefresh(prevGroupKey) {
+  const nextGroupKey = groups.map(g => g.id).join(',');
+  if (nextGroupKey !== prevGroupKey && typeof renderTeam === 'function') {
+    renderTeam();
+    bots.forEach(updateCard);
+    if (typeof syncGroupAvatars === 'function') syncGroupAvatars();
+    if (typeof renderHeaderBots === 'function') renderHeaderBots();
+    return;
+  }
+  bots.forEach(updateCard);
+  if (typeof syncGroupAvatars === 'function') syncGroupAvatars();
+  if (typeof renderHeaderBots === 'function') renderHeaderBots();
+  if (typeof orderSidebarNodes === 'function') orderSidebarNodes();
+}
+
 async function finishTurn(token, detail) {
-  clearInterval(token.interval); clearMusic(token.botId); setGroupActivity(null); if (typeof setPeerExchange === 'function') setPeerExchange(null);
-  runs.delete(token.conversationId); if (run === token) run = [...runs.values()].at(-1) || null; busy(runs.has(currentConversation));
+  clearInterval(token.interval);
+  runs.delete(token.conversationId);
+  if (run === token) run = [...runs.values()].at(-1) || null;
+  cleanupTurnParticipants(token);
+  const parts = convParts(token.conversationId);
+  if (parts?.kind === 'group' && typeof activeGroup !== 'undefined' && activeGroup?.id === parts.group_id) {
+    setGroupActivity(null);
+  } else if (!parts || parts.kind !== 'group') {
+    if (typeof setPeerExchange === 'function') setPeerExchange(null);
+  }
+  busy(runs.has(currentConversation));
   let needsClarify = false;
   if (currentConversation === token.conversationId) {
     try {
@@ -737,18 +936,29 @@ async function finishTurn(token, detail) {
     } catch {  }
   }
   setState(token.botId, needsClarify ? 'confused' : 'done', needsClarify ? 'Cần bạn chọn hướng hoặc trả lời câu hỏi.' : 'Đã hoàn tất.\nPhản hồi đã được gửi vào hội thoại.');
-  refreshConversations().then(() => bots.forEach(updateCard)).catch(() => {});
+  const prevGroupKey = groups.map(g => g.id).join(',');
+  refreshConversations().then(() => reconcileSidebarAfterRefresh(prevGroupKey)).catch(() => {});
   announce(getBot(token.botId)?.name + ' đã hoàn tất.');
 }
 
 function cancelTurn(token, message, byline) {
-  clearInterval(token.interval); clearMusic(token.botId); setGroupActivity(null); if (typeof setPeerExchange === 'function') setPeerExchange(null);
-  runs.delete(token.conversationId); if (run === token) run = [...runs.values()].at(-1) || null; busy(runs.has(currentConversation));
+  clearInterval(token.interval);
+  runs.delete(token.conversationId);
+  if (run === token) run = [...runs.values()].at(-1) || null;
+  cleanupTurnParticipants(token);
+  const parts = convParts(token.conversationId);
+  if (parts?.kind === 'group' && typeof activeGroup !== 'undefined' && activeGroup?.id === parts.group_id) {
+    setGroupActivity(null);
+  } else if (!parts || parts.kind !== 'group') {
+    if (typeof setPeerExchange === 'function') setPeerExchange(null);
+  }
+  busy(runs.has(currentConversation));
   const t = $('.message-byline time', token.node); if (t) t.textContent = byline;
   $('.streaming-caret', token.node)?.remove();
   const copy = $('.live-copy', token.node);
   if (copy) { const note = document.createElement('p'); note.className = 'stream-interruption'; note.textContent = message; copy.append(note); }
-  refreshConversations().then(() => bots.forEach(updateCard)).catch(() => {});
+  const prevGroupKey = groups.map(g => g.id).join(',');
+  refreshConversations().then(() => reconcileSidebarAfterRefresh(prevGroupKey)).catch(() => {});
 }
 
 async function stopRun() {
@@ -775,12 +985,23 @@ function followRunningTurn(conversationId) {
     return;
   }
   const node = document.createElement('article'); node.className = 'message-assistant running-response';
-  const b = getBot(selectedBot) || bots[0]; if (b) paint(node, b);
+  const parts = convParts(conversationId);
+  const b = parts?.kind === 'dm'
+    ? (getBot(parts.bot_id) || getBot(selectedBot) || bots[0])
+    : (getBot(resolveTurnRecipient(conversationId, '', selectedBot)) || getBot(selectedBot) || bots[0]);
+  if (b) { node.dataset.bot = b.id; paint(node, b); }
   node.innerHTML = `<header class="message-byline"><span>${b ? escapeHTML(b.name) : 'Thyca'}</span><time>đang chạy</time></header><div class="live-copy"><p class="live-message">${dots}<span>Đang theo lượt trả lời hiện tại…</span></p></div>`;
   $('#message-list').append(node);
-  const token = { botId: b?.id || '', conversationId, start: Date.now(), node, phase: 'following', timers: [], tools: [] };
+  const token = { botId: b?.id || '', conversationId, start: Date.now(), node, phase: 'following', timers: [], tools: [], participants: new Set(b ? [b.id] : []), rootAdopted: false };
   runs.set(conversationId, token); run = token; busy(true);
-  if (b) token.interval = setInterval(() => { if (runs.get(conversationId) !== token) { clearInterval(token.interval); return; } b.elapsed = Math.floor((Date.now() - token.start) / 1000); const e = $('.elapsed', $('#bot-' + b.id)); if (e) e.textContent = formatElapsed(b.elapsed); }, 1000);
+  token.interval = setInterval(() => {
+    if (runs.get(conversationId) !== token) { clearInterval(token.interval); return; }
+    const cur = getBot(token.botId);
+    if (!cur) return;
+    cur.elapsed = Math.floor((Date.now() - token.start) / 1000);
+    const e = $('.elapsed', $('#bot-' + cur.id));
+    if (e) e.textContent = formatElapsed(cur.elapsed);
+  }, 1000);
   fetch(convDoorUrl(conversationId, 'turn/stream'))
     .then(res => res.ok ? readNdjson(res.body, ev => handleStreamEvent(token, ev)) : Promise.reject(new Error('HTTP ' + res.status)))
     .then(() => { if (runs.get(conversationId) === token && token.phase !== 'settled') finishTurn(token); })

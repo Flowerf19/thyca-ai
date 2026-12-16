@@ -24,7 +24,8 @@ bots.forEach((b, i) => {
   b.idle = { since: Date.now(), nextAt: Date.now() + between(3400, 6200) + i * 900, nextGaze: Date.now() + 1200 + i * 850, active: null, endsAt: 0, comment: '', commentUntil: 0, last: null, lastGaze: -1, recentComments: [] };
 });
 function idleEligible(b) {
-  return b.state === 'idle' && !b.mentioned && !activeGroup?.ids.includes(b.id);
+  const away = typeof awayGroupFor === 'function' ? Boolean(awayGroupFor(b)) : Boolean(activeGroup?.ids.includes(b.id));
+  return b.state === 'idle' && !b.mentioned && !away;
 }
 function paintIdle(b, mode) {
   if (mode !== undefined && b?.idle && typeof b.idle === 'object') b.idle.active = mode || null;

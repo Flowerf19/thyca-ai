@@ -13,7 +13,7 @@ function thycaNavSidebar(current = 'chat') {
 function thycaSidebarMarkup() {
   const isDark = typeof prefs === 'object' && prefs?.theme === 'dark';
   return `<aside class="sidebar" id="chat-sidebar" aria-label="Đội bot">
- <div class="sessions-heading"><h2 id="team-nav-title">Đội</h2><span class="bot-count">0 người bạn</span></div>
+ <div class="sessions-heading"><h2 id="team-nav-title">Đội</h2><span class="bot-count">0 người bạn</span><button class="new-session chat-only" id="team-shared-create" type="button" aria-label="Tạo nhóm chat" title="Tạo nhóm chat"><svg class="icon"><use href="#i-plus"/></svg></button></div>
  <div class="side-scroll"><nav class="session-list" id="team-bot-list" aria-label="Bot trong đội"></nav></div>
  <footer class="sidebar-footer"><button type="button" class="theme-toggle-btn" id="theme-toggle" aria-pressed="${isDark}" title="Chuyển chế độ Sáng / Tối"><svg class="icon theme-icon-sun"><use href="#i-sun"/></svg><svg class="icon theme-icon-moon"><use href="#i-moon"/></svg><span class="theme-toggle-label">${isDark ? 'Chế độ sáng' : 'Chế độ tối'}</span></button></footer>
 </aside>`;

@@ -1,6 +1,17 @@
 'use strict';
 
-const mentionPattern = () => new RegExp('@(' + bots.map(b => b.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b', 'i');
+function mentionableBots() {
+  const parts = typeof convParts === 'function' ? convParts(currentConversation) : null;
+  if (parts?.kind === 'group' && typeof conversationBots === 'function') {
+    return conversationBots(currentConversation);
+  }
+  return bots;
+}
+function mentionPattern() {
+  const list = mentionableBots().map(b => b.id).sort((a, b) => b.length - a.length);
+  if (!list.length) return /(?!)/;
+  return new RegExp('@(' + list.map(id => id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')(?![a-z0-9-])', 'i');
+}
 
 async function boot(ctx) {
   try { await ctx.shellReady; }
@@ -20,8 +31,10 @@ async function boot(ctx) {
   const linkBot = params.get('bot');
   const first = getBot(linkBot) || bots[0];
   if (first) { selectedBot = first.id; updateComposer(); }
-  if (linkGroup && groups.some(g => g.id === linkGroup)) await loadConversation(groupKey(linkGroup));
-  else if (first) await selectBot(first.id);
+  if (linkGroup && groups.some(g => g.id === linkGroup)) {
+    const g = groups.find(x => x.id === linkGroup);
+    await loadConversation(groupKey(linkGroup), typeof primaryGroupBotId === 'function' ? primaryGroupBotId(g) : g?.bots?.[0]);
+  } else if (first) await selectBot(first.id);
   else $('#message-list').innerHTML = '<article class="conversation-empty"><h2>Chưa có bot nào</h2><p>Đăng ký một bot để bắt đầu trò chuyện.</p></article>';
 }
 
@@ -30,9 +43,14 @@ $('#stop-button').onclick = stopRun;
 
 $('#composer').onsubmit = e => {
   e.preventDefault(); const input = $('#message'); let text = input.value.trim(); if (!text || runs.has(currentConversation)) return;
-  const submittedMention = text.match(/^@([\w-]+)\b/);
-  if (submittedMention && getBot(submittedMention[1].toLowerCase())) mentionBot(submittedMention[1].toLowerCase());
-  const match = text.match(mentionPattern()); const recipient = match ? match[1].toLowerCase() : selectedBot;
+  const recipient = typeof resolveTurnRecipient === 'function'
+    ? resolveTurnRecipient(currentConversation, text, selectedBot)
+    : ((text.match(mentionPattern())?.[1] || '').toLowerCase() || selectedBot);
+  const submittedMention = text.match(/^@([a-z0-9]+(?:-[a-z0-9]+)*)(?![a-z0-9-])/i);
+  if (submittedMention) {
+    const mid = submittedMention[1].toLowerCase();
+    if (mentionableBots().some(b => b.id === mid)) mentionBot(mid);
+  }
   if (attachment) { toast('Tệp đính kèm chưa được hỗ trợ — chỉ gửi phần chữ.'); }
   sendTurn(text, recipient);
   input.value = ''; input.style.height = ''; $('#mention-popup').hidden = true; attachment = null; $('#file-chip').hidden = true; typedMention = '';
@@ -43,15 +61,26 @@ $('#message').addEventListener('input', e => {
   const el = e.target; idleInput(selectedBot); el.style.height = 'auto';
   const maxH = (typeof getComputedStyle === 'function' ? parseFloat(getComputedStyle(el).maxHeight) : NaN) || 120;
   el.style.height = Math.min(el.scrollHeight, maxH) + 'px';
-  const complete = el.value.match(new RegExp(mentionPattern().source.replace('\\b', '') + '(?=\\s|$)', 'i'));
+  const pat = mentionPattern();
+  const complete = pat.source === '(?!)' ? null : el.value.match(new RegExp(pat.source + '(?=\\s|$)', 'i'));
   if (complete && typedMention !== complete[1].toLowerCase()) { typedMention = complete[1].toLowerCase(); mentionBot(typedMention); }
   if (!complete) typedMention = '';
   const q = el.value.match(/@([\w-]*)$/); const popup = $('#mention-popup'); popup.hidden = !q;
-  if (q) { const matches = bots.filter(b => b.id.startsWith(q[1].toLowerCase())); popup.innerHTML = matches.map(b => `<button type="button" class="mention-option" role="option" data-mention="${b.id}" style="color:${b.palette.ink}">@${b.name} · ${escapeHTML(b.role)}</button>`).join(''); popup.hidden = !matches.length; }
+  if (q) { const matches = mentionableBots().filter(b => b.id.startsWith(q[1].toLowerCase())); popup.innerHTML = matches.map(b => `<button type="button" class="mention-option" role="option" data-mention="${b.id}" style="color:${b.palette.ink}">@${b.name} · ${escapeHTML(b.role)}</button>`).join(''); popup.hidden = !matches.length; }
 });
 $('#message').addEventListener('focus', () => { idleInput(selectedBot); window.ThycaChatFocused = true; if (typeof wakeEyeLoop === 'function') wakeEyeLoop(); });
 $('#message').addEventListener('blur', () => { window.ThycaChatFocused = false; if (typeof wakeEyeLoop === 'function') wakeEyeLoop(); });
-$('#mention-popup').onclick = e => { const item = e.target.closest('[data-mention]'); if (item) { $('#message').value = $('#message').value.replace(/@[\w-]*$/, '@' + item.dataset.mention + ' '); selectedBot = item.dataset.mention; typedMention = selectedBot; mentionBot(selectedBot); updateComposer(); $('#mention-popup').hidden = true; $('#message').focus(); } };
+$('#mention-popup').onclick = e => {
+  const item = e.target.closest('[data-mention]');
+  if (item) {
+    const mid = item.dataset.mention;
+    $('#message').value = $('#message').value.replace(/@[\w-]*$/, '@' + mid + ' ');
+    typedMention = mid;
+    mentionBot(mid);
+    $('#mention-popup').hidden = true;
+    $('#message').focus();
+  }
+};
 $('#attach-file').onclick = () => $('#file-input').click(); $('#file-input').onchange = e => { attachment = e.target.files[0]; if (!attachment) return; $('#file-chip span').textContent = attachment.name; $('#file-chip').hidden = false; toast('Tệp đính kèm chưa được backend hỗ trợ.'); }; $('#remove-file').onclick = () => { attachment = null; $('#file-chip').hidden = true; $('#file-input').value = ''; };
 $('#message-list').addEventListener('click', async e => {
   const retry = e.target.closest('[data-retry]'); const copy = e.target.closest('[data-copy]');
@@ -93,7 +122,6 @@ $('#conversation-scroll').addEventListener('scroll', () => $('#to-bottom').hidde
 window.ThycaPrototype = Object.assign(window.ThycaShell || {}, { sendTurn, stop: stopRun });
 
 ThycaRouter.register('chat', { title: 'Sổ trò chuyện', stylesheet: '/ui/chat/chatcss/chat.css', mount(ctx) {
-  let applied = ctx.route.search + ctx.route.hash;
   const ready = boot(ctx);
   return {
     ready,
@@ -102,18 +130,27 @@ ThycaRouter.register('chat', { title: 'Sổ trò chuyện', stylesheet: '/ui/cha
     onLeave() { nextChatNav(); },
     onEnter(route) {
       if (!currentConversation && bots.length) {
-        const bot = new URLSearchParams(route.search).get('bot');
-        selectBot(getBot(bot) ? bot : bots[0].id);
+        const params = new URLSearchParams(route.search);
+        const group = params.get('g');
+        const bot = params.get('bot');
+        if (group && groups.some(g => g.id === group)) {
+          const g = groups.find(x => x.id === group);
+          loadConversation(groupKey(group), typeof primaryGroupBotId === 'function' ? primaryGroupBotId(g) : g?.bots?.[0]);
+        } else {
+          selectBot(getBot(bot) ? bot : bots[0].id);
+        }
       }
     },
     onRoute(route) {
-      const next = route.search + route.hash;
       const params = new URLSearchParams(route.search);
       const group = params.get('g'), bot = params.get('bot');
-      if (next !== applied) {
-        applied = next;
-        if (group && groups.some(g => g.id === group)) loadConversation(groupKey(group));
-        else if (bot && getBot(bot)) selectBot(bot);
+      if (group && groups.some(g => g.id === group)) {
+        if (currentConversation !== groupKey(group)) {
+          const g = groups.find(x => x.id === group);
+          loadConversation(groupKey(group), typeof primaryGroupBotId === 'function' ? primaryGroupBotId(g) : g?.bots?.[0]);
+        }
+      } else if (bot && getBot(bot)) {
+        if (currentConversation !== dmKey(bot)) selectBot(bot);
       }
     },
   };

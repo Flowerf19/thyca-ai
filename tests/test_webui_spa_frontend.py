@@ -16,7 +16,7 @@ from urllib.parse import quote, unquote, urlsplit
 from urllib.request import Request, urlopen
 
 import pytest
-from conftest import chromium_binary, chromium_env, cleanup_chromium_profile
+from conftest import chromium_binary, chromium_env, chromium_skip_reason, cleanup_chromium_profile
 
 from thyca.serve.static import content_type, safe_file
 
@@ -317,7 +317,7 @@ def _cdp_browser_result(
 
 @pytest.mark.skipif(
     not chromium_binary(),
-    reason="Chromium/Chrome is required for the real-browser SPA lifecycle test",
+    reason=chromium_skip_reason("Chromium/Chrome is required for the real-browser SPA lifecycle test"),
 )
 def test_root_spa_retains_all_workspaces_and_restores_history(
     tmp_path: Path, request: pytest.FixtureRequest
@@ -1635,7 +1635,8 @@ def test_root_spa_retains_all_workspaces_and_restores_history(
 
 
 @pytest.mark.skipif(
-    not chromium_binary(), reason="Chromium/Chrome is required for the setup-gate browser test"
+    not chromium_binary(),
+    reason=chromium_skip_reason("Chromium/Chrome is required for the setup-gate browser test"),
 )
 def test_first_run_setup_gate_in_real_spa(tmp_path: Path) -> None:
     class Handler(BaseHTTPRequestHandler):
@@ -2212,7 +2213,7 @@ SETTINGS_DIALOG_AUDIT_SCRIPT = r"""
 
 @pytest.mark.skipif(
     not chromium_binary(),
-    reason="Chromium/Chrome is required for the Settings dialog browser audit",
+    reason=chromium_skip_reason("Chromium/Chrome is required for the Settings dialog browser audit"),
 )
 def test_settings_dialog_modal_feedback_scale_and_merge(tmp_path: Path) -> None:
     """Real browser: compacted Settings modal, text-scale zoom within the

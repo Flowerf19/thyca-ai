@@ -2189,11 +2189,13 @@ def test_shell_markup_header_sidebar_and_dialogs(node: str) -> None:
     assert 'id="open-customize"' not in side and 'id="motion-toggle"' not in side
     assert 'class="splitter"' not in side
     assert 'class="rail-scroll"' not in side
-    assert 'id="team-shared-create"' not in side
+    assert 'id="team-shared-create"' in side
+    assert 'class="new-session chat-only" id="team-shared-create"' in side
     assert 'class="section-label chat-only"' not in side
     assert 'id="group-list"' not in side
     chat_html = INDEX_HTML.read_text(encoding="utf-8")
-    assert 'id="team-shared-create"' not in chat_html
+    assert 'id="team-shared-create"' in chat_html
+    assert 'class="new-session chat-only" id="team-shared-create"' in chat_html
     assert 'id="group-list"' not in chat_html
     for did in ("mobile-overlay", "expressions-dialog", "bot-drawer", "group-dialog",
                 "group-form", "group-options", "toast", "announcer", "bot-drawer-body"):
@@ -4555,3 +4557,98 @@ def test_idle_update_card_preserves_eye_rigs_dom_order_and_group_stage(node: str
     assert all(r["fx"] == -3.5 and r["fy"] == 1.25 and r["ex"] == -2.8 and r["ey"] == 0.9 for r in out["afterIdleUpdate"]), out["afterIdleUpdate"]
     assert out["afterExplicitReRegister"] == out["afterIdleUpdate"]
     assert out["orderAfterPin"][:2] == ["thyca", "researcher"]
+
+
+def test_mid_turn_reclick_preserves_active_group_and_dm_room_id_is_working(node: str) -> None:
+    """Re-clicking the currently open running group preserves activeGroup and
+    live messages; botStateFrom maps DM running room_id to 'working' and only
+    group-* room_id to 'group'; syncRoster refreshes groups into DOM."""
+    out = _run(node, _CHAT_SEED + r"""
+        bots.length = 0;
+        bots.push(...roster([{ id: 'thyca', name: 'Thyca' }, { id: 'coder', name: 'Coder' }]));
+        groups.length = 0;
+        const G1 = 'group-dddddddddddddddddddddddddddddddd';
+        const G2 = 'group-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
+        groups.push({ id: G1, title: 'Nhóm 1', bots: ['thyca', 'coder'], subtitle: '2 người bạn' });
+        currentConversation = groupKey(G1); selectedBot = 'thyca';
+        renderTeam();
+        setGroupActivity(G1, 'thyca');
+        runs.set(groupKey(G1), { botId: 'thyca', conversationId: groupKey(G1), node: document.createElement('article'), timers: [], tools: [] });
+        $('#message-list').innerHTML = '<article class="running-response">live</article>';
+        await loadConversation(groupKey(G1), 'thyca');
+        const reclickKept = {
+            activeId: activeGroup?.id || null,
+            htmlKept: $('#message-list').innerHTML.includes('live'),
+        };
+        runs.delete(groupKey(G1));
+        setGroupActivity(null);
+
+        const dmRunning = botStateFrom({ id: 'thyca', status: 'active', agent_status: { state: 'running', room_id: 'thyca' } });
+        const grpRunning = botStateFrom({ id: 'thyca', status: 'active', agent_status: { state: 'running', room_id: G1 } });
+
+        installFetch((url) => {
+            if (url === '/api/bots') return { bots: [{ id: 'thyca', name: 'Thyca' }, { id: 'coder', name: 'Coder' }] };
+            if (url === '/api/conversations') {
+                return {
+                    conversations: [
+                        { kind: 'group', group_id: G1, title: 'Nhóm 1', bots: ['thyca', 'coder'], turns: 3 },
+                        { kind: 'group', group_id: G2, title: 'Nhóm mới', bots: ['thyca', 'coder'], turns: 1 },
+                    ],
+                };
+            }
+            return {};
+        });
+        await syncRoster();
+        return {
+            reclickKept,
+            dmRunning,
+            grpRunning,
+            groupCount: groups.length,
+            g2InDom: Boolean($(`[data-group="${G2}"]`)),
+        };
+    """, via="chat")
+    assert out == {
+        "reclickKept": {"activeId": "group-dddddddddddddddddddddddddddddddd", "htmlKept": True},
+        "dmRunning": "working",
+        "grpRunning": "group",
+        "groupCount": 2,
+        "g2InDom": True,
+    }
+
+
+def test_cross_page_group_navigation_and_studio_group_preview(node: str) -> None:
+    """Non-chat pages route group:* loadConversation calls to chat?g=..., and
+    Studio group preview finds a group containing the selected bot (or falls
+    back cleanly without failing)."""
+    for rel in (
+        "dashboard/js/dashboard.js",
+        "memories/js/memories.js",
+        "profile/js/profile.js",
+        "provider/js/provider.js",
+    ):
+        src = (UI / rel).read_text(encoding="utf-8")
+        assert "parts?.kind === 'group'" in src
+        assert "ctx.navigate('chat', { search: '?g=' + encodeURIComponent(parts.group_id), hash: '' })" in src
+
+    out = _run(node, _CHAT_SEED + r"""
+        bots.length = 0;
+        bots.push(...roster([
+            { id: 'thyca', name: 'Thyca' },
+            { id: 'march7th', name: 'March 7th' },
+            { id: 'searcher', name: 'Searcher' },
+        ]));
+        groups.length = 0;
+        groups.push({ id: 'group-ffffffffffffffffffffffffffffffff', title: 'News', bots: ['march7th', 'searcher'], subtitle: '2 người bạn' });
+        renderTeam();
+        openExpressionStudio('thyca');
+        chooseExpression('group');
+        const forNonMember = { activeId: activeGroup?.id || null, speaker: window.ThycaGroupSpeaker };
+        stopLab();
+        openExpressionStudio('searcher');
+        chooseExpression('group');
+        const forMember = { activeId: activeGroup?.id || null, speaker: window.ThycaGroupSpeaker };
+        stopLab();
+        return { forNonMember, forMember };
+    """, via="chat")
+    assert out["forNonMember"] == {"activeId": "__studio__", "speaker": "thyca"}
+    assert out["forMember"] == {"activeId": "group-ffffffffffffffffffffffffffffffff", "speaker": "searcher"}

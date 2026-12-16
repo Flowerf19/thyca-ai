@@ -115,6 +115,6 @@ Mục tiêu của file này là mô tả trạng thái thật tại HEAD. Mã ng
 ## Kiểm chứng và review
 
 - **Tier 1:** `bash scripts/checks/check-tier1.sh` (chạy `ruff check .`, `node --check`, kiểm tra ranh giới + đồng bộ version, `scripts/checks/check-no-weakened-tests.sh`, `scripts/checks/check-comment-ban.sh`, `git diff --check`) và chạy tự động trong `.github/workflows/ci.yml`.
-- **Tier 2:** `uv run pytest -q` + kiểm chứng runtime thật (CLI / loopback HTTP / browser CDP khi có Chrome/Chromium qua `chromium_binary()`).
+- **Tier 2:** `uv run pytest -q` + kiểm chứng runtime thật (CLI / loopback HTTP / browser CDP khi có Chrome/Chromium qua `chromium_binary()`). Trên máy dùng Flatpak Chrome (`com.google.Chrome`), sandbox sẽ chặn `bwrap`/D-Bus nên `conftest.py` in cảnh báo `WARNING (Chromium CDP)` chỉ rõ Chrome đã cài nhưng bị chặn — cần chạy lại các test CDP (`tests/test_webui_spa_frontend.py`, `tests/test_provider_frontend.py`, `tests/test_usage_trace_source_e2e.py`, `tests/test_webui_setup_gate_source_e2e.py`) ngoài sandbox thay vì báo thiếu Chrome. Khi chạy pytest trên worktree riêng bằng `.venv` của worktree khác, nhớ đặt `PYTHONPATH=<worktree>`.
 - **Verification Artifacts:** xuất bằng chứng chạy thật vào `.agents/artifacts/manifest.md` (gitignored) và kiểm tra bằng `bash scripts/checks/check-artifacts.sh`.
 - Một test tập trung hoặc provider giả không chứng minh trạng thái toàn suite, hành vi trình duyệt thật hay chất lượng nhà cung cấp thật.

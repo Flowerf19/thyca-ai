@@ -1204,7 +1204,14 @@ function selectBot(id) {
   if (!id) { showShared(); return; }
   if (getBot(id)) showTab(id);
 }
-function loadConversation(id, botId) { if (botId) selectBot(botId); }
+function loadConversation(id, botId) {
+  const parts = typeof convParts === 'function' ? convParts(id) : null;
+  if (parts?.kind === 'group') {
+    void ctx.navigate('chat', { search: '?g=' + encodeURIComponent(parts.group_id), hash: '' });
+    return;
+  }
+  if (botId) selectBot(botId);
+}
 
 async function loadFiles() {
   setStatus(el.status, 'Đang đọc hồ sơ…');

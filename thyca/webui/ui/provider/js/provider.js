@@ -811,7 +811,14 @@ function bind() {
   $('#delete-provider').onclick = deleteProvider;
 }
 function selectBot(id) { if (id && getBot(id)) ctx.navigate('profile', { search: '?bot=' + encodeURIComponent(id) }); }
-function loadConversation(id, botId) { if (botId) selectBot(botId); }
+function loadConversation(id, botId) {
+  const parts = typeof convParts === 'function' ? convParts(id) : null;
+  if (parts?.kind === 'group') {
+    void ctx.navigate('chat', { search: '?g=' + encodeURIComponent(parts.group_id), hash: '' });
+    return;
+  }
+  if (botId) selectBot(botId);
+}
 function labelProfileLinks() {
   if (!ctx.isActive()) return;
   for (const button of [...ctx.sidebar.querySelectorAll('[data-action="select"]')]) {

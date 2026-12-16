@@ -561,7 +561,8 @@ def test_shared_sidebar_renders_team_and_groups() -> None:
     assert "groups.map(group=>" in sidebar
     assert "group-card" in sidebar
     assert 'id="group-list"' not in chat
-    assert 'id="team-shared-create"' not in chat
+    assert 'id="team-shared-create"' in chat
+    assert 'id="team-shared-create"' in shell
     assert "if(teamSharedCreate)" in sidebar
 
     assert "$('#team-bot-list').addEventListener('click'" in sidebar

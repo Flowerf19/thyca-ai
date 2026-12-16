@@ -1,0 +1,476 @@
+"""Real-DOM regression tests for 1-bot-1-place group presence, selection,
+mention scoping, responder adoption, A2A participant cleanup, and DM mentions."""
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _run_dom(script: str) -> dict:
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    harness = r"""
+import { installDom, loadScripts, CHAT_CHAIN, sleep } from './tests/webui_dom.mjs';
+
+const doc = installDom('thyca/webui/ui/chat/index.html');
+const origCreate = doc.createElement.bind(doc);
+function attachEvents(node) {
+  if (!node || node._evPatched) return;
+  node._evPatched = true;
+  node._listeners = new Map();
+  node.addEventListener = (type, fn) => {
+    if (!node._listeners.has(type)) node._listeners.set(type, []);
+    node._listeners.get(type).push(fn);
+  };
+  node.removeEventListener = (type, fn) => {
+    const arr = node._listeners.get(type);
+    if (!arr) return;
+    const i = arr.indexOf(fn);
+    if (i >= 0) arr.splice(i, 1);
+  };
+  node.dispatchEvent = (ev) => {
+    ev.target = ev.target || node;
+    ev.preventDefault = ev.preventDefault || (() => { ev.defaultPrevented = true; });
+    let cur = node;
+    while (cur) {
+      ev.currentTarget = cur;
+      for (const fn of [...(cur._listeners?.get(ev.type) || [])]) fn(ev);
+      if (typeof cur['on' + ev.type] === 'function') cur['on' + ev.type](ev);
+      cur = cur.parentNode;
+    }
+    return !ev.defaultPrevented;
+  };
+  for (const c of node.children || []) attachEvents(c);
+}
+attachEvents(doc);
+const ElProto = Object.getPrototypeOf(doc.body);
+const origInnerSet = Object.getOwnPropertyDescriptor(ElProto, 'innerHTML').set;
+Object.defineProperty(ElProto, 'innerHTML', {
+  get: Object.getOwnPropertyDescriptor(ElProto, 'innerHTML').get,
+  set(v) {
+    origInnerSet.call(this, v);
+    for (const c of this.children || []) attachEvents(c);
+  },
+});
+doc.createElement = (tag) => {
+  const el = origCreate(tag);
+  attachEvents(el);
+  return el;
+};
+
+globalThis.ThycaRouter = {
+  register() {},
+  currentPage: () => 'chat',
+  updateCurrent() {},
+  highlightedBot: () => (typeof globalThis.__conv === 'function' && globalThis.__conv().startsWith('group:') ? '' : globalThis.__sel?.() || ''),
+  sidebarLabel: (_id, name, st) => `Trò chuyện với ${name} · ${st}`,
+  dispatch(action, ...args) {
+    if (action === 'selectBot') return ui.selectBot(...args);
+    if (action === 'loadConversation') return ui.loadConversation(...args);
+  },
+};
+
+function streamOf(events) {
+  const chunks = events.map(ev => new TextEncoder().encode(JSON.stringify(ev) + '\n'));
+  let i = 0;
+  return {
+    getReader: () => ({
+      async read() {
+        if (i >= chunks.length) return { done: true, value: undefined };
+        return { done: false, value: chunks[i++] };
+      },
+    }),
+  };
+}
+
+const ui = loadScripts([...CHAT_CHAIN, 'thyca/webui/ui/chat/js/app.js'], `
+  globalThis.__conv = () => currentConversation;
+  globalThis.__sel = () => selectedBot;
+  return {
+    bots, groups, runs, getBot, normalizeBot, renderTeam, updateCard,
+    syncGroupAvatars, setGroupActivity, awayGroupFor, groupPresentIds,
+    groupStatusLabel, idleEligible, loadConversation, selectBot, sendTurn,
+    handleStreamEvent, updateComposer, answerCardLabel, groupKey, dmKey,
+    get currentConversation() { return currentConversation; },
+    set currentConversation(v) { currentConversation = v; },
+    get selectedBot() { return selectedBot; },
+    set selectedBot(v) { selectedBot = v; },
+    get activeGroup() { return activeGroup; },
+  };
+`);
+
+function seedRoster(cards) {
+  ui.bots.length = 0;
+  cards.forEach((c, i) => ui.bots.push(ui.normalizeBot({ role: 'bot', agent_status: { state: 'idle' }, ...c }, i)));
+}
+
+const out = await (async () => {
+""" + script + "\n})();\nconsole.log(JSON.stringify(out));\n"
+    proc = subprocess.run(
+        [node, "--input-type=module", "-e", harness],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"node failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+    return json.loads(proc.stdout.strip().splitlines()[-1])
+
+
+def test_real_dom_group_single_presence_and_dm_isolation() -> None:
+    """Closed idle groups render dashed empty seats without cloning; opening a
+    group moves eligible members onto the group stage; active running groups
+    outrank opened idle groups; DM-busy bots stay live on their personal card
+    without leaking into idle groups; leaving restores personal cards."""
+    out = _run_dom(r"""
+        seedRoster([
+            { id: 'thyca', name: 'Thyca', system: true },
+            { id: 'march7th', name: 'March 7th' },
+            { id: 'searcher', name: 'Searcher' },
+            { id: 'daily-bot', name: 'Daily Bot' },
+        ]);
+        const G1 = 'group-11111111111111111111111111111111';
+        const G2 = 'group-22222222222222222222222222222222';
+        ui.groups.push(
+            { id: G1, title: 'Discord News', bots: ['march7th', 'searcher'], subtitle: '2 người bạn' },
+            { id: G2, title: 'Nghiên cứu', bots: ['march7th', 'daily-bot'], subtitle: '2 người bạn' },
+        );
+        ui.currentConversation = 'dm:thyca';
+        ui.selectedBot = 'thyca';
+        ui.renderTeam();
+
+        const idleClosed = {
+            m7PersonalAway: doc.querySelector('#bot-march7th').dataset.away,
+            m7PersonalLive: !doc.querySelector('#bot-march7th .card-stage').innerHTML.includes('away-silhouette-shape'),
+            g1HasEmptySeats: doc.querySelector(`[data-group="${G1}"] .card-stage`).innerHTML.includes('group-seat-empty'),
+            g1LiveFaces: doc.querySelectorAll(`[data-group="${G1}"] .card-stage .char-face`).length,
+        };
+
+        globalThis.fetch = async (url) => {
+            if (url === '/api/groups/' + G1) return { ok: true, json: async () => ({ kind: 'group', group_id: G1, title: 'Discord News', bots: ['march7th', 'searcher'], messages: [] }) };
+            if (url === '/api/groups/' + G2) return { ok: true, json: async () => ({ kind: 'group', group_id: G2, title: 'Nghiên cứu', bots: ['march7th', 'daily-bot'], messages: [] }) };
+            if (url === '/api/bots/thyca/dm') return { ok: true, json: async () => ({ kind: 'dm', bot_id: 'thyca', messages: [] }) };
+            return { ok: true, json: async () => ({ exchanges: [] }) };
+        };
+
+        await ui.loadConversation(ui.groupKey(G1), 'march7th');
+        const openedIdle = {
+            m7PersonalAway: doc.querySelector('#bot-march7th').dataset.away,
+            m7Footer: doc.querySelector('#bot-march7th .info-label').textContent,
+            m7HasPill: Boolean(doc.querySelector('#bot-march7th .away-pill')),
+            m7Sil: doc.querySelector('#bot-march7th .card-stage').innerHTML.includes('away-silhouette-shape'),
+            g1LiveFaces: doc.querySelectorAll(`[data-group="${G1}"] .card-stage .char-face`).length,
+            g2LiveFaces: doc.querySelectorAll(`[data-group="${G2}"] .card-stage .char-face`).length,
+            idleEligibleAway: ui.idleEligible(ui.getBot('march7th')),
+        };
+
+        ui.setGroupActivity(G1, 'march7th');
+        ui.runs.set(ui.groupKey(G1), { botId: 'march7th', conversationId: ui.groupKey(G1), node: doc.createElement('article'), timers: [], tools: [] });
+        await ui.loadConversation(ui.groupKey(G2), 'daily-bot');
+        const priorityCheck = {
+            m7AwayGroup: ui.awayGroupFor(ui.getBot('march7th'))?.id,
+            dailyAwayGroup: ui.awayGroupFor(ui.getBot('daily-bot'))?.id,
+            g1Present: ui.groupPresentIds(ui.groups[0]),
+            g2Present: ui.groupPresentIds(ui.groups[1]),
+        };
+        ui.runs.delete(ui.groupKey(G1));
+        ui.setGroupActivity(null);
+
+        ui.getBot('march7th').state = 'working';
+        ui.getBot('march7th').roomId = 'march7th';
+        ui.runs.set('dm:march7th', { botId: 'march7th', conversationId: 'dm:march7th', node: doc.createElement('article'), timers: [], tools: [] });
+        await ui.loadConversation(ui.groupKey(G1), 'searcher');
+        const dmBusyIsolated = {
+            g1Status: ui.groupStatusLabel(ui.groups[0]),
+            m7AwayWhileDmBusy: ui.awayGroupFor(ui.getBot('march7th')),
+            g1PresentWhileDmBusy: ui.groupPresentIds(ui.groups[0]),
+        };
+
+        ui.runs.delete('dm:march7th');
+        ui.getBot('march7th').state = 'done';
+        ui.getBot('march7th').roomId = G2;
+        ui.updateCard(ui.getBot('march7th'));
+        const doneLatchCanEnterG1 = ui.awayGroupFor(ui.getBot('march7th'))?.id;
+
+        ui.getBot('march7th').state = 'idle';
+        ui.getBot('march7th').roomId = null;
+        await ui.selectBot('thyca');
+        const returnedToDm = {
+            m7AwayAfterReturn: doc.querySelector('#bot-march7th').dataset.away,
+            m7LiveAfterReturn: !doc.querySelector('#bot-march7th .card-stage').innerHTML.includes('away-silhouette-shape'),
+            g1LiveAfterReturn: doc.querySelectorAll(`[data-group="${G1}"] .card-stage .char-face`).length,
+            sReturnedAnim: doc.querySelector('#bot-searcher .crew-avatar').classList.contains('just-returned'),
+        };
+
+        return { idleClosed, openedIdle, priorityCheck, dmBusyIsolated, doneLatchCanEnterG1, returnedToDm };
+    """)
+    assert out["idleClosed"] == {
+        "m7PersonalAway": "false",
+        "m7PersonalLive": True,
+        "g1HasEmptySeats": True,
+        "g1LiveFaces": 0,
+    }
+    assert out["openedIdle"] == {
+        "m7PersonalAway": "group",
+        "m7Footer": "Đang ở nhóm",
+        "m7HasPill": True,
+        "m7Sil": True,
+        "g1LiveFaces": 2,
+        "g2LiveFaces": 0,
+        "idleEligibleAway": False,
+    }
+    assert out["priorityCheck"] == {
+        "m7AwayGroup": "group-11111111111111111111111111111111",
+        "dailyAwayGroup": "group-22222222222222222222222222222222",
+        "g1Present": ["march7th", "searcher"],
+        "g2Present": ["daily-bot"],
+    }
+    assert out["dmBusyIsolated"] == {
+        "g1Status": "Sẵn sàng",
+        "m7AwayWhileDmBusy": None,
+        "g1PresentWhileDmBusy": ["searcher"],
+    }
+    assert out["doneLatchCanEnterG1"] == "group-11111111111111111111111111111111"
+    assert out["returnedToDm"] == {
+        "m7AwayAfterReturn": "false",
+        "m7LiveAfterReturn": True,
+        "g1LiveAfterReturn": 0,
+        "sReturnedAnim": True,
+    }
+
+
+def test_real_dom_away_survives_render_team_without_preview_poison() -> None:
+    """Re-rendering the sidebar while away never adds expression-preview, so
+    returning restores the live avatar cleanly."""
+    out = _run_dom(r"""
+        seedRoster([{ id: 'thyca', name: 'Thyca' }, { id: 'coder', name: 'Coder' }]);
+        const G1 = 'group-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+        ui.groups.push({ id: G1, title: 'Nhóm A', bots: ['thyca', 'coder'], subtitle: '2 người bạn' });
+        ui.currentConversation = 'dm:thyca';
+        ui.selectedBot = 'thyca';
+        ui.setGroupActivity(G1, 'coder');
+        ui.renderTeam();
+        const avDuring = doc.querySelector('#bot-coder .card-stage .crew-avatar');
+        const during = {
+            hasPreview: avDuring.classList.contains('expression-preview'),
+            away: avDuring.dataset.away,
+            sil: avDuring.innerHTML.includes('away-silhouette-shape'),
+        };
+        ui.setGroupActivity(null);
+        const avAfter = doc.querySelector('#bot-coder .card-stage .crew-avatar');
+        const after = {
+            hasPreview: avAfter.classList.contains('expression-preview'),
+            away: avAfter.dataset.away,
+            sil: avAfter.innerHTML.includes('away-silhouette-shape'),
+            returned: avAfter.classList.contains('just-returned'),
+        };
+        return { during, after };
+    """)
+    assert out["during"] == {"hasPreview": False, "away": "group", "sil": True}
+    assert out["after"] == {"hasPreview": False, "away": "false", "sil": False, "returned": True}
+
+
+def test_real_dom_group_selection_rail_composer_divider_and_footer_clicks() -> None:
+    """Opening a group highlights only the group card and rail button, sets
+    group composer/day-divider identity, clears selection on DM switch, and
+    supports clicking card footers."""
+    out = _run_dom(r"""
+        seedRoster([
+            { id: 'thyca', name: 'Thyca', system: true },
+            { id: 'march7th', name: 'March 7th' },
+            { id: 'searcher', name: 'Searcher' },
+        ]);
+        const G1 = 'group-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+        ui.groups.push({ id: G1, title: 'Discord News', bots: ['march7th', 'searcher'], subtitle: '2 người bạn · 1 lượt' });
+        ui.currentConversation = 'dm:thyca';
+        ui.selectedBot = 'thyca';
+        ui.renderTeam();
+        globalThis.fetch = async (url) => {
+            if (url === '/api/groups/' + G1) return { ok: true, json: async () => ({ kind: 'group', group_id: G1, title: 'Discord News', bots: ['march7th', 'searcher'], messages: [] }) };
+            if (url === '/api/bots/thyca/dm') return { ok: true, json: async () => ({ kind: 'dm', bot_id: 'thyca', messages: [] }) };
+            return { ok: true, json: async () => ({ exchanges: [] }) };
+        };
+
+        await ui.loadConversation(ui.groupKey(G1), 'march7th');
+        const inGroup = {
+            groupSelected: doc.querySelector(`[data-group="${G1}"]`).dataset.selected,
+            m7Selected: doc.querySelector('#bot-march7th').dataset.selected,
+            railGroupSelected: doc.querySelector(`#rail-avatar-list [data-group-id="${G1}"]`).dataset.selected,
+            railM7Selected: doc.querySelector('#rail-avatar-list [data-bot-id="march7th"]').dataset.selected,
+            railM7Away: doc.querySelector('#rail-avatar-list [data-bot-id="march7th"]').dataset.away,
+            composerLabel: doc.querySelector('#composer-label-text').textContent,
+            composerPlaceholder: doc.querySelector('#message').placeholder,
+            divider: doc.querySelector('.day-divider').textContent,
+        };
+
+        await ui.selectBot('thyca');
+        const backInDm = {
+            groupSelected: doc.querySelector(`[data-group="${G1}"]`).dataset.selected,
+            thycaSelected: doc.querySelector('#bot-thyca').dataset.selected,
+            railGroupSelected: doc.querySelector(`#rail-avatar-list [data-group-id="${G1}"]`).dataset.selected,
+            railThycaSelected: doc.querySelector('#rail-avatar-list [data-bot-id="thyca"]').dataset.selected,
+            composerLabel: doc.querySelector('#composer-label-text').textContent,
+        };
+
+        doc.querySelector(`[data-group="${G1}"] .group-card-footer`).dispatchEvent({ type: 'click' });
+        await sleep(30);
+        const afterGroupFooterClick = ui.currentConversation;
+
+        doc.querySelector('#bot-thyca .paper-footer.card-status').dispatchEvent({ type: 'click' });
+        await sleep(30);
+        const afterBotFooterClick = ui.currentConversation;
+
+        return { inGroup, backInDm, afterGroupFooterClick, afterBotFooterClick };
+    """)
+    assert out["inGroup"] == {
+        "groupSelected": "true",
+        "m7Selected": "false",
+        "railGroupSelected": "true",
+        "railM7Selected": "false",
+        "railM7Away": "group",
+        "composerLabel": "Gửi nhóm Discord News,",
+        "composerPlaceholder": "Viết vài dòng cho nhóm Discord News…",
+        "divider": "Discord News · March 7th, Searcher",
+    }
+    assert out["backInDm"] == {
+        "groupSelected": "false",
+        "thycaSelected": "true",
+        "railGroupSelected": "false",
+        "railThycaSelected": "true",
+        "composerLabel": "Gửi Thyca,",
+    }
+    assert out["afterGroupFooterClick"] == "group:group-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    assert out["afterBotFooterClick"] == "dm:thyca"
+
+
+def test_real_dom_group_mentions_a2a_cleanup_paused_first_and_dm_mentions() -> None:
+    """In groups: mention popup scopes to members without mutating selectedBot,
+    paused first member never blocks sendTurn, first turn.accepted adopts the
+    actual responder while A2A child turns clean up cleanly on turn.completed,
+    question cards prepend @<botId>, and DM @mentions never hijack streaming."""
+    out = _run_dom(r"""
+        seedRoster([
+            { id: 'thyca', name: 'Thyca', system: true },
+            { id: 'march7th', name: 'March 7th' },
+            { id: 'searcher', name: 'Searcher' },
+            { id: 'daily-bot', name: 'Daily Bot' },
+        ]);
+        const G1 = 'group-cccccccccccccccccccccccccccccccc';
+        ui.groups.push({ id: G1, title: 'Discord News', bots: ['march7th', 'searcher'], subtitle: '2 người bạn · 1 lượt' });
+        ui.currentConversation = ui.groupKey(G1);
+        ui.selectedBot = 'march7th';
+        ui.renderTeam();
+        ui.updateComposer();
+
+        const input = doc.querySelector('#message');
+        const popup = doc.querySelector('#mention-popup');
+        input.value = '@';
+        input.dispatchEvent({ type: 'input' });
+        const mentionIds = [...popup.querySelectorAll('[data-mention]')].map(n => n.dataset.mention);
+        popup.querySelector('[data-mention="searcher"]').dispatchEvent({ type: 'click' });
+        const afterPick = {
+            value: input.value,
+            sel: ui.selectedBot,
+            label: doc.querySelector('#composer-label-text').textContent,
+        };
+
+        ui.getBot('march7th').state = 'offline';
+        const postedPayloads = [];
+        globalThis.fetch = async (url, opts = {}) => {
+            if (url === `/api/groups/${G1}/turn/stream` && opts.method === 'POST') {
+                postedPayloads.push(JSON.parse(opts.body));
+                return {
+                    ok: true, status: 200,
+                    body: streamOf([
+                        { type: 'turn.accepted', bot_id: 'searcher' },
+                        { type: 'llm.started', bot_id: 'searcher' },
+                        { type: 'tool.started', bot_id: 'searcher', name: 'bot_send', call_id: 'c1' },
+                        { type: 'turn.accepted', bot_id: 'daily-bot' },
+                        { type: 'tool.started', bot_id: 'daily-bot', name: 'web', call_id: 'c2' },
+                        { type: 'llm.content', bot_id: 'daily-bot', delta: 'child' },
+                        { type: 'tool.finished', bot_id: 'searcher', name: 'bot_send', call_id: 'c1' },
+                        { type: 'llm.content', bot_id: 'searcher', delta: 'Kết quả chuẩn' },
+                        { type: 'turn.completed', detail: { kind: 'group', group_id: G1, title: 'Discord News', bots: ['march7th', 'searcher'], messages: [{ role: 'assistant', content: 'Kết quả chuẩn', meta: { bot_id: 'searcher' } }] } },
+                    ]),
+                };
+            }
+            if (url === '/api/bots/thyca/dm/turn/stream' && opts.method === 'POST') {
+                return {
+                    ok: true, status: 200,
+                    body: streamOf([
+                        { type: 'turn.accepted', bot_id: 'thyca' },
+                        { type: 'llm.started', bot_id: 'thyca' },
+                        { type: 'llm.content', bot_id: 'thyca', delta: 'Mình là thyca' },
+                        { type: 'turn.completed', detail: { kind: 'dm', bot_id: 'thyca', messages: [{ role: 'assistant', content: 'Mình là thyca', meta: { bot_id: 'thyca' } }] } },
+                    ]),
+                };
+            }
+            if (url === '/api/conversations') {
+                return { ok: true, json: async () => ({ conversations: [{ kind: 'group', group_id: G1, title: 'Discord News', bots: ['march7th', 'searcher'], turns: 2 }] }) };
+            }
+            return { ok: true, json: async () => ({ exchanges: [] }) };
+        };
+
+        const okPausedFirst = await ui.sendTurn('xin chào nhóm', 'march7th');
+        await sleep(50);
+        const afterA2a = {
+            okPausedFirst,
+            m7State: ui.getBot('march7th').state,
+            searcherState: ui.getBot('searcher').state,
+            dailyState: ui.getBot('daily-bot').state,
+            dailyCalls: ui.getBot('daily-bot').liveCalls.length,
+            groupSubtitleDom: doc.querySelector(`[data-group="${G1}"] .bot-role`).textContent,
+            assistantDataBot: doc.querySelector('.message-assistant')?.dataset?.bot,
+        };
+
+        const cardBtn = doc.createElement('button');
+        cardBtn.dataset.cardBot = 'searcher';
+        ui.answerCardLabel('Công nghệ', cardBtn);
+        await sleep(50);
+        const cardTextSent = postedPayloads.at(-1)?.text;
+
+        ui.currentConversation = 'dm:thyca';
+        ui.selectedBot = 'thyca';
+        ui.getBot('searcher').state = 'idle';
+        ui.getBot('thyca').state = 'idle';
+        input.value = 'nhờ @searcher hỏi giúp';
+        doc.querySelector('#composer').dispatchEvent({ type: 'submit' });
+        await sleep(50);
+        const afterDmMention = {
+            thycaState: ui.getBot('thyca').state,
+            searcherState: ui.getBot('searcher').state,
+            peer: window.ThycaPeerExchange || null,
+            transcriptHasThyca: doc.querySelector('#message-list').innerHTML.includes('Mình là thyca'),
+        };
+
+        return { mentionIds, afterPick, afterA2a, cardTextSent, afterDmMention };
+    """)
+    assert out["mentionIds"] == ["march7th", "searcher"]
+    assert out["afterPick"] == {
+        "value": "@searcher ",
+        "sel": "march7th",
+        "label": "Gửi nhóm Discord News,",
+    }
+    assert out["afterA2a"] == {
+        "okPausedFirst": True,
+        "m7State": "offline",
+        "searcherState": "done",
+        "dailyState": "idle",
+        "dailyCalls": 0,
+        "groupSubtitleDom": "2 người bạn · 2 lượt",
+        "assistantDataBot": "searcher",
+    }
+    assert out["cardTextSent"] == "@searcher Công nghệ"
+    assert out["afterDmMention"] == {
+        "thycaState": "done",
+        "searcherState": "idle",
+        "peer": None,
+        "transcriptHasThyca": True,
+    }

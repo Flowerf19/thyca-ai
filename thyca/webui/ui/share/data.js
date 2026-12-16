@@ -97,7 +97,8 @@ function botStateFrom(card) {
   const st = String(card.agent_status?.state || 'idle');
   const kind = String(card.agent_status?.waiting_on?.kind || card.agent_status?.phase || '').toLowerCase();
   if (st === 'waiting' && (kind === 'user' || kind === 'private' || kind === 'private_followup')) return 'confused';
-  if (card.agent_status?.room_id && st === 'running') return 'group';
+  const rid = card.agent_status?.room_id;
+  if (typeof rid === 'string' && rid.startsWith('group-') && st === 'running') return 'group';
   return STATE_MAP[st] || 'idle';
 }
 function botActionSummary(card) {
@@ -312,9 +313,20 @@ async function refreshConversations() {
   const payload = await getJson('/api/conversations');
   const list = payload.conversations || [];
   const tsOf = s => { const t = Date.parse(s.updated_at || ''); return Number.isFinite(t) ? t : 0; };
+  const prevById = new Map(groups.map(g => [g.id, g]));
   groups.splice(0, groups.length, ...list.filter(s => s.kind === 'group').map(s => {
     const live = (s.bots || []).filter(id => getBot(id));
-    return { id: s.group_id, title: groupTitleOf(s.title), bots: live, subtitle: `${live.length} người bạn${s.turns ? ' · ' + s.turns + ' lượt' : ''}`, updatedAtMs: tsOf(s), favorite: groupFavoriteIds().has(s.group_id) };
+    const prev = prevById.get(s.group_id);
+    return {
+      id: s.group_id,
+      title: groupTitleOf(s.title),
+      bots: live,
+      subtitle: `${live.length} người bạn${s.turns ? ' · ' + s.turns + ' lượt' : ''}`,
+      updatedAtMs: tsOf(s),
+      favorite: groupFavoriteIds().has(s.group_id),
+      working: Boolean(prev?.working),
+      activeSpeaker: prev?.activeSpeaker ?? null,
+    };
   }));
   bots.forEach(b => {
     const mine = list.filter(s => (s.kind === 'dm' && s.bot_id === b.id)
@@ -328,6 +340,7 @@ async function refreshConversations() {
 async function syncRoster() {
   const payload = await getJson('/api/bots');
   const incoming = payload.bots || [], ids = new Set(incoming.map(c => c.id));
+  const prevGroupKey = groups.map(g => g.id).join(',');
   let changed = false;
   incoming.forEach((raw, i) => {
     const cur = getBot(raw.id);
@@ -337,10 +350,19 @@ async function syncRoster() {
     if (!botHasRun(cur.id)) { cur.state = next.state; cur.summary = next.summary; cur.elapsed = next.elapsed; }
   });
   for (let i = bots.length - 1; i >= 0; i--) if (!ids.has(bots[i].id)) { bots.splice(i, 1); changed = true; }
-  if (!changed) { bots.forEach(b => { if (typeof updateCard === 'function') updateCard(b); }); return; }
+  let groupsChanged = false;
+  try {
+    await refreshConversations();
+    groupsChanged = groups.map(g => g.id).join(',') !== prevGroupKey;
+  } catch {}
+  if (!changed && !groupsChanged) {
+    bots.forEach(b => { if (typeof updateCard === 'function') updateCard(b); });
+    if (typeof syncGroupAvatars === 'function') syncGroupAvatars();
+    if (typeof renderHeaderBots === 'function') renderHeaderBots();
+    return;
+  }
   if (typeof renderTeam === 'function') renderTeam();
   if (typeof rebuildExpressionBots === 'function') rebuildExpressionBots();
-  await refreshConversations();
   if (typeof renderGroups === 'function') renderGroups();
   if (!getBot(selectedBot) && bots.length) selectedBot = bots[0].id;
 }

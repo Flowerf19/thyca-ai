@@ -562,20 +562,21 @@ function avatarSvgMarkup(b, state = b?.state, opts = {}) {
 function avatar(b, state = b?.state, extra = '', opts = {}) {
   const bot = b || { id: 'thyca', name: 'Thyca', color: '#9179ec', state: 'idle' };
   const st = normalizeState(state || bot.state);
-  const preview = Boolean(opts.preview || opts.away || String(extra).includes('expression-preview'));
-  const expr = opts.expression ? normalizeState(opts.expression) : (preview ? st : expressionFor(bot));
-  const idle = opts.idle !== undefined ? (typeof opts.idle === 'string' ? opts.idle : (opts.idle?.active || '')) : (!preview && st === 'idle' ? botIdleMode(bot) : '');
+  const preview = Boolean(opts.preview || String(extra).includes('expression-preview'));
+  const away = !!opts.away;
+  const expr = opts.expression ? normalizeState(opts.expression) : (preview || away ? st : expressionFor(bot));
+  const idle = away ? '' : (opts.idle !== undefined ? (typeof opts.idle === 'string' ? opts.idle : (opts.idle?.active || '')) : (!preview && st === 'idle' ? botIdleMode(bot) : ''));
   const c = CREW_BY_ID[opts.crew] || crewShapeFor(bot);
   const theme = opts.theme && FAMILY_BY_ID[opts.theme] ? opts.theme : themeFor(bot);
   const acc = opts.accessory && ACCESSORY_BY_ID[opts.accessory] ? opts.accessory : accessoryFor(bot);
   const variant = opts.variant || 'circle';
-  const away = !!opts.away;
   const speaking = opts.speaking;
   const sizeCls = variant === 'circle' ? `is-circle ${opts.sizeClass || 'size-md'}` : 'is-stage';
   const cls = ['crew-avatar', `variant-${variant}`, sizeCls, preview && !String(extra).includes('expression-preview') ? 'expression-preview' : '', extra || ''].filter(Boolean).join(' ');
   const pal = bot.palette || (bot.color && typeof derivePalette === 'function' ? derivePalette(bot.color, isDarkMode()) : derivePalette(c.vibrantHex, isDarkMode()));
   const pStyle = pal && typeof paletteStyle === 'function' ? paletteStyle({ palette: pal }) : '';
-  const selAttr = typeof selectedBot !== 'undefined' ? ` data-selected="${bot.id === selectedBot}"` : '';
+  const activeId = typeof activeSidebarBot === 'function' ? activeSidebarBot() : (typeof selectedBot !== 'undefined' ? selectedBot : null);
+  const selAttr = activeId !== null ? ` data-selected="${bot.id === activeId}"` : '';
   const idleAttr = idle ? ` data-idle="${escapeHTML(idle)}"` : '';
   const speakAttr = speaking !== undefined ? ` data-speaking="${speaking}"` : '';
   const awayAttr = away ? ' data-away="group"' : ' data-away="false"';
@@ -601,7 +602,10 @@ function renderGroupStageAvatar(members, opts = {}) {
   const coordinating = Boolean(opts.coordinating || opts.active);
   const state = coordinating ? 'group' : 'idle';
   const speakerId = opts.speakerId || null;
-  const hasSpeaker = Boolean(speakerId && shown.some(x => x.id === speakerId));
+  const presentSet = opts.presentIds instanceof Set
+    ? opts.presentIds
+    : (Array.isArray(opts.presentIds) ? new Set(opts.presentIds) : null);
+  const hasSpeaker = Boolean(speakerId && shown.some(x => x.id === speakerId && (!presentSet || presentSet.has(x.id))));
   const shadowFill = dark ? '#090c09' : '#4a573a';
   const shadowOpacity = dark ? '0.36' : '0.18';
   const buildMemberLayer = (m, i) => {
@@ -611,14 +615,19 @@ function renderGroupStageAvatar(members, opts = {}) {
     const pStyle = pal && typeof paletteStyle === 'function' ? paletteStyle({ palette: pal }) : '';
     const slot = slots[i] || slots[0];
     const slotCx = (slot.x + 60 * slot.s).toFixed(1);
-    const speakAttr = coordinating
+    const present = presentSet ? presentSet.has(m.id) : true;
+    const speakAttr = coordinating && present
       ? (hasSpeaker ? ` data-speaking="${speakerId === m.id}"` : ' data-working-together="true"')
       : '';
-    const faceMarkup = buildEyesAndMouth(c, `${uid}-m${i}`, acc);
+    const seatAttr = present ? '' : ' data-seat-empty="true"';
+    const faceMarkup = present
+      ? buildEyesAndMouth(c, `${uid}-m${i}`, acc)
+      : `<g class="away-silhouette group-seat-empty">${c.silhouetteSvg()}</g>`;
     const footY = Math.min(slot.row === 'back' ? 56.5 : 76.2, slot.y + 112 * slot.s).toFixed(1);
     const shadowRx = (26 * slot.s).toFixed(1);
     const phaseVal = m.phase !== undefined ? m.phase : -1.2 - i * 0.7;
-    return `<ellipse cx="${slotCx}" cy="${footY}" rx="${shadowRx}" ry="2.8" fill="${shadowFill}" opacity="${shadowOpacity}"/><g class="char-box" data-member-id="${escapeHTML(m.id)}" data-crew-char="${c.id}" data-slot-x="${slotCx}"${speakAttr} style="${pStyle};--phase:${phaseVal}s;--breathe:${(4.4 + (i % 3) * 0.45).toFixed(2)}s;--wave-delay:${(i * 0.06).toFixed(2)}s" transform="translate(${slot.x} ${slot.y}) scale(${slot.s})">${faceMarkup}</g>`;
+    const shadowMarkup = present ? `<ellipse cx="${slotCx}" cy="${footY}" rx="${shadowRx}" ry="2.8" fill="${shadowFill}" opacity="${shadowOpacity}"/>` : '';
+    return `${shadowMarkup}<g class="char-box" data-member-id="${escapeHTML(m.id)}" data-crew-char="${c.id}" data-slot-x="${slotCx}"${speakAttr}${seatAttr} style="${pStyle};--phase:${phaseVal}s;--breathe:${(4.4 + (i % 3) * 0.45).toFixed(2)}s;--wave-delay:${(i * 0.06).toFixed(2)}s" transform="translate(${slot.x} ${slot.y}) scale(${slot.s})">${faceMarkup}</g>`;
   };
   const backLayers = shown.map((m, i) => ((slots[i] || slots[0]).row === 'back' ? buildMemberLayer(m, i) : '')).join('');
   const frontLayers = shown.map((m, i) => ((slots[i] || slots[0]).row !== 'back' ? buildMemberLayer(m, i) : '')).join('');
@@ -648,7 +657,8 @@ function syncAvatar(el, b, opts = {}) {
     el.dataset.away !== String(away ? 'group' : 'false');
   el.dataset.state = st;
   el.dataset.expression = opts.expression ? normalizeState(opts.expression) : expressionFor(b);
-  if (typeof selectedBot !== 'undefined') el.dataset.selected = String(b.id === selectedBot);
+  const activeId = typeof activeSidebarBot === 'function' ? activeSidebarBot() : (typeof selectedBot !== 'undefined' ? selectedBot : null);
+  if (activeId !== null) el.dataset.selected = String(b.id === activeId);
   if (opts.speaking !== undefined) el.dataset.speaking = String(opts.speaking);
   else delete el.dataset.speaking;
   if (changedState) {
@@ -658,8 +668,8 @@ function syncAvatar(el, b, opts = {}) {
     el.classList?.remove?.('blink');
   }
   if (['offline', 'error', 'done'].includes(st) || b.mentioned) el.classList?.remove?.('blink');
-  const activeIdle = (typeof idleEligible === 'function' ? idleEligible(b) : st === 'idle') ? botIdleMode(b) : '';
-  const nextIdle = opts.idle !== undefined ? (typeof opts.idle === 'string' ? opts.idle : (opts.idle?.active || '')) : activeIdle;
+  const activeIdle = !away && (typeof idleEligible === 'function' ? idleEligible(b) : st === 'idle') ? botIdleMode(b) : '';
+  const nextIdle = away ? '' : (opts.idle !== undefined ? (typeof opts.idle === 'string' ? opts.idle : (opts.idle?.active || '')) : activeIdle);
   if (nextIdle) el.dataset.idle = nextIdle;
   else delete el.dataset.idle;
   if (needRebuild) {
@@ -673,7 +683,7 @@ function syncAvatar(el, b, opts = {}) {
     el.dataset.away = away ? 'group' : 'false';
   }
   if (!el.classList?.contains?.('expression-preview')) {
-    if (needRebuild || !liveRigs.some(r => r.host === el)) registerLiveRigs();
+    if (needRebuild || (!away && !liveRigs.some(r => r.host === el))) registerLiveRigs();
     wakeEyeLoop();
   }
 }
@@ -960,7 +970,10 @@ function stateGazeOverride(rig, now) {
       if (r.width && r.height) return { targetClient: [r.left + r.width / 2, r.top + r.height / 2] };
     }
   }
-  if (_win.ThycaChatFocused && botId === (typeof activeId !== 'undefined' ? activeId : null) && st === 'idle' && typeof document !== 'undefined') {
+  const activeBotId = typeof activeSidebarBot === 'function'
+    ? activeSidebarBot()
+    : (typeof selectedBot !== 'undefined' ? selectedBot : null);
+  if (_win.ThycaChatFocused && botId === activeBotId && st === 'idle' && typeof document !== 'undefined') {
     const chatInput = document.getElementById('message');
     if (chatInput) {
       const r = chatInput.getBoundingClientRect();

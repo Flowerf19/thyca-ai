@@ -1,17 +1,65 @@
 'use strict';
 let activeGroup=null;
 const returningBotIds=new Set();
+let returningTimer=null;
+function openGroupForView(){
+ const win=typeof currentChatWindow==='function'?currentChatWindow():null;
+ const parts=win&&typeof convParts==='function'?convParts(win):null;
+ if(!parts||parts.kind!=='group'||typeof groups==='undefined'||!Array.isArray(groups))return null;
+ return groups.find(g=>g&&g.id===parts.group_id)||null;
+}
+function isGroupWorking(g){
+ return Boolean(g&&((activeGroup&&activeGroup.id===g.id)||g.working));
+}
+function memberBusyElsewhere(g,b){
+ if(!g||!b)return false;
+ if(activeGroup&&activeGroup.id!==g.id&&Array.isArray(activeGroup.ids)&&activeGroup.ids.includes(b.id))return true;
+ if(typeof b.roomId==='string'&&b.roomId&&b.roomId!==g.id&&['thinking','working','writing','waiting','confused','group','error'].includes(b.state))return true;
+ if(typeof runs!=='undefined'&&typeof dmKey==='function'&&runs.has(dmKey(b.id)))return true;
+ return false;
+}
 function awayGroupFor(b){
  if(!b||typeof groups==='undefined'||!Array.isArray(groups))return null;
+ if(['offline','error'].includes(b.state))return null;
  if(activeGroup&&Array.isArray(activeGroup.ids)&&activeGroup.ids.includes(b.id)){
   return groups.find(g=>g&&g.id===activeGroup.id)||null;
  }
  const live=groups.find(g=>g&&g.working&&Array.isArray(g.bots)&&g.bots.includes(b.id));
  if(live)return live;
- if(b.roomId&&['working','thinking','writing','group'].includes(b.state)){
-  return groups.find(g=>g&&g.id===b.roomId)||null;
+ if(typeof b.roomId==='string'&&b.roomId.startsWith('group-')&&['working','thinking','writing','group'].includes(b.state)){
+  const byRoom=groups.find(g=>g&&g.id===b.roomId);
+  if(byRoom)return byRoom;
+ }
+ const opened=openGroupForView();
+ if(opened&&Array.isArray(opened.bots)&&opened.bots.includes(b.id)){
+  if(memberBusyElsewhere(opened,b))return null;
+  return opened;
  }
  return null;
+}
+function isAwayActiveInGroup(b,ag){
+ if(!b||!ag)return false;
+ if(isGroupWorking(ag))return true;
+ return typeof b.roomId==='string'&&b.roomId===ag.id&&['working','thinking','writing','group'].includes(b.state);
+}
+function groupPresentIds(g){
+ if(!g||!Array.isArray(g.bots))return [];
+ return g.bots.filter(id=>{const b=getBot(id);return Boolean(b&&awayGroupFor(b)?.id===g.id);});
+}
+function primaryGroupBotId(g){
+ if(!g||!Array.isArray(g.bots)||!g.bots.length)return '';
+ return g.bots.find(id=>{const b=getBot(id);return b&&b.state!=='offline';})||g.bots[0];
+}
+function markReturningBots(ids){
+ const list=(Array.isArray(ids)?ids:[]).filter(id=>{const b=getBot(id);return Boolean(b&&!awayGroupFor(b));});
+ if(!list.length)return;
+ list.forEach(id=>returningBotIds.add(id));
+ list.forEach(id=>{const b=getBot(id);if(b)updateCard(b);});
+ clearTimeout(returningTimer);
+ returningTimer=setTimeout(()=>{
+  returningBotIds.clear();
+  $$('.crew-avatar.just-returned').forEach(a=>a.classList.remove('just-returned'));
+ },550);
 }
 function setPeerExchange(exchange){
  const prev=typeof window!=='undefined'?window.ThycaPeerExchange:null;
@@ -25,7 +73,13 @@ function setPeerExchange(exchange){
  if(typeof wakeEyeLoop==='function')wakeEyeLoop();
 }
 
-function activeSidebarBot(){const router=window.ThycaRouter;return router?.currentPage?.()?router.highlightedBot():selectedBot;}
+function activeSidebarBot(){
+ const router=window.ThycaRouter;
+ if(router?.currentPage?.())return router.highlightedBot();
+ const win=typeof currentChatWindow==='function'?currentChatWindow():'';
+ if(typeof win==='string'&&win.startsWith('group:'))return '';
+ return selectedBot;
+}
 function sidebarActionLabel(b){const router=window.ThycaRouter;return router?.currentPage?.()?router.sidebarLabel(b.id,b.name,states[expressionFor(b)][1]):`Trò chuyện với ${b.name}`;}
 function previewLine(b){
  const groups=livePreviewGroups(b,currentChatWindow());
@@ -74,8 +128,10 @@ function card(b){
  const ex = typeof window !== 'undefined' ? window.ThycaPeerExchange : null;
  const ag = awayGroupFor(b);
  const isAway = Boolean(ag);
+ const isAwayActive = isAwayActiveInGroup(b, ag);
  const exPartner = ex && (b.id === ex.a || b.id === ex.b) ? getBot(b.id === ex.a ? ex.b : ex.a) : null;
- const effState = isAway ? 'group' : b.state;
+ const effState = isAwayActive ? 'group' : b.state;
+ const statusLabel = isAway ? (isAwayActive ? states.group[1] : 'Đang ở nhóm') : states[effState][1];
  const roleText = isAway
   ? `Đang ở nhóm · ${ag.title}`
   : (exPartner ? `${ex.sender === b.id ? 'Đang gửi \u2192' : 'Đang nhận \u2190'} ${exPartner.name}` : (b.role || ''));
@@ -86,7 +142,7 @@ function card(b){
   ? `<span class="peer-pill" data-dir="${ex.sender === b.id ? 'out' : 'in'}">${ex.sender === b.id ? '\u2192' : '\u2190'} ${escapeHTML(exPartner.name)}</span>`
   : '';
  const retCls = returningBotIds.has(b.id) ? 'just-returned' : '';
- return `<article class="bot-card team-cluster team-envelope" id="bot-${b.id}" data-bot-id="${b.id}" data-state="${effState}" data-open="${b.open}" data-selected="${b.id===activeId}" style="${paletteStyle(b)}"><header class="bot-header"><div class="card-stage-shell"><div class="card-stage-hit" data-stage-select="${b.id}" aria-hidden="true"><div class="card-stage" data-bot-theme="${themeFor(b)}" data-away="${isAway}">${avatar(b,effState,retCls,{variant:'stage',away:isAway,idle:b.idle})}</div></div>${awayPill}${peerPill}<div class="card-actions"><button class="icon-button favorite" data-action="favorite" aria-label="${b.system?`Bot h\u1ec7 th\u1ed1ng ${b.name} \u2014 lu\u00f4n \u0111\u01b0\u1ee3c ghim`:b.favorite?`B\u1ecf ghim ${b.name}`:`Ghim ${b.name} l\u00ean \u0111\u1ea7u`}" aria-pressed="${b.favorite}"${b.system?' disabled title="Bot h\u1ec7 th\u1ed1ng \u2014 kh\u00f4ng b\u1ecf ghim \u0111\u01b0\u1ee3c"':''}>${icon('star')}</button><button class="icon-button info-button" data-action="info" aria-label="Th\u00f4ng tin bot">${icon('info')}</button></div></div><button class="bot-select team-bot-item" data-action="select" data-bot-id="${b.id}" aria-label="${sidebarActionLabel(b)}"><span class="bot-heading"><span class="bot-name conversation-name">${escapeHTML(b.name)}</span><span class="bot-role">${escapeHTML(roleText)}</span><span class="header-status"><span class="status-dot"></span><span class="header-status-label">${states[effState][1]}</span></span></span></button></header><div class="compact-preview"${groups.total?'':' hidden'}><span class="status-dot"></span><span class="preview-text">${escapeHTML(previewLine(b))}</span>${more}</div><div class="pocket team-pocket-viewport" id="pocket-${b.id}" ${b.open?'':'inert'}><div class="pocket-inner"><section class="thinking-paper" aria-label="Vi\u1ec7c \u0111ang ch\u1ea1y c\u1ee7a ${b.name}"><div class="thinking-heading">${dots}<span class="thinking-title">${states[effState][1]}</span><span class="elapsed">${formatElapsed(b.elapsed)}</span></div><div class="thinking-scroll" tabindex="0" aria-label="Vi\u1ec7c \u0111ang ch\u1ea1y c\u1ee7a ${b.name}"><p class="thinking-summary"></p><ol class="progress-list"></ol></div><button class="reply-action" data-action="reply"${['waiting','confused'].includes(effState)?'':' hidden'}>${icon('arrow')}Tr\u1ea3 l\u1eddi</button></section></div></div><footer class="paper-footer card-status"><span class="status-dot"></span><span class="info-label">${states[effState][1]}</span></footer></article>`;
+ return `<article class="bot-card team-cluster team-envelope" id="bot-${b.id}" data-bot-id="${b.id}" data-state="${effState}" data-away="${isAway?'group':'false'}" data-open="${b.open}" data-selected="${b.id===activeId}" style="${paletteStyle(b)}"><header class="bot-header"><div class="card-stage-shell"><div class="card-stage-hit" data-stage-select="${b.id}" aria-hidden="true"><div class="card-stage" data-bot-theme="${themeFor(b)}" data-away="${isAway}">${avatar(b,effState,retCls,{variant:'stage',away:isAway,idle:b.idle})}</div></div>${awayPill}${peerPill}<div class="card-actions"><button class="icon-button favorite" data-action="favorite" aria-label="${b.system?`Bot h\u1ec7 th\u1ed1ng ${b.name} \u2014 lu\u00f4n \u0111\u01b0\u1ee3c ghim`:b.favorite?`B\u1ecf ghim ${b.name}`:`Ghim ${b.name} l\u00ean \u0111\u1ea7u`}" aria-pressed="${b.favorite}"${b.system?' disabled title="Bot h\u1ec7 th\u1ed1ng \u2014 kh\u00f4ng b\u1ecf ghim \u0111\u01b0\u1ee3c"':''}>${icon('star')}</button><button class="icon-button info-button" data-action="info" aria-label="Th\u00f4ng tin bot">${icon('info')}</button></div></div><button class="bot-select team-bot-item" data-action="select" data-bot-id="${b.id}" aria-label="${sidebarActionLabel(b)}"><span class="bot-heading"><span class="bot-name conversation-name">${escapeHTML(b.name)}</span><span class="bot-role">${escapeHTML(roleText)}</span><span class="header-status"><span class="status-dot"></span><span class="header-status-label">${statusLabel}</span></span></span></button></header><div class="compact-preview"${groups.total?'':' hidden'}><span class="status-dot"></span><span class="preview-text">${escapeHTML(previewLine(b))}</span>${more}</div><div class="pocket team-pocket-viewport" id="pocket-${b.id}" ${b.open?'':'inert'}><div class="pocket-inner"><section class="thinking-paper" aria-label="Vi\u1ec7c \u0111ang ch\u1ea1y c\u1ee7a ${b.name}"><div class="thinking-heading">${dots}<span class="thinking-title">${statusLabel}</span><span class="elapsed">${formatElapsed(b.elapsed)}</span></div><div class="thinking-scroll" tabindex="0" aria-label="Vi\u1ec7c \u0111ang ch\u1ea1y c\u1ee7a ${b.name}"><p class="thinking-summary"></p><ol class="progress-list"></ol></div><button class="reply-action" data-action="reply"${['waiting','confused'].includes(effState)?'':' hidden'}>${icon('arrow')}Tr\u1ea3 l\u1eddi</button></section></div></div><footer class="paper-footer card-status"><span class="status-dot"></span><span class="info-label">${statusLabel}</span></footer></article>`;
 }
 function syncTaskList(b,list){
  const rows=taskRows(b);
@@ -212,22 +268,35 @@ function syncCardGridSpans(){
 const ACTIVE_HEADER_STATES=new Set(['thinking','working','writing','waiting','confused']);
 function railAvatarBtn(b){
  const activeId=activeSidebarBot();
- const expr=expressionFor(b);
- const label=(states[expr]||states[b.state]||states.idle)[1];
+ const ag=awayGroupFor(b);
+ const isAway=Boolean(ag);
+ const isAwayActive=isAwayActiveInGroup(b,ag);
+ const effState=isAwayActive?'group':b.state;
+ const expr=isAway?effState:expressionFor(b);
+ const label=isAway?`Đang ở nhóm · ${ag.title}`:(states[expr]||states[b.state]||states.idle)[1];
  const style=b.palette?paletteStyle(b):'';
- return `<button type="button" class="rail-avatar" data-action="header-select" data-bot-id="${escapeHTML(b.id)}" data-state="${escapeHTML(b.state)}" data-selected="${b.id===activeId}" style="${style}" title="${escapeHTML(b.name)} \u2014 ${escapeHTML(label)}" aria-label="${escapeHTML(b.name)}"><span class="rail-avatar-face">${avatar(b,expr)}</span><span class="rail-status-dot"></span></button>`;
+ return `<button type="button" class="rail-avatar" data-action="header-select" data-bot-id="${escapeHTML(b.id)}" data-state="${escapeHTML(effState)}" data-away="${isAway?'group':'false'}" data-selected="${b.id===activeId}" style="${style}" title="${escapeHTML(b.name)} \u2014 ${escapeHTML(label)}" aria-label="${escapeHTML(b.name)}"><span class="rail-avatar-face">${avatar(b,expr,'',{away:isAway})}</span><span class="rail-status-dot">${isAway?'\u2197':''}</span></button>`;
 }
 function railGroupBtn(g){
  const cluster=groupClusterAvatarMarkup(g);
- return `<button type="button" class="rail-avatar rail-group chat-only" data-action="header-select" data-group-id="${escapeHTML(g.id)}" data-selected="${activeGroup?.id===g.id}" title="${escapeHTML(g.title)}" aria-label="${escapeHTML(g.title)}">${cluster}</button>`;
+ const first=groupDisplayBots(g)[0];
+ const selected=typeof currentChatWindow==='function'&&currentChatWindow()===groupKey(g.id);
+ return `<button type="button" class="rail-avatar rail-group chat-only" data-action="header-select" data-group-id="${escapeHTML(g.id)}" data-selected="${selected}" style="${first?paletteStyle(first):''}" title="${escapeHTML(g.title)}" aria-label="${escapeHTML(g.title)}">${cluster}</button>`;
 }
 function renderHeaderBots(){
  const list=$('#rail-avatar-list');if(!list)return;
  const activeId=activeSidebarBot();
+ const win=typeof currentChatWindow==='function'?currentChatWindow():null;
  const entries=sidebarEntries();
- const key=entries.map(e=>e.type==='bot'
-  ? `b:${e.bot.id}:${e.bot.state}:${expressionFor(e.bot)}:${e.bot.id===activeId}:${e.bot.name}:${e.bot.color||''}:${e.bot.shape||''}:${e.bot.accessory||''}:${e.bot.theme||''}:${e.bot.favorite?'fav':''}`
-  : `g:${e.group.id}:${groupDisplayBots(e.group).map(b=>b.id).join(',')}:${e.group.bots?.length||0}:${activeGroup?.id===e.group.id}:${e.group.favorite?'fav':''}`).join('|');
+ const key=entries.map(e=>{
+  if(e.type==='bot'){
+   const ag=awayGroupFor(e.bot);
+   const eff=isAwayActiveInGroup(e.bot,ag)?'group':e.bot.state;
+   return `b:${e.bot.id}:${eff}:${ag?.id||''}:${expressionFor(e.bot)}:${e.bot.id===activeId}:${e.bot.name}:${e.bot.color||''}:${e.bot.shape||''}:${e.bot.accessory||''}:${e.bot.theme||''}:${e.bot.favorite?'fav':''}`;
+  }
+  const disp=groupDisplayBots(e.group);
+  return `g:${e.group.id}:${e.group.title}:${disp.map(b=>`${b.id}:${b.color||''}`).join(',')}:${e.group.bots?.length||0}:${win===groupKey(e.group.id)}:${activeGroup?.id===e.group.id}:${e.group.favorite?'fav':''}`;
+ }).join('|');
  if(list.dataset.renderKey===key&&list.innerHTML)return;
  list.dataset.renderKey=key;
  list.innerHTML=entries.map(e=>e.type==='bot'?railAvatarBtn(e.bot):railGroupBtn(e.group)).join('');
@@ -260,11 +329,13 @@ function updateCard(b){
  const el=$('#bot-'+b.id);if(!el)return;
  const ag=awayGroupFor(b);
  const isAway=Boolean(ag);
+ const isAwayActive=isAwayActiveInGroup(b,ag);
  const ex=typeof window!=='undefined'?window.ThycaPeerExchange:null;
  const exPartner=ex&&(b.id===ex.a||b.id===ex.b)?getBot(b.id===ex.a?ex.b:ex.a):null;
- const effState=isAway?'group':b.state;
+ const effState=isAwayActive?'group':b.state;
+ const statusLabel=isAway?(isAwayActive?states.group[1]:'Đang ở nhóm'):states[effState][1];
  const isActive=ACTIVE_HEADER_STATES.has(effState);
- el.dataset.state=effState;el.dataset.open=b.open;el.dataset.selected=b.id===activeSidebarBot();
+ el.dataset.state=effState;el.dataset.away=isAway?'group':'false';el.dataset.open=String(b.open);el.dataset.selected=String(b.id===activeSidebarBot());
  syncCardGridSpans();
  const roleEl=$('.bot-role',el);
  if(roleEl){
@@ -296,7 +367,7 @@ function updateCard(b){
    peerEl.textContent=`${ex.sender===b.id?'\u2192':'\u2190'} ${exPartner.name}`;
   }else if(peerEl){peerEl.remove();}
  }
- $('.header-status-label',el).textContent=states[effState][1];
+ $('.header-status-label',el).textContent=statusLabel;
  $('.bot-select',el).setAttribute('aria-label',sidebarActionLabel(b));
  const status=$('.thinking-summary',el);
  const statusText=taskStatusText(b);
@@ -320,11 +391,11 @@ function updateCard(b){
  $('.reply-action',el).hidden=!['waiting','confused'].includes(effState);
  $('.compact-preview',el).dataset.idleComment='false';$('.preview-text',el).title=line;
  $('.elapsed',el).textContent=formatElapsed(b.elapsed);
- $('.thinking-title',el).textContent=states[effState][1];
+ $('.thinking-title',el).textContent=statusLabel;
  const infoLabel=$('.info-label',el);
  if(infoLabel){
   const bar=infoLabel.closest('footer');
-  if(isActive){
+  if(isActive&&!isAway){
    const doing=line||states[effState][1];
    const bits=[doing];
    if(statusText&&/^\d+ /.test(statusText))bits.push(statusText);
@@ -333,15 +404,16 @@ function updateCard(b){
    infoLabel.textContent=bits.join(' \u00b7 ');
    if(bar)bar.dataset.liveStatus='true';
   }else{
-   infoLabel.textContent=states[effState][1];
+   infoLabel.textContent=statusLabel;
    if(bar)delete bar.dataset.liveStatus;
   }
  }
  $('.pocket',el).inert=!b.open;
  syncTaskList(b,$('.progress-list',el));
  $$('.crew-avatar[data-bot-avatar="'+b.id+'"]:not(.expression-preview)').forEach(a=>{
-  const isCardStage=a.closest?.('.bot-card');
-  syncAvatar(a,{...b,state:effState},{away:Boolean(isCardStage&&isAway)});
+  const isCardStage=Boolean(a.closest?.('.bot-card'));
+  const isAwaySlot=isCardStage||Boolean(a.closest?.('.rail-avatar'));
+  syncAvatar(a,{...b,state:effState},{away:Boolean(isAwaySlot&&isAway)});
   if(isCardStage&&returningBotIds.has(b.id))a.classList.add('just-returned');
  });
  syncGroupAvatars();if(typeof refreshLab==='function')refreshLab(b);renderHeaderBots();orderSidebarNodes();
@@ -350,7 +422,7 @@ function updateCard(b){
 function groupBotRank(g,b){
  if(!b)return -1;
  if(activeGroup&&activeGroup.id===g?.id&&activeGroup.speaker===b.id)return 2;
- if(!['idle','offline'].includes(b.state))return 1;
+ if(!['idle','offline'].includes(b.state)&&!memberBusyElsewhere(g,b))return 1;
  return 0;
 }
 function groupDisplayBots(g){
@@ -377,18 +449,20 @@ function groupStatusLabel(g){
   return spk&&getBot(spk)?`${getBot(spk).name} đang nói`:'Đang cùng làm việc';
  }
  const members=(g?.bots||[]).map(id=>getBot(id)).filter(Boolean);
- const err=members.find(b=>b.state==='error');
+ const local=members.filter(b=>!memberBusyElsewhere(g,b));
+ const err=local.find(b=>b.state==='error');
  if(err) return states.error[1];
- const act=members.find(b=>['thinking','working','writing'].includes(b.state));
+ const act=local.find(b=>['thinking','working','writing'].includes(b.state));
  if(act) return `${act.name} · ${states[act.state]?.[1] || ''}`;
- const waiting=members.find(b=>['waiting','confused'].includes(b.state));
+ const waiting=local.find(b=>['waiting','confused'].includes(b.state));
  if(waiting) return `${waiting.name} · ${states[waiting.state]?.[1] || ''}`;
  if(members.length&&members.every(b=>b.state==='offline')) return states.offline[1];
  return 'Sẵn sàng';
 }
-function groupStageKey(g,members,active,speakerId){
+function groupStageKey(g,members,active,speakerId,presentIds=groupPresentIds(g)){
  const dark=typeof isDarkMode==='function'?isDarkMode():false;
- return `${g.id}|${dark?'d':'l'}|${active?1:0}|${speakerId||''}|${members.map(m=>`${m.id}:${typeof crewShapeFor==='function'?crewShapeFor(m).id:(m.shape||'')}:${typeof accessoryFor==='function'?accessoryFor(m):(m.accessory||'')}:${m.color||''}`).join(',')}`;
+ const presentStr=Array.isArray(presentIds)?presentIds.join(','):[...(presentIds||[])].join(',');
+ return `${g.id}|${dark?'d':'l'}|${active?1:0}|${speakerId||''}|${presentStr}|${members.map(m=>`${m.id}:${typeof crewShapeFor==='function'?crewShapeFor(m).id:(m.shape||'')}:${typeof accessoryFor==='function'?accessoryFor(m):(m.accessory||'')}:${m.color||''}`).join(',')}`;
 }
 function groupRowHtml(g){
  const first=groupDisplayBots(g)[0];
@@ -396,8 +470,9 @@ function groupRowHtml(g){
  const active=Boolean((activeGroup&&activeGroup.id===g.id)||g.working);
  const speakerId=activeGroup&&activeGroup.id===g.id?activeGroup.speaker:(g.activeSpeaker||null);
  const members=groupStageMembers(g);
- const stageKey=groupStageKey(g,members,active,speakerId);
- return `<article class="bot-card group-card chat-only" data-group="${g.id}" data-selected="${selected}" data-coordinating="${active}" style="${first?paletteStyle(first):''}"><header class="bot-header"><div class="card-stage-shell"><div class="card-stage-hit" data-group-open="${escapeHTML(g.id)}" aria-hidden="true"><div class="card-stage" data-bot-theme="group-stage" data-stage-key="${escapeHTML(stageKey)}">${renderGroupStageAvatar(members,{groupId:g.id,speakerId,coordinating:active})}</div></div><div class="card-actions"><button class="icon-button favorite" data-action="group-favorite" aria-label="${escapeHTML(g.favorite?`Bỏ ghim nhóm ${g.title}`:`Ghim nhóm ${g.title}`)}" aria-pressed="${!!g.favorite}">${icon('star')}</button><button class="icon-button info-button" data-action="group-info" aria-label="Thông tin nhóm">${icon('info')}</button></div></div><button class="bot-select group-select" type="button" data-group-open="${escapeHTML(g.id)}" aria-label="${escapeHTML('Mở ' + g.title)}"><span class="bot-heading"><span class="bot-name conversation-name">${escapeHTML(g.title)}</span><span class="bot-role">${escapeHTML(g.subtitle)}</span></span></button></header><footer class="group-card-footer"><span class="status-dot"></span><span class="group-meta">${escapeHTML(groupStatusLabel(g))}</span></footer></article>`;
+ const presentIds=groupPresentIds(g);
+ const stageKey=groupStageKey(g,members,active,speakerId,presentIds);
+ return `<article class="bot-card group-card chat-only" data-group="${g.id}" data-selected="${selected}" data-coordinating="${active}" style="${first?paletteStyle(first):''}"><header class="bot-header"><div class="card-stage-shell"><div class="card-stage-hit" data-group-open="${escapeHTML(g.id)}" aria-hidden="true"><div class="card-stage" data-bot-theme="group-stage" data-stage-key="${escapeHTML(stageKey)}">${renderGroupStageAvatar(members,{groupId:g.id,speakerId,coordinating:active,presentIds})}</div></div><div class="card-actions"><button class="icon-button favorite" data-action="group-favorite" aria-label="${escapeHTML(g.favorite?`Bỏ ghim nhóm ${g.title}`:`Ghim nhóm ${g.title}`)}" aria-pressed="${!!g.favorite}">${icon('star')}</button><button class="icon-button info-button" data-action="group-info" aria-label="Thông tin nhóm">${icon('info')}</button></div></div><button class="bot-select group-select" type="button" data-group-open="${escapeHTML(g.id)}" aria-label="${escapeHTML('Mở ' + g.title)}"><span class="bot-heading"><span class="bot-name conversation-name">${escapeHTML(g.title)}</span><span class="bot-role">${escapeHTML(g.subtitle)}</span></span></button></header><footer class="group-card-footer"><span class="status-dot"></span><span class="group-meta">${escapeHTML(groupStatusLabel(g))}</span></footer></article>`;
 }
 function openGroupInfo(id){
  const g=groups.find(x=>x.id===id);if(!g)return;
@@ -407,7 +482,10 @@ function openGroupInfo(id){
  const body=$('#bot-drawer-body');
  const first=members[0];
  if(first)paint(body,first);
+ else if(body.style&&bots[0]?.palette)Object.keys(bots[0].palette).forEach(k=>body.style.removeProperty('--bot-'+k));
  body.innerHTML=`<div class="info-lockup">${groupClusterAvatarMarkup(g)}<div><h3>${escapeHTML(g.title)}</h3><p>${escapeHTML(groupStatusLabel(g))}</p></div></div><h3 class="info-section-title">THÀNH VIÊN</h3>${members.map(b=>`<div class="group-info-member">${avatar(b)}<span class="group-info-main"><strong>${escapeHTML(b.name)}</strong><small>${escapeHTML(b.role||'')}</small></span><span class="group-info-state">${escapeHTML((states[b.state]||states.idle)[1])}</span></div>`).join('')||'<p>Chưa có thành viên.</p>'}`;
+ if(typeof registerLiveRigs==='function')registerLiveRigs();
+ if(typeof wakeEyeLoop==='function')wakeEyeLoop();
  $('#bot-drawer').showModal();
 }
 function renderGroups(){
@@ -417,18 +495,26 @@ function renderGroups(){
 }
 function syncGroupAvatars(){
  let rebuilt=false;
+ const win=typeof currentChatWindow==='function'?currentChatWindow():null;
  $$('.group-card').forEach(row=>{
   const g=groups.find(x=>x.id===row.dataset.group);
   if(!g)return;
   const active=activeGroup?.id===g.id||Boolean(g.working);
   const speakerId=activeGroup?.id===g.id?activeGroup.speaker:(g.activeSpeaker||null);
+  const selected=win===groupKey(g.id);
+  const first=groupDisplayBots(g)[0];
+  row.dataset.selected=String(selected);
   row.dataset.coordinating=String(active);
+  if(first)paint(row,first);
+  const nameEl=$('.bot-name',row);if(nameEl)nameEl.textContent=g.title;
+  const roleEl=$('.bot-role',row);if(roleEl)roleEl.textContent=g.subtitle;
   const stageEl=$('.card-stage',row);
   if(stageEl){
    const members=groupStageMembers(g);
-   const nextKey=groupStageKey(g,members,active,speakerId);
+   const presentIds=groupPresentIds(g);
+   const nextKey=groupStageKey(g,members,active,speakerId,presentIds);
    if(stageEl.dataset.stageKey!==nextKey||!stageEl.querySelector?.('.crew-svg')){
-    stageEl.innerHTML=renderGroupStageAvatar(members,{groupId:g.id,speakerId,coordinating:active});
+    stageEl.innerHTML=renderGroupStageAvatar(members,{groupId:g.id,speakerId,coordinating:active,presentIds});
     stageEl.dataset.stageKey=nextKey;
     rebuilt=true;
    }
@@ -466,21 +552,22 @@ function setGroupActivity(groupId,speakerId=null){
   activeGroup=null;
   if(typeof window!=='undefined')window.ThycaGroupSpeaker=null;
   groups.forEach(g=>{g.working=false;g.activeSpeaker=null;});
-  prevIds.forEach(id=>returningBotIds.add(id));
-  prevIds.forEach(id=>{const b=getBot(id);if(b)updateCard(b);});
-  syncGroupAvatars();orderSidebarNodes();
-  if(prevIds.length)setTimeout(()=>{returningBotIds.clear();$$('.crew-avatar.just-returned').forEach(a=>a.classList.remove('just-returned'));},550);
+  markReturningBots(prevIds);
+  prevIds.forEach(id=>{const b=getBot(id);if(b&&awayGroupFor(b))updateCard(b);});
+  syncGroupAvatars();orderSidebarNodes();renderHeaderBots();
   return true;
  }
  const g=groups.find(x=>x.id===groupId);
  const speaker=getBot(speakerId);
  if(!g||(speakerId!==null&&(!g.bots.includes(speakerId)||!speaker||['offline','error'].includes(speaker.state))))return false;
+ const prevIds=activeGroup&&activeGroup.id!==g.id&&Array.isArray(activeGroup.ids)?[...activeGroup.ids]:[];
  groups.forEach(item=>{if(item.id!==g.id){item.working=false;item.activeSpeaker=null;}});
  g.working=true;g.activeSpeaker=speakerId;
  if(typeof window!=='undefined')window.ThycaGroupSpeaker=speakerId;
  activeGroup={id:g.id,ids:g.bots,speaker:speakerId,start:activeGroup?.id===g.id?activeGroup.start:Date.now()};
+ prevIds.forEach(id=>{const b=getBot(id);if(b&&!g.bots.includes(id))updateCard(b);});
  g.bots.forEach(id=>{const b=getBot(id);if(b){clearIdle(b);updateCard(b);}});
- syncGroupAvatars();orderSidebarNodes();return true;
+ syncGroupAvatars();orderSidebarNodes();renderHeaderBots();return true;
 }
 function openBot(id,open=true){
  const target=getBot(id);if(!target)return;
@@ -493,7 +580,7 @@ function openBot(id,open=true){
  if(open)setTimeout(()=>{const el=$('#bot-'+id);if(el)el.scrollIntoView({block:'nearest',behavior:motionPaused?'auto':'smooth'});},280);
 }
 
-function openInfo(id){const b=getBot(id);$('#bot-drawer-name').textContent='Thông tin bot';$('#bot-drawer-subtitle').textContent=b.role;const body=$('#bot-drawer-body');paint(body,b);body.innerHTML=`<div class="info-lockup">${avatar(b)}<div><h3>${b.name}</h3><p>${states[b.state][1]}</p></div></div>${capabilitiesHtml(b)}<h3 class="info-section-title">NHỮNG CUỘC TRÒ CHUYỆN</h3>${b.conversations.map(s=>`<button class="info-session" data-conversation="${s[0]}" data-bot="${id}"><span>${s[1]}</span><small>${s[2]}</small></button>`).join('')}`;$('#bot-drawer').showModal();fillDrawerContext(b);}
+function openInfo(id){const b=getBot(id);$('#bot-drawer-name').textContent='Thông tin bot';$('#bot-drawer-subtitle').textContent=b.role;const body=$('#bot-drawer-body');paint(body,b);body.innerHTML=`<div class="info-lockup">${avatar(b)}<div><h3>${b.name}</h3><p>${states[b.state][1]}</p></div></div>${capabilitiesHtml(b)}<h3 class="info-section-title">NHỮNG CUỘC TRÒ CHUYỆN</h3>${b.conversations.map(s=>`<button class="info-session" data-conversation="${s[0]}" data-bot="${id}"><span>${s[1]}</span><small>${s[2]}</small></button>`).join('')}`;if(typeof registerLiveRigs==='function')registerLiveRigs();if(typeof wakeEyeLoop==='function')wakeEyeLoop();$('#bot-drawer').showModal();fillDrawerContext(b);}
 
 function capabilitiesHtml(b){
  const skills=(b.capabilities||[]).map(c=>`<section class="capability"><h3>${escapeHTML(c[0])}</h3></section>`);
@@ -521,13 +608,13 @@ async function fillDrawerContext(b){
  }catch{}
 }
 
-$('#rail-avatar-list')?.addEventListener('click',e=>{if(typeof setupLocked==='function'&&setupLocked())return;const btn=e.target.closest('[data-action="header-select"]');if(!btn)return;if(btn.dataset.groupId){const g=groups.find(x=>x.id===btn.dataset.groupId);if(!g||!g.bots?.length)return;window.ThycaRouter?ThycaRouter.dispatch('loadConversation',groupKey(g.id),g.bots[0]):loadConversation(groupKey(g.id),g.bots[0]);return;}const b=getBot(btn.dataset.botId);if(!b)return;window.ThycaRouter?ThycaRouter.dispatch('selectBot',b.id):selectBot(b.id);});
-$('#team-bot-list').addEventListener('click',e=>{const btn=e.target.closest('button');if(!btn){const stBot=e.target.closest('[data-stage-select]');if(stBot){window.ThycaRouter?ThycaRouter.dispatch('selectBot',stBot.dataset.stageSelect):selectBot(stBot.dataset.stageSelect);return;}const stGrp=e.target.closest('[data-group-open]');if(stGrp){const g=groups.find(x=>x.id===stGrp.dataset.groupOpen);if(g&&g.bots?.length)window.ThycaRouter?ThycaRouter.dispatch('loadConversation',groupKey(g.id),g.bots[0]):loadConversation(groupKey(g.id),g.bots[0]);}return;}if(btn.dataset.action==='jump-group'){const g=groups.find(x=>x.id===btn.dataset.groupId);if(g&&g.bots?.length)window.ThycaRouter?ThycaRouter.dispatch('loadConversation',groupKey(g.id),g.bots[0]):loadConversation(groupKey(g.id),g.bots[0]);return;}const grow=e.target.closest('[data-group]');if(grow){const g=groups.find(x=>x.id===grow.dataset.group);if(!g)return;if(btn.dataset.action==='group-favorite'){g.favorite=!g.favorite;setGroupFavorite(g.id,g.favorite);btn.setAttribute('aria-pressed',g.favorite);btn.setAttribute('aria-label',g.favorite?`Bỏ ghim nhóm ${g.title}`:`Ghim nhóm ${g.title}`);toast(g.favorite?`Đã ghim nhóm ${g.title}.`:`Đã bỏ ghim nhóm ${g.title}.`);pinCardOrder();return;}if(btn.dataset.action==='group-info'){openGroupInfo(g.id);return;}if(g.bots?.length)window.ThycaRouter?ThycaRouter.dispatch('loadConversation',groupKey(g.id),g.bots[0]):loadConversation(groupKey(g.id),g.bots[0]);return;}const cardEl=btn.closest('.bot-card');if(!cardEl)return;const b=getBot(cardEl.dataset.botId);if(!b)return;switch(btn.dataset.action){case 'select':window.ThycaRouter?ThycaRouter.dispatch('selectBot',b.id):selectBot(b.id);break;case 'reply':window.ThycaRouter?ThycaRouter.dispatch('selectBot',b.id):selectBot(b.id);document.querySelector('#message')?.focus?.();break;case 'live-more':openLiveList(b.id);break;case 'favorite':if(b.system)break;b.favorite=!b.favorite;setBotFavorite(b.id,b.favorite);btn.setAttribute('aria-pressed',b.favorite);btn.setAttribute('aria-label',b.favorite?`Bỏ ghim ${b.name}`:`Ghim ${b.name} lên đầu`);toast(b.favorite?`Đã ghim ${b.name} lên đầu.`:`Đã bỏ ghim ${b.name}.`);pinCardOrder();break;case 'info':case 'capabilities':openInfo(b.id);break;}});
+$('#rail-avatar-list')?.addEventListener('click',e=>{if(typeof setupLocked==='function'&&setupLocked())return;const btn=e.target.closest('[data-action="header-select"]');if(!btn)return;if(btn.dataset.groupId){const g=groups.find(x=>x.id===btn.dataset.groupId);if(!g||!g.bots?.length)return;const primary=primaryGroupBotId(g);window.ThycaRouter?ThycaRouter.dispatch('loadConversation',groupKey(g.id),primary):loadConversation(groupKey(g.id),primary);return;}const b=getBot(btn.dataset.botId);if(!b)return;window.ThycaRouter?ThycaRouter.dispatch('selectBot',b.id):selectBot(b.id);});
+$('#team-bot-list').addEventListener('click',e=>{const btn=e.target.closest('button');if(!btn){const stBot=e.target.closest('[data-stage-select]');if(stBot){window.ThycaRouter?ThycaRouter.dispatch('selectBot',stBot.dataset.stageSelect):selectBot(stBot.dataset.stageSelect);return;}const stGrp=e.target.closest('[data-group-open]');if(stGrp){const g=groups.find(x=>x.id===stGrp.dataset.groupOpen);if(g&&g.bots?.length){const primary=primaryGroupBotId(g);window.ThycaRouter?ThycaRouter.dispatch('loadConversation',groupKey(g.id),primary):loadConversation(groupKey(g.id),primary);}return;}const grpFoot=e.target.closest('.group-card-footer');if(grpFoot){const grow=grpFoot.closest('[data-group]');const g=grow&&groups.find(x=>x.id===grow.dataset.group);if(g&&g.bots?.length){const primary=primaryGroupBotId(g);window.ThycaRouter?ThycaRouter.dispatch('loadConversation',groupKey(g.id),primary):loadConversation(groupKey(g.id),primary);}return;}const botFoot=e.target.closest('.paper-footer.card-status');if(botFoot){const cardEl=botFoot.closest('.bot-card');if(cardEl?.dataset.botId)window.ThycaRouter?ThycaRouter.dispatch('selectBot',cardEl.dataset.botId):selectBot(cardEl.dataset.botId);}return;}if(btn.dataset.action==='jump-group'){const g=groups.find(x=>x.id===btn.dataset.groupId);if(g&&g.bots?.length){const primary=primaryGroupBotId(g);window.ThycaRouter?ThycaRouter.dispatch('loadConversation',groupKey(g.id),primary):loadConversation(groupKey(g.id),primary);}return;}const grow=e.target.closest('[data-group]');if(grow){const g=groups.find(x=>x.id===grow.dataset.group);if(!g)return;if(btn.dataset.action==='group-favorite'){g.favorite=!g.favorite;setGroupFavorite(g.id,g.favorite);btn.setAttribute('aria-pressed',g.favorite);btn.setAttribute('aria-label',g.favorite?`Bỏ ghim nhóm ${g.title}`:`Ghim nhóm ${g.title}`);toast(g.favorite?`Đã ghim nhóm ${g.title}.`:`Đã bỏ ghim nhóm ${g.title}.`);pinCardOrder();return;}if(btn.dataset.action==='group-info'){openGroupInfo(g.id);return;}if(g.bots?.length){const primary=primaryGroupBotId(g);window.ThycaRouter?ThycaRouter.dispatch('loadConversation',groupKey(g.id),primary):loadConversation(groupKey(g.id),primary);}return;}const cardEl=btn.closest('.bot-card');if(!cardEl)return;const b=getBot(cardEl.dataset.botId);if(!b)return;switch(btn.dataset.action){case 'select':window.ThycaRouter?ThycaRouter.dispatch('selectBot',b.id):selectBot(b.id);break;case 'reply':window.ThycaRouter?ThycaRouter.dispatch('selectBot',b.id):selectBot(b.id);document.querySelector('#message')?.focus?.();break;case 'live-more':openLiveList(b.id);break;case 'favorite':if(b.system)break;b.favorite=!b.favorite;setBotFavorite(b.id,b.favorite);btn.setAttribute('aria-pressed',b.favorite);btn.setAttribute('aria-label',b.favorite?`Bỏ ghim ${b.name}`:`Ghim ${b.name} lên đầu`);toast(b.favorite?`Đã ghim ${b.name} lên đầu.`:`Đã bỏ ghim ${b.name}.`);pinCardOrder();break;case 'info':case 'capabilities':openInfo(b.id);break;}});
 
 $('#bot-drawer-body').addEventListener('click',e=>{const btn=e.target.closest('[data-conversation]');if(!btn)return;const b=getBot(btn.dataset.bot);const s=b.conversations.find(x=>x[0]===btn.dataset.conversation);window.ThycaRouter?ThycaRouter.dispatch('loadConversation',s[0],b.id):loadConversation(s[0],b.id);$('#bot-drawer').close();});
 const teamSharedCreate=$('#team-shared-create');
 if(teamSharedCreate)teamSharedCreate.onclick=()=>{$('#group-options').innerHTML=bots.map(b=>`<label class="check-row"><input type="checkbox" name="bots" value="${b.id}" checked><span class="check-avatar" style="${paletteStyle(b)}">${avatar(b)}</span><span style="color:${b.palette.ink}">${b.name}</span><small style="color:${b.palette.muted}">${b.role}</small></label>`).join('');$('#group-dialog').showModal();};
 $('#group-form').onsubmit=async e=>{e.preventDefault();const ids=$$('input[name=bots]:checked',e.currentTarget).map(x=>x.value);if(ids.length<2){toast('Chọn ít nhất hai bot cho hội thoại chung.');return;}
  try{const groupName=($('#group-name')?.value||'').trim();const payload={bots:ids};if(groupName)payload.title=groupName;const detail=await getJson('/api/groups',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
-  $('#group-dialog').close();$('#group-form').reset();await refreshConversations();renderGroups();loadConversation(groupKey(detail.group_id),ids[0]);toast('Đã tạo hội thoại chung.');}
+  $('#group-dialog').close();$('#group-form').reset();await refreshConversations();renderGroups();const created=groups.find(x=>x.id===detail.group_id);await loadConversation(groupKey(detail.group_id),primaryGroupBotId(created)||ids[0]);toast('Đã tạo hội thoại chung.');}
  catch(err){toast('Không tạo được hội thoại: '+err.message);}};

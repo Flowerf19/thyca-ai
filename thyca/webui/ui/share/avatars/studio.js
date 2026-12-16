@@ -178,9 +178,15 @@ function chooseExpression(state) {
   } else if (state === 'group') {
     lab.mode = 'group';
     lab.ownsGroup = true;
-    const gid = groups[0]?.id || 'group-1';
+    const matchGroup = groups.find(g => Array.isArray(g.bots) && g.bots.includes(b.id));
     setState(b.id, 'group', undefined, 0);
-    setGroupActivity(gid, b.id);
+    if (matchGroup) {
+      setGroupActivity(matchGroup.id, b.id);
+    } else if (typeof window !== 'undefined') {
+      window.ThycaGroupSpeaker = b.id;
+      if (typeof activeGroup !== 'undefined') activeGroup = { id: '__studio__', ids: bots.map(x => x.id), speaker: b.id, start: Date.now() };
+      if (typeof syncGroupAvatars === 'function') syncGroupAvatars();
+    }
     if ($('#lab-stop')) $('#lab-stop').hidden = false;
     if ($('#lab-playback-note')) $('#lab-playback-note').textContent = 'Chọn cả đội hoặc từng người đang nói.';
   } else {
@@ -306,9 +312,17 @@ if ($('#group-preview-members')) {
   $('#group-preview-members').onclick = e => {
     const btn = e.target.closest('[data-speaker]');
     if (!btn || lab.mode !== 'group') return;
-    const gid = groups[0]?.id || 'group-1';
     const spk = btn.dataset.speaker || null;
-    setGroupActivity(gid, spk);
+    const matchGroup = spk
+      ? groups.find(g => Array.isArray(g.bots) && g.bots.includes(spk))
+      : groups[0];
+    if (matchGroup) {
+      setGroupActivity(matchGroup.id, spk);
+    } else {
+      if (typeof window !== 'undefined') window.ThycaGroupSpeaker = spk;
+      if (typeof activeGroup !== 'undefined') activeGroup = { id: '__studio__', ids: bots.map(x => x.id), speaker: spk, start: activeGroup?.start || Date.now() };
+      if (typeof syncGroupAvatars === 'function') syncGroupAvatars();
+    }
     if (typeof announce === 'function') announce(spk ? getBot(spk).name + ' đang nói.' : 'Cả đội đang cùng làm.');
   };
 }

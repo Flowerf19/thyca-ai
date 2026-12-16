@@ -296,7 +296,14 @@ function selectBot(id) {
   writeCurrentRoute('');
   applyRoute(ctx.route, { forceScope: true });
 }
-function loadConversation(id, botId) { selectBot(botId || ''); }
+function loadConversation(id, botId) {
+  const parts = typeof convParts === 'function' ? convParts(id) : null;
+  if (parts?.kind === 'group') {
+    void ctx.navigate('chat', { search: '?g=' + encodeURIComponent(parts.group_id), hash: '' });
+    return;
+  }
+  selectBot(botId || '');
+}
 async function loadStats(force = false) {
   const key = statsRequestKey();
   if (!force && key === statsKey && (statsLoaded || statsLoading || statsError)) return;

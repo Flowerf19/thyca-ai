@@ -717,7 +717,10 @@
     },
     navigate, dispatch, currentRoute, currentPage: () => current?.page || '',
     updateCurrent(parts) { current?.ctx?.updateRoute(parts); },
-    highlightedBot: () => current?.page === 'chat' ? selectedBot : (current?.highlighted ?? ''),
+    highlightedBot: () => {
+      if (current?.page !== 'chat') return current?.highlighted ?? '';
+      return typeof currentConversation === 'string' && currentConversation.startsWith('group:') ? '' : selectedBot;
+    },
     sidebarLabel(id, name, status) { return current?.controller?.sidebarLabel?.(id, name, status) || `Trò chuyện với ${name} · ${status}`; },
     get shellReady() { return shellReady; },
     setupState() { return setupState; },

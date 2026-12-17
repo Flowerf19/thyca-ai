@@ -18,7 +18,7 @@ function thycaSidebarMarkup() {
   return `<aside class="sidebar" id="chat-sidebar" aria-label="Đội bot">
  <div class="sessions-heading"><h2 id="team-nav-title">Đội</h2><span class="bot-count">0 người bạn</span><button class="new-session chat-only" id="team-shared-create" type="button" aria-label="Tạo nhóm chat" title="Tạo nhóm chat"><svg class="icon"><use href="#i-plus"/></svg></button></div>
  <div class="side-scroll"><nav class="session-list" id="team-bot-list" aria-label="Bot trong đội"></nav></div>
- <footer class="sidebar-footer" id="left-wing-footer"><div class="footer-brand"><span class="version-brand">thyca</span><span class="version-tag">v0.88.0.dev4</span></div><button type="button" class="theme-toggle-btn" id="theme-toggle" data-dock="left" aria-pressed="${isDark}" aria-label="${themeLabel}" title="${themeLabel}"><svg class="icon theme-icon-sun"><use href="#i-sun"/></svg><svg class="icon theme-icon-moon"><use href="#i-moon"/></svg></button></footer>
+ <footer class="sidebar-footer" id="left-wing-footer"><div class="footer-brand"><span class="version-brand">thyca</span><span class="version-tag">v0.90.0.dev0</span></div><button type="button" class="theme-toggle-btn" id="theme-toggle" data-dock="left" aria-pressed="${isDark}" aria-label="${themeLabel}" title="${themeLabel}"><svg class="icon theme-icon-sun"><use href="#i-sun"/></svg><svg class="icon theme-icon-moon"><use href="#i-moon"/></svg></button></footer>
 </aside>`;
 }
 

@@ -106,14 +106,15 @@
   function setNavigationLock() {
     const locked = setupState !== 'ready';
     document.documentElement.dataset.setupState = setupState;
-    const sidebar = document.querySelector('#chat-sidebar'), menu = document.querySelector('.menu-button');
+    const sidebar = document.querySelector('#chat-sidebar'), rightSidebar = document.querySelector('#chat-sidebar-right'), menu = document.querySelector('.menu-button');
     const navToggle = document.querySelector('#nav-toggle'), navSidebar = document.querySelector('#nav-sidebar');
-    if (locked && (sidebar?.classList.contains('mobile-open') || navSidebar?.classList.contains('mobile-open')) && typeof closeMobile === 'function') closeMobile();
+    if (locked && (sidebar?.classList.contains('mobile-open') || navSidebar?.classList.contains('mobile-open')) && typeof closeMobile === 'function') closeMobile(true);
     const isNarrow = matchMedia('(max-width:850px)').matches;
     if (sidebar) sidebar.inert = locked || (isNarrow && !sidebar.classList.contains('mobile-open'));
+    if (rightSidebar) rightSidebar.inert = locked || isNarrow || document.querySelector('.notebook-shell')?.dataset?.rightWing !== 'true';
     if (menu) menu.disabled = locked;
     if (navToggle) navToggle.disabled = locked;
-    if (navSidebar) navSidebar.inert = locked || (isNarrow && !navSidebar.classList.contains('mobile-open'));
+    if (navSidebar) navSidebar.inert = locked || !navSidebar.classList.contains('mobile-open');
     if (typeof syncSidebarChrome === 'function') syncSidebarChrome();
     for (const link of document.querySelectorAll('[data-page-link]')) {
       const allowLink = !locked || (setupState !== 'vault_locked' && link.dataset.pageLink === 'provider');
@@ -717,7 +718,10 @@
     },
     navigate, dispatch, currentRoute, currentPage: () => current?.page || '',
     updateCurrent(parts) { current?.ctx?.updateRoute(parts); },
-    highlightedBot: () => current?.page === 'chat' ? selectedBot : (current?.highlighted ?? ''),
+    highlightedBot: () => {
+      if (current?.page !== 'chat') return current?.highlighted ?? '';
+      return typeof currentConversation === 'string' && currentConversation.startsWith('group:') ? '' : selectedBot;
+    },
     sidebarLabel(id, name, status) { return current?.controller?.sidebarLabel?.(id, name, status) || `Trò chuyện với ${name} · ${status}`; },
     get shellReady() { return shellReady; },
     setupState() { return setupState; },

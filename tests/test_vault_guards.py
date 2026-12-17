@@ -23,6 +23,8 @@ from thyca.tools.path_guard import PathDenied, PathGuard
         "auth.json",
         "bots/march7th/mcp.json",
         "bots/march7th/mcp.json.tmp",
+        "mcp_requests.json",
+        "mcp_requests.json.tmp",
     ],
 )
 @pytest.mark.parametrize("bot_id", ["march7th", "thyca", None])
@@ -61,6 +63,7 @@ def test_bot_policy_blocks_all_bots_access_to_vault_and_mcp_config(
             "cat ~/.thyca/auth.json",
             f"cat {tmp_path}/bots/march7th/mcp.json",
             f"cat {tmp_path}/bots/thyca/mcp.json",
+            f"cat {tmp_path}/mcp_requests.json",
         ):
             with pytest.raises(PolicyDenied):
                 policy.check(ToolCall(id="c1", name="bash", arguments={"command": cmd}))
@@ -71,6 +74,7 @@ def test_bot_policy_blocks_all_bots_access_to_vault_and_mcp_config(
             str(tmp_path / "auth.json"),
             str(tmp_path / "bots" / "march7th" / "mcp.json"),
             str(tmp_path / "bots" / "thyca" / "mcp.json"),
+            str(tmp_path / "mcp_requests.json"),
         ):
             for tool_name in ("read", "write", "edit"):
                 with pytest.raises(PolicyDenied):

@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
-from conftest import chromium_binary
+from conftest import chromium_binary, chromium_skip_reason
 from test_team_frontend import _run
 from test_webui_spa_frontend import WEBUI, _cdp_browser_result
 
@@ -1686,7 +1686,7 @@ def test_saved_model_click_blocked_while_busy_and_provider_revert_clears_dirty(n
 
 @pytest.mark.skipif(
     not chromium_binary(),
-    reason="Chromium/Chrome is required for the isolated Provider browser check",
+    reason=chromium_skip_reason("Chromium/Chrome is required for the isolated Provider browser check"),
 )
 def test_provider_single_editor_journey_and_layout_at_desktop_and_mobile(tmp_path: Path) -> None:
     initial_script = r"""

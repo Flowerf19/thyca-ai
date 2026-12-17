@@ -164,8 +164,8 @@ class ToolGateway:
             await asyncio.wait(victims, timeout=_SETTLE_GRACE_S)
         self._executions.clear()
 
-    def _prepare_args(self, call: ToolCall) -> tuple[dict, dict[str, str]]:
-        if not has_handles(call.arguments):
+    def _prepare_args(self, spec: ToolSpec, call: ToolCall) -> tuple[dict, dict[str, str]]:
+        if not spec.resolve_key_handles or not has_handles(call.arguments):
             return dict(call.arguments), {}
         if self._vault is None:
             raise VaultError("key handles require an active vault")
@@ -183,7 +183,7 @@ class ToolGateway:
 
     async def _run(self, spec: ToolSpec, call: ToolCall) -> ToolResult:
         try:
-            resolved_args, secret_map = self._prepare_args(call)
+            resolved_args, secret_map = self._prepare_args(spec, call)
         except VaultError as exc:
             return _result(call, f"{exc.code}: {exc}", is_error=True)
         execution = Execution(self._ids.next(), spec.name, TASK, owner=current_bot_id())

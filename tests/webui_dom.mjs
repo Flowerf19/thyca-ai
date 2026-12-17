@@ -287,11 +287,12 @@ export function installDom(pagePath = 'thyca/webui/ui/chat/index.html') {
   globalThis.addEventListener = () => {};
   globalThis.closeMobile = () => {};
   globalThis.openMobile = () => {};
-  globalThis.requestAnimationFrame = cb => cb();
   const _setTimeout = globalThis.setTimeout, _setInterval = globalThis.setInterval;
   globalThis.__realSetTimeout = _setTimeout;
   globalThis.setTimeout = (fn, ms, ...a) => { const t = _setTimeout(fn, ms, ...a); t.unref?.(); return t; };
   globalThis.setInterval = (fn, ms, ...a) => { const t = _setInterval(fn, ms, ...a); t.unref?.(); return t; };
+  globalThis.requestAnimationFrame = cb => globalThis.setTimeout(() => cb(Date.now()), 16);
+  globalThis.cancelAnimationFrame = id => clearTimeout(id);
   return doc;
 }
 
@@ -307,6 +308,17 @@ export const CHAT_CHAIN = [
   'thyca/webui/ui/share/util.js',
   'thyca/webui/ui/share/data.js',
   'thyca/webui/ui/chat/js/data.js',
+  'thyca/webui/ui/share/avatars/solar/base-svgs.js',
+  'thyca/webui/ui/share/avatars/solar/shared-expressions.js',
+  'thyca/webui/ui/share/avatars/solar/orbits.js',
+  'thyca/webui/ui/share/avatars/solar/rings.js',
+  'thyca/webui/ui/share/avatars/solar/packs-inner.js',
+  'thyca/webui/ui/share/avatars/solar/packs-outer.js',
+  'thyca/webui/ui/share/avatars/solar/composer.js',
+  'thyca/webui/ui/share/avatars/solar/motion-presets.js',
+  'thyca/webui/ui/share/avatars/solar/motion.js',
+  'thyca/webui/ui/share/avatars/solar/interactions-catalog.js',
+  'thyca/webui/ui/share/avatars/solar/interactions.js',
   'thyca/webui/ui/share/avatars/avatars.js',
   'thyca/webui/ui/share/avatars/idle.js',
   'thyca/webui/ui/share/sidebar.js',

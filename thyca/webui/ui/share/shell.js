@@ -1,40 +1,51 @@
 'use strict';
 
-function thycaHeader() {
-  return `<header class="site-header"><div class="header-left"><button class="icon-button nav-toggle" id="nav-toggle" type="button" aria-label="Thu gọn điều hướng" aria-controls="nav-sidebar" aria-expanded="false" title="Thu gọn/Mở rộng điều hướng"><svg class="icon icon-desktop"><use href="#i-sidebar-left"/></svg><svg class="icon icon-mobile"><use href="#i-menu"/></svg></button><span class="wordmark" aria-hidden="true">thyca</span></div><div class="header-right"><div class="header-rail-wrap" id="header-rail-wrap"><nav class="rail-avatar-list" id="rail-avatar-list" aria-label="Bot trong đội"></nav><span class="header-rule"></span></div><button class="icon-button menu-button" id="sidebar-toggle" type="button" aria-label="Thu gọn thanh bot" aria-controls="chat-sidebar" aria-expanded="false" title="Thu gọn/Mở rộng thanh bot"><svg class="icon"><use href="#i-sidebar-right"/></svg></button></div></header>`;
+function thycaConstellationMarkup() {
+  return '<div class="shell-constellation" aria-hidden="true"><svg viewBox="0 0 1200 760" preserveAspectRatio="xMidYMid slice"><g fill="none" stroke="var(--ornament-stroke)" stroke-width="1"><circle cx="140" cy="110" r="88" stroke-dasharray="3 6"/><circle cx="1070" cy="640" r="118" stroke-dasharray="4 7"/><path d="M980 96 L1044 134 L1112 108 L1148 168" stroke-dasharray="2 5"/></g><g fill="var(--ornament-stroke)"><circle cx="980" cy="96" r="2.2"/><circle cx="1044" cy="134" r="2.6"/><circle cx="1112" cy="108" r="2"/><circle cx="1148" cy="168" r="2.4"/><circle cx="140" cy="22" r="2.2"/><circle cx="228" cy="110" r="2"/></g></svg></div>';
 }
 
 function thycaNavSidebar(current = 'chat') {
-  return `<aside class="nav-sidebar" id="nav-sidebar" aria-label="Điều hướng trang">
- <nav class="page-links" id="page-links-nav" aria-label="Điều hướng">${pageLinksMarkup(current)}</nav>
-</aside>`;
+  return `<aside class="nav-sidebar" id="nav-sidebar" aria-label="Điều hướng trang"><nav class="page-links" id="page-links-nav" aria-label="Điều hướng">${pageLinksMarkup(current)}</nav></aside>`;
+}
+
+function thycaHeader(current = 'chat') {
+  return `<header class="site-header"><div class="header-left"><button class="icon-button menu-button" id="sidebar-toggle" type="button" aria-label="Thu gọn thanh bot" aria-controls="chat-sidebar" aria-expanded="true" title="Thu gọn/Mở rộng thanh bot"><svg class="icon"><use href="#i-sidebar-left"/></svg></button><div class="header-rail-wrap" id="header-rail-wrap"><span class="header-rule"></span><nav class="rail-avatar-list" id="rail-avatar-list" aria-label="Bot trong đội"></nav></div></div><div class="header-right"><button class="icon-button vault-header-btn" id="vault-open-btn" type="button" aria-label="Két bảo mật" title="Két bảo mật" hidden><svg class="icon"><use href="#i-lock"/></svg></button><div class="nav-menu-anchor">${thycaNavSidebar(current)}<button class="icon-button nav-toggle" id="nav-toggle" type="button" aria-label="Mở điều hướng" aria-controls="nav-sidebar" aria-expanded="false" title="Mở điều hướng"><svg class="icon"><use href="#i-menu"/></svg></button></div></div></header>`;
 }
 
 function thycaSidebarMarkup() {
   const isDark = typeof prefs === 'object' && prefs?.theme === 'dark';
+  const themeLabel = isDark ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối';
   return `<aside class="sidebar" id="chat-sidebar" aria-label="Đội bot">
- <div class="sessions-heading"><h2 id="team-nav-title">Đội</h2><span class="bot-count">0 người bạn</span></div>
+ <div class="sessions-heading"><h2 id="team-nav-title">Đội</h2><span class="bot-count">0 người bạn</span><button class="new-session chat-only" id="team-shared-create" type="button" aria-label="Tạo nhóm chat" title="Tạo nhóm chat"><svg class="icon"><use href="#i-plus"/></svg></button></div>
  <div class="side-scroll"><nav class="session-list" id="team-bot-list" aria-label="Bot trong đội"></nav></div>
- <footer class="sidebar-footer"><button type="button" class="theme-toggle-btn" id="theme-toggle" aria-pressed="${isDark}" title="Chuyển chế độ Sáng / Tối"><svg class="icon theme-icon-sun"><use href="#i-sun"/></svg><svg class="icon theme-icon-moon"><use href="#i-moon"/></svg><span class="theme-toggle-label">${isDark ? 'Chế độ sáng' : 'Chế độ tối'}</span></button></footer>
+ <footer class="sidebar-footer" id="left-wing-footer"><div class="footer-brand"><span class="version-brand">thyca</span><span class="version-tag">v0.88.0.dev4</span></div><button type="button" class="theme-toggle-btn" id="theme-toggle" data-dock="left" aria-pressed="${isDark}" aria-label="${themeLabel}" title="${themeLabel}"><svg class="icon theme-icon-sun"><use href="#i-sun"/></svg><svg class="icon theme-icon-moon"><use href="#i-moon"/></svg></button></footer>
+</aside>`;
+}
+
+function thycaRightSidebarMarkup() {
+  return `<aside class="sidebar sidebar-right" id="chat-sidebar-right" aria-label="Đội bot mở rộng">
+ <div class="sessions-heading"><h2>Mở rộng</h2><span class="bot-count" id="right-wing-count">0</span></div>
+ <div class="side-scroll"><nav class="session-list" id="team-bot-list-right" aria-label="Bot mở rộng"></nav></div>
+ <footer class="sidebar-footer sidebar-footer-right" id="right-wing-footer"></footer>
 </aside>`;
 }
 
 function thycaDialogs() {
   return `<div class="mobile-overlay" id="mobile-overlay" hidden></div>
-<dialog class="screen-dialog" id="expressions-dialog" aria-label="Xưởng biểu cảm">
+<dialog class="screen-dialog" id="expressions-dialog" aria-label="Xưởng Hành Tinh">
 <button class="icon-button dialog-close expressions-close" aria-label="Đóng"><svg class="icon"><use href="#i-close"/></svg></button>
-<div class="dialog-body"><div class="dialog-controls"><label for="expression-bot">Người bạn</label><select id="expression-bot"></select><label for="bot-color">Màu bot</label><input type="color" id="bot-color" value="#9179ec" aria-label="Màu của bot" class="color-pick"><div class="swatch-group" id="swatches-vibrant" role="group" aria-label="Bảng màu tươi"></div><div class="swatch-group" id="swatches-paper" role="group" aria-label="Bảng màu giấy"></div><div class="palette-preview" id="palette-preview"></div></div>
-<div class="shape-row"><span class="shape-label" id="shape-label">Hình dạng</span><div class="shape-picker" id="shape-picker" role="group" aria-labelledby="shape-label"></div></div>
-<div class="acc-row"><span class="shape-label" id="acc-label">Phụ kiện</span><div class="acc-picker" id="accessory-picker" role="group" aria-labelledby="acc-label"></div></div>
-<div class="theme-row"><span class="shape-label" id="theme-label">Chủ đề góc nhỏ</span><div class="theme-picker" id="theme-picker" role="group" aria-labelledby="theme-label"></div></div>
-<div class="studio-tabs" role="tablist" aria-label="Nhóm biểu cảm"><button type="button" class="studio-tab" id="work-tab" role="tab" aria-selected="true" aria-controls="lifecycle-panel">Khi làm việc <small>11</small></button><button type="button" class="studio-tab" id="idle-tab" role="tab" aria-selected="false" aria-controls="idle-panel" tabindex="-1">Lúc rảnh <small>8</small></button></div>
-<section class="expression-stage" id="expression-stage" aria-label="Biểu cảm đang xem"><div class="stage-portrait" id="lab-portrait"></div><div class="stage-copy"><div class="stage-kicker"><span class="status-dot"></span><span id="lab-bot-name">thyca</span><span>·</span><span>Cận cảnh</span></div><h3 id="lab-state"></h3><p id="lab-description"></p><p class="lab-speech" id="lab-speech"></p></div></section>
-<div class="lab-actions"><button type="button" class="lab-primary" id="lab-play"><svg class="icon"><use href="#i-play"/></svg>Chạy trọn một lượt</button><button type="button" id="lab-replay"><svg class="icon"><use href="#i-retry"/></svg>Phát lại biểu cảm</button><button type="button" id="lab-done"><svg class="icon"><use href="#i-star"/></svg>Thử hoàn tất</button><button type="button" id="lab-stop" hidden>Dừng</button><span id="lab-playback-note">Chọn biểu cảm để xem chuyển động.</span></div>
+<div class="dialog-body"><div class="dialog-controls"><label for="expression-bot">Người bạn</label><select id="expression-bot"></select><div class="astro-toggles"><label><input type="checkbox" id="studio-ring-toggle">Vành đai</label><label><input type="checkbox" id="studio-moons-toggle" checked>Vệ tinh</label></div></div>
+<div class="planet-row"><span class="shape-label" id="planet-label">Thiên thể (Hệ Mặt Trời)</span><div class="planet-picker" id="planet-picker" role="group" aria-labelledby="planet-label"></div></div>
+<div class="studio-tabs" role="tablist" aria-label="Nhóm biểu cảm"><button type="button" class="studio-tab" id="work-tab" role="tab" aria-selected="true" aria-controls="lifecycle-panel">Khi làm việc <small>11</small></button><button type="button" class="studio-tab" id="sig-tab" role="tab" aria-selected="false" aria-controls="signature-panel" tabindex="-1">Thiên văn <small>2</small></button><button type="button" class="studio-tab" id="idle-tab" role="tab" aria-selected="false" aria-controls="idle-panel" tabindex="-1">Lúc rảnh &amp; Tương tác <small>17</small></button></div>
+<section class="expression-stage" id="expression-stage" aria-label="Biểu cảm đang xem"><div class="stage-portrait" id="lab-portrait"></div><div class="stage-copy"><div class="stage-kicker"><span class="status-dot"></span><span id="lab-bot-name">thyca</span><span>·</span><span>Xưởng Hành Tinh</span></div><h3 id="lab-state"></h3><p id="lab-description"></p><p class="lab-speech" id="lab-speech"></p></div></section>
+<div class="lab-actions"><button type="button" class="lab-primary" id="lab-play"><svg class="icon"><use href="#i-play"/></svg>Chạy trọn một lượt</button><button type="button" id="lab-replay"><svg class="icon"><use href="#i-retry"/></svg>Phát lại biểu cảm</button><button type="button" id="lab-done"><svg class="icon"><use href="#i-star"/></svg>Thử hoàn tất</button><button type="button" id="lab-stop" hidden>Dừng</button><span id="lab-playback-note">Chọn biểu cảm để xem chuyển động trực tiếp.</span></div>
 <div id="lifecycle-panel" role="tabpanel" aria-labelledby="work-tab"><h3 class="expression-section-title">Tám nhịp làm việc <small>Gắn với trạng thái của bot</small></h3><div class="expression-grid" id="expression-grid"></div>
 <h3 class="expression-section-title">Những phản xạ nhỏ <small>Khi được gọi, cần hỏi và cùng làm</small></h3><div class="expression-grid" id="expression-extras"></div>
-<section class="group-preview" id="group-preview" hidden><p class="group-preview-title">Cùng một nhịp. Chọn cả đội hoặc từng người đang nói.</p><div class="group-preview-members" id="group-preview-members"></div></section>
-</div><section id="idle-panel" role="tabpanel" aria-labelledby="idle-tab" hidden><h3 class="idle-panel-heading">Rảnh một chút, vui một chút.</h3><p class="idle-panel-copy">Mắt thỉnh thoảng nhìn quanh. Một cử chỉ nhỏ, một câu nói vu vơ — rồi lại yên lặng. Mỗi người bạn có một nhịp riêng.</p><div class="idle-controls"><label><input type="checkbox" id="idle-auto-toggle" checked>Ngẫu nhiên khi rảnh</label><label><input type="checkbox" id="idle-comments-toggle" checked>Thỉnh thoảng nói nhỏ</label><button type="button" class="idle-random-button" id="idle-random"><svg class="icon"><use href="#i-retry"/></svg>Ngẫu nhiên ngay</button></div><div id="idle-expression-grid"></div><p class="idle-preview-hint">Lời nhắn xuất hiện trên thẻ bot. Khi bạn gọi hoặc giao việc, bot trở lại tập trung ngay.</p></section>
-<p class="dialog-note">Mỗi bot giữ màu, hình dạng, phụ kiện, chủ đề và nhịp chớp mắt riêng. Biểu cảm theo trạng thái công việc; lúc rảnh có thêm cử chỉ và lời nhắn ngẫu nhiên, có thể tắt riêng.</p></div></dialog>
+<section class="group-preview" id="group-preview" hidden><p class="group-preview-title">Cùng một nhịp trên Hệ Mặt Trời. Chọn cả đội hoặc từng hành tinh đang nói.</p><div class="group-preview-members" id="group-preview-members"></div></section>
+</div>
+<section id="signature-panel" role="tabpanel" aria-labelledby="sig-tab" hidden><h3 class="expression-section-title">Tuyệt chiêu thiên văn <small>2 biểu cảm đặc trưng riêng cho thiên thể đang chọn</small></h3><div class="expression-grid" id="signature-expression-grid"></div></section>
+<section id="idle-panel" role="tabpanel" aria-labelledby="idle-tab" hidden><h3 class="idle-panel-heading">Rảnh rỗi &amp; Tương tác hành tinh</h3><p class="idle-panel-copy">Chỉ hành tinh đang rảnh mới tự tung chiêu comic hoặc tuyệt chiêu thiên văn; nhận việc thật là ngắt tức thì.</p><div class="idle-controls"><label><input type="checkbox" id="idle-auto-toggle" checked>Tự động khi rảnh</label><label><input type="checkbox" id="rare-idle-toggle" checked>Tuyệt chiêu rảnh</label><label><input type="checkbox" id="comic-auto-toggle" checked>Tương tác comic</label><label><input type="checkbox" id="comic-captions-toggle" checked>Lời thoại bong bóng</label><button type="button" class="idle-random-button" id="idle-random"><svg class="icon"><use href="#i-retry"/></svg>Ngẫu nhiên ngay</button><button type="button" class="idle-random-button" id="studio-a2a-demo"><svg class="icon"><use href="#i-spark"/></svg>Thử PING–PONG A2A</button></div><h3 class="expression-section-title">17 sự kiện tương tác thiên thể <small>Bấm để xem trực tiếp trên thanh đội</small></h3><div class="comic-event-grid" id="comic-event-grid"></div><h3 class="expression-section-title">Cử chỉ nghỉ ngơi</h3><div id="idle-expression-grid"></div></section>
+<p class="dialog-note">Mỗi bot hóa thân thành một thiên thể trong Hệ Mặt Trời với vành đai, vệ tinh quay 360°, biểu cảm theo trạng thái làm việc và sóng PING–PONG khi trao đổi A2A.</p></div></dialog>
 <dialog class="screen-dialog" id="bot-drawer" aria-labelledby="bot-drawer-name"><div class="dialog-heading"><div><h2 id="bot-drawer-name">Thông tin bot</h2><p id="bot-drawer-subtitle">Một người bạn trong đội.</p></div><button class="icon-button dialog-close" aria-label="Đóng"><svg class="icon"><use href="#i-close"/></svg></button></div><div class="dialog-body" id="bot-drawer-body"></div></dialog>
 <dialog class="screen-dialog" id="group-dialog" aria-labelledby="group-dialog-title"><div class="dialog-heading"><div><h2 id="group-dialog-title">Một cuộc trò chuyện chung.</h2><p>Chọn những người bạn sẽ cùng tham gia.</p></div><button class="icon-button dialog-close" aria-label="Đóng"><svg class="icon"><use href="#i-close"/></svg></button></div><form class="dialog-body group-form" id="group-form"><label class="group-name-label" for="group-name">Tên nhóm (không bắt buộc, nên 3–5 từ)</label><input type="text" id="group-name" name="group-name" maxlength="80" placeholder="Ví dụ: Đội hỗ trợ Discord" autocomplete="off"><small class="group-name-hint">Tên ngắn 3–5 từ; để trống nhóm sẽ hiện “Hội thoại chung”.</small><div id="group-options"></div><div class="dialog-actions"><button class="primary-action" type="submit">Tạo hội thoại</button></div></form></dialog>
 <div class="toast" role="status" id="toast" hidden></div><div class="sr-only" role="status" aria-live="polite" id="announcer"></div>`;
@@ -57,13 +68,13 @@ let prefs = readPrefs();
 function syncThemeChrome(theme) {
   const isDark = theme === 'dark';
   const meta = document.querySelector?.('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', isDark ? '#1c1915' : '#f1e9d8');
+  if (meta) meta.setAttribute('content', isDark ? '#12151c' : '#f7f3ea');
   const btn = document.getElementById?.('theme-toggle');
   if (btn) {
     btn.setAttribute('aria-pressed', String(isDark));
-    const lbl = btn.querySelector?.('.theme-toggle-label');
-    if (lbl) lbl.textContent = isDark ? 'Chế độ sáng' : 'Chế độ tối';
-    else btn.textContent = isDark ? 'Chế độ sáng' : 'Chế độ tối';
+    const label = isDark ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối';
+    btn.setAttribute('aria-label', label);
+    btn.title = label;
   }
 }
 
@@ -81,6 +92,7 @@ function applyPrefs(next = prefs, { save = true } = {}) {
     for (const view of document.querySelectorAll('.workspace')) view.dataset.ornaments = normalized.ornaments ? 'on' : 'off';
     motionPaused = Boolean(normalized.reduceMotion) || (typeof reduced !== 'undefined' && reduced.matches);
     document.body.classList.toggle('motion-paused', motionPaused);
+    if (typeof syncSolarMotionPause === 'function') syncSolarMotionPause();
     syncThemeChrome(normalized.theme);
     if (themeChanged && typeof window !== 'undefined' && typeof window.ThycaThemeSync === 'function') {
       window.ThycaThemeSync();
@@ -94,8 +106,9 @@ applyPrefs(prefs, { save: false });
 function emitShell(current, { title = 'Thyca' } = {}) {
   const main = document.createElement('main');
   main.className = `notebook-shell ${current}-shell`;
+  main.dataset.rightWing = 'false';
   main.setAttribute('aria-label', `${title} — ${current}`);
-  main.innerHTML = `${thycaHeader(current)}<div class="main-grid">${thycaNavSidebar(current)}<section class="workspace" aria-label="Nội dung ${current}"></section>${thycaSidebarMarkup(current)}</div>`;
+  main.innerHTML = `${thycaConstellationMarkup()}${thycaHeader(current)}<div class="main-grid">${thycaSidebarMarkup(current)}<section class="workspace" aria-label="Nội dung ${current}"></section>${thycaRightSidebarMarkup()}</div>`;
   document.body.prepend(main);
   document.body.insertAdjacentHTML('beforeend', thycaDialogs());
   syncThemeChrome(prefs.theme);

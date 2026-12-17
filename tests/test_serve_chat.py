@@ -1325,7 +1325,7 @@ def test_chat_nav_opens_new_conversation() -> None:
     chat = (WEBUI / "ui" / "chat" / "js" / "chat.js").read_text(encoding="utf-8")
     html = (WEBUI / "ui" / "chat" / "index.html").read_text(encoding="utf-8")
 
-    assert 'id="team-shared-create"' not in html
+    assert 'id="team-shared-create"' in html
     assert 'id="group-dialog"' in html
     assert 'id="message-list"' in html
     assert 'id="composer"' in html

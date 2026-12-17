@@ -16,7 +16,7 @@ from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
 
 import pytest
-from conftest import chromium_binary, chromium_env, cleanup_chromium_profile
+from conftest import chromium_binary, chromium_env, chromium_skip_reason, cleanup_chromium_profile
 from test_webui_spa_frontend import CDP_REQUEST_TIMEOUT, _cdp_frame, _cdp_recv, _wait_cdp_ready
 
 from thyca.configs import Config, ProviderEntry, save
@@ -250,7 +250,10 @@ E2E_SCRIPT = r"""
 """
 
 
-@pytest.mark.skipif(not chromium_binary(), reason="Chromium/Chrome is required for the actual-source onboarding E2E")
+@pytest.mark.skipif(
+    not chromium_binary(),
+    reason=chromium_skip_reason("Chromium/Chrome is required for the actual-source onboarding E2E"),
+)
 def test_source_cli_first_run_gate_and_environment_key_readiness(tmp_path: Path) -> None:
     LocalModelStub.requests = 0
     LocalModelStub.auth_present = False

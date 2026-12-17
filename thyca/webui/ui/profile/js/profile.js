@@ -605,21 +605,7 @@ async function submitBotSettings() {
 }
 
 function openBotStudio(id) {
-  if (typeof openExpressionStudio === 'function') {
-    openExpressionStudio(id);
-    return;
-  }
-  const b = id && getBot(id);
-  const dlg = document.querySelector('#expressions-dialog');
-  if (!b || !dlg) return;
-  if (typeof stopLab === 'function') stopLab(false);
-  const expBot = document.querySelector('#expression-bot');
-  if (expBot) expBot.value = b.id;
-  if (typeof lab !== 'undefined' && typeof expressionFor === 'function') lab.lastChoice = expressionFor(b);
-  const colorEl = document.querySelector('#bot-color');
-  if (colorEl) colorEl.value = b.color;
-  if (typeof buildExpressions === 'function') buildExpressions();
-  dlg.showModal();
+  if (typeof openExpressionStudio === 'function') openExpressionStudio(id);
 }
 
 function paintEditPreview() {
@@ -1192,19 +1178,33 @@ function showTab(id, anchor = '') {
 
 function fixSidebarLabels() {
   if (!ctx.isActive()) return;
-  for (const btn of [...ctx.sidebar.querySelectorAll('[data-action="select"]')]) {
+  const rightWing = document.querySelector('#chat-sidebar-right');
+  const buttons = [
+    ...(ctx.sidebar?.querySelectorAll('[data-action="select"]') || []),
+    ...(rightWing?.querySelectorAll('[data-action="select"]') || []),
+  ];
+  for (const btn of buttons) {
     const b = getBot(btn.dataset.botId);
     if (b) btn.setAttribute('aria-label', `Hồ sơ của ${b.name}`);
   }
 }
-new MutationObserver(() => fixSidebarLabels())
-  .observe(ctx.sidebar, { childList: true, subtree: true });
+const labelObserver = new MutationObserver(() => fixSidebarLabels());
+labelObserver.observe(ctx.sidebar, { childList: true, subtree: true });
+const rightWingEl = document.querySelector('#chat-sidebar-right');
+if (rightWingEl) labelObserver.observe(rightWingEl, { childList: true, subtree: true });
 
 function selectBot(id) {
   if (!id) { showShared(); return; }
   if (getBot(id)) showTab(id);
 }
-function loadConversation(id, botId) { if (botId) selectBot(botId); }
+function loadConversation(id, botId) {
+  const parts = typeof convParts === 'function' ? convParts(id) : null;
+  if (parts?.kind === 'group') {
+    void ctx.navigate('chat', { search: '?g=' + encodeURIComponent(parts.group_id), hash: '' });
+    return;
+  }
+  if (botId) selectBot(botId);
+}
 
 async function loadFiles() {
   setStatus(el.status, 'Đang đọc hồ sơ…');
@@ -1478,6 +1478,7 @@ el.root.addEventListener('click', async e => {
       await postJson(`/api/bots/${encodeURIComponent(state.tab)}/mcp`, { mcpServers: current });
       toast(`Đã xóa MCP riêng “${name}”.`);
       await loadBotSecurity(state.tab);
+      if (typeof scheduleRosterSync === 'function') scheduleRosterSync();
     } catch (err) {
       delMcpBtn.disabled = false;
       toast(err?.message || 'Xóa MCP thất bại.');
@@ -1572,6 +1573,7 @@ el.root.addEventListener('submit', async e => {
       await postJson(`/api/bots/${encodeURIComponent(state.tab)}/mcp`, { mcpServers: next });
       toast(`Đã lưu MCP riêng “${name}”.`);
       await loadBotSecurity(state.tab);
+      if (typeof scheduleRosterSync === 'function') scheduleRosterSync();
     } catch (err) {
       setStatus(stEl, err?.message || 'Lưu MCP thất bại.', 's-error');
     } finally {

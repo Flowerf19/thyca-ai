@@ -1,12 +1,14 @@
-"""Shared theme tokens: ui/share/base.css owns the single :root palette every
-workspace inherits. The single SPA entry (ui/chat/index.html) links the
-shared stack — fonts.css, base.css, sidebar.css, the avatar sheets, plus
-markdown.css and its own sheet; the router loads app-shell.css and each
-page sheet on demand for non-chat workspaces."""
+"""Shared theme tokens: ui/share/base.css owns the single :root Cozy Observatory
+palette (warm ivory light + deep space dark) every workspace inherits. The single
+SPA entry (ui/chat/index.html) links the shared stack — fonts.css, base.css,
+sidebar.css, the Solar avatar sheets, plus markdown.css and its own sheet; the
+router loads app-shell.css and each page sheet on demand for non-chat workspaces."""
 from __future__ import annotations
 
 import re
 from pathlib import Path
+
+from thyca.bots.card import AVATAR_VARIANTS
 
 ROOT = Path(__file__).resolve().parents[1]
 WEBUI = ROOT / "thyca" / "webui"
@@ -35,15 +37,16 @@ def test_base_tokens_define_the_paper_palette() -> None:
     css = BASE_CSS.read_text(encoding="utf-8")
     root = _block(css, ":root")
     for token in (
-        "--paper:#fbf5e8", "--paper-deep:#f0e7d4", "--ink:#3c372c",
-        "--muted:#877d69", "--line:#d9ccb4", "--forest:#315d4c",
-        "--rust:#aa5638", "--nav-full:", "--nav-rail:", "--nav-width:var(--nav-full)",
-        "--sidebar-width:var(--sidebar-full)",
+        "--paper:#f7f3ea", "--paper-deep:#ece7dc", "--ink:#231f1d",
+        "--muted:#6f665b", "--line:#ddd5c5", "--forest:#2c597d",
+        "--rust:#b94a31", "--wing-full:", "--left-wing-w:var(--wing-full)",
+        "--right-wing-w:0px", "--sidebar-width:var(--wing-full)",
         "--sidebar-full:", "--header-avatar:", "--drawer-width:",
         "--header-h:", "--bot-avatar:", "--chat-content-max:",
         "--page-content-max:",
         "--fs-2xs:", "--fs-xs:", "--fs-sm:", "--fs-md:",
         "--fs-lg:", "--fs-xl:", "--fs-2xl:",
+        "--avatar-ink:#231f1d", "--callout-border:#231f1d",
     ):
         assert token in root, token
     assert "'Thyca Serif'" in root and "--serif" in root
@@ -81,14 +84,31 @@ def test_unified_type_scale_and_heading_rules() -> None:
 
 
 def test_spa_entry_links_the_shared_stylesheets() -> None:
-    """The single entry links the shared stack; the router loads app-shell
-    plus each page sheet on demand for non-chat workspaces."""
+    """The single entry links the shared stack and loads modular solar/*.js
+    files before avatars.js; the router loads app-shell plus each page sheet."""
     chat = (UI / "chat" / "index.html").read_text(encoding="utf-8")
     for href in SHARED_LINKS:
         assert f'href="{href}"' in chat, href
     assert 'href="../share/markdown.css"' in chat
     assert 'href="chatcss/chat.css"' in chat
     assert "../share/app-shell.css" not in chat
+    assert "solar-engine.js" not in chat
+    solar_srcs = [
+        'src="../share/avatars/solar/base-svgs.js"',
+        'src="../share/avatars/solar/shared-expressions.js"',
+        'src="../share/avatars/solar/orbits.js"',
+        'src="../share/avatars/solar/rings.js"',
+        'src="../share/avatars/solar/packs-inner.js"',
+        'src="../share/avatars/solar/packs-outer.js"',
+        'src="../share/avatars/solar/composer.js"',
+        'src="../share/avatars/solar/motion-presets.js"',
+        'src="../share/avatars/solar/motion.js"',
+        'src="../share/avatars/solar/interactions-catalog.js"',
+        'src="../share/avatars/solar/interactions.js"',
+        'src="../share/avatars/avatars.js"',
+    ]
+    positions = [chat.index(src) for src in solar_srcs]
+    assert positions == sorted(positions)
     router = (UI / "share" / "router.js").read_text(encoding="utf-8")
     assert "styleLink('/ui/share/app-shell.css', 'app-shell')" in router
     assert "styleLink(entry.stylesheet, page)" in router
@@ -99,56 +119,44 @@ def test_spa_entry_links_the_shared_stylesheets() -> None:
 
 
 def test_shared_paper_background_spans_the_shell() -> None:
-    """One seamless paper world: the restored thyca-bg-paper.png lives once on
-    .notebook-shell::before (65% cream overlay, cover, pointer-transparent)
-    so the artwork continues across header, sidebar and workspace. The panes
-    keep only flat translucent cream veils — no directional gradients — and
-    no per-pane SVG ornament/staff rules, markup or injections survive."""
-    for name in ("thyca-bg-paper.png", "thyca-bg-menu.png", "thyca-bg-outer.png"):
-        art = WEBUI / "images" / name
-        assert art.is_file(), name
-        assert art.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n", name
+    """Cozy Observatory clean matte surfaces: no vintage watercolor paper PNGs
+    in CSS; subtle inline vector constellation accent lives on .shell-constellation,
+    frameless wings sit directly on --bg-shell, and workspaces share --surface-workspace."""
     base = BASE_CSS.read_text(encoding="utf-8")
     root = _block(base, ":root")
     shell = _block(base, ".notebook-shell")
     assert "radial-gradient" not in shell and "linear-gradient" not in shell
-    assert "background:var(--bg-shell)" in shell and "--bg-shell:#f5eddd" in root
-    layer = _block(base, ".notebook-shell::before")
-    assert "images/thyca-bg-paper.png" in layer
-    assert "var(--bg-shell-veil)" in layer and "--bg-shell-veil:#fbf4e5a6" in root
-    assert "background-size:cover" in layer and "pointer-events:none" in layer
-    assert "border-radius:inherit" in layer
+    assert "background:var(--bg-shell)" in shell and "--bg-shell:#f7f3ea" in root
+    for sheet in sorted(UI.rglob("*.css")):
+        assert "thyca-bg-paper.png" not in sheet.read_text(encoding="utf-8"), sheet.name
     assert ".site-header,.main-grid{position:relative}" in base
-    dialog = _block(base, ".screen-dialog")
-    assert "images/thyca-bg-paper.png" in dialog and "var(--bg-shell-veil)" in dialog
+    assert ".shell-constellation{" in base
     sidebar = _block(SIDEBAR_CSS.read_text(encoding="utf-8"), ".sidebar")
     assert "gradient" not in sidebar
-    assert "background:var(--surface)" in sidebar and "--surface:#fffbf1b3" in root
+    assert "background:var(--surface)" in sidebar and "border:1px solid var(--border-soft)" in sidebar
     app = APP_SHELL_CSS.read_text(encoding="utf-8")
     assert "gradient" not in _block(app, ".workspace")
     assert "background:var(--surface-workspace)" in _block(app, ".workspace")
-    assert "--surface-workspace:#fffcf3d9" in root
+    assert "--surface-workspace:#fcfbf7" in root
     assert ".workspace>.ornament" not in app and ".workspace>.staff" not in app
     chat_css = (UI / "chat" / "chatcss" / "chat.css").read_text(encoding="utf-8")
     assert "gradient" not in chat_css.split(".chat-title-head{", 1)[0]
     assert ".ornament{" not in chat_css and ".staff{" not in chat_css
     shell_js = SHELL_JS.read_text(encoding="utf-8")
     assert "WORKSPACE_ART" not in shell_js and 'class="ornament"' not in shell_js
+    assert 'class="shell-constellation"' in shell_js
     router = (UI / "share" / "router.js").read_text(encoding="utf-8")
     assert "WORKSPACE_ART" not in router
     chat = (UI / "chat" / "index.html").read_text(encoding="utf-8")
     assert 'class="ornament"' not in chat and 'class="staff"' not in chat
+    assert 'class="shell-constellation"' in chat
 
 
 def test_decoration_preference_drives_the_shared_artwork() -> None:
-    """The saved 'show decorations' preference still works: shell.js applies
-    it from 'thyca.ui.preferences' on every load, the shared Settings dialog
-    applies it live, and off shows flat cream (no paper image on the shell
-    layer, dialogs or drawer)."""
+    """The saved 'show decorations' preference drives .shell-constellation via
+    html[data-ornaments='off'] in base.css and applyPrefs() in shell.js."""
     base = BASE_CSS.read_text(encoding="utf-8")
-    for target in (".notebook-shell::before", ".screen-dialog", ".sidebar"):
-        assert f'html[data-ornaments="off"] {target}' in base, target
-    assert "background-image:none" in base
+    assert 'html[data-ornaments="off"] .shell-constellation{display:none}' in base
     shell_js = SHELL_JS.read_text(encoding="utf-8")
     assert "thyca.ui.preferences" in shell_js
     assert "document.documentElement" in shell_js and 'dataset.ornaments' in shell_js
@@ -157,20 +165,17 @@ def test_decoration_preference_drives_the_shared_artwork() -> None:
 
 
 def test_narrow_drawer_stays_paper_backed_and_opaque() -> None:
-    """At <=850px the sidebar becomes an overlay drawer: paper-backed like
-    the shell (same image + 65% cream overlay) over an opaque cream base
-    so workspace text never ghosts through, flush under the header (top:0)
-    with full card layout (no rail collapse or vertical splitter)."""
+    """At <=850px the sidebar becomes an opaque slide-out drawer over --bg-drawer;
+    on desktop the 3-column grid keeps left wing, center workspace, and progressive
+    right wing (hidden by default until >=1280px overflow)."""
     sidebar = SIDEBAR_CSS.read_text(encoding="utf-8")
     drawer = sidebar.split("@media(max-width:850px){", 1)[1]
     base = BASE_CSS.read_text(encoding="utf-8")
     root = _block(base, ":root")
-    assert "images/thyca-bg-paper.png" in drawer
-    assert "var(--bg-shell-veil)" in drawer and "background-size:cover" in drawer
     assert "background-color:var(--bg-drawer)" in drawer
-    assert "--bg-drawer:#f8efde" in root and "--bg-shell-veil:#fbf4e5a6" in root
-    assert "--sidebar-width:var(--sidebar-full)" in root
-    assert "grid-template-columns:var(--nav-width) minmax(0,1fr) var(--sidebar-width)" in base
+    assert "--bg-drawer:#f5f0e5" in root
+    assert "grid-template-columns:var(--left-wing-w) minmax(0,1fr) var(--right-wing-w)" in base
+    assert '.notebook-shell[data-right-wing="true"]:not([data-sidebar-collapsed="true"]){--right-wing-w:var(--wing-full)}' in base
     assert "width:var(--drawer-width)" in drawer
     assert "top:0" in drawer
     assert "top:47px" not in sidebar and "top:47px" not in base
@@ -178,30 +183,29 @@ def test_narrow_drawer_stays_paper_backed_and_opaque() -> None:
     assert 'data-sidebar-collapsed="true"' not in drawer
     assert ".splitter" not in base and ".splitter" not in sidebar
     assert ".menu-button{display:inline-flex" in base
-    assert "transform:translateX(calc(100% + 18px))" in drawer
+    assert "transform:translateX(calc(-100% - 18px))" in drawer
     assert ".sidebar.mobile-open" in sidebar
-    assert "transform:translateX(calc(-100% - 18px))" in base
+    assert ".nav-menu-anchor{" in base and "transform-origin:top right" in base
     assert ".nav-sidebar.mobile-open" in base
     assert ".mobile-page-nav" not in sidebar and ".sidebar-footer" in sidebar
-    avatars = (UI / "share" / "avatars" / "avatars.css").read_text(encoding="utf-8")
-    pupil_rule = _block(avatars, ".crew-avatar .eye-pupil-group")
-    assert "transition:opacity .14s ease" in pupil_rule and "transform ." not in pupil_rule, pupil_rule
+    assert ".version-brand" in sidebar and ".version-tag" in sidebar
+    chat = (UI / "chat" / "index.html").read_text(encoding="utf-8")
+    assert 'class="wordmark"' not in chat
 
 
 def test_responsive_fluid_scale_guards() -> None:
     """Fluid tokens and media guards: avatars.css base rule precedes media
-    overrides, sidebar.css does not enlarge .bot-name on narrower screens,
-    sidebar.css carries short-height density rules, memories.css uses
-    an adaptive grid instead of a fixed 7-column track, and downstream
-    responsive rules follow their base declarations."""
+    overrides, sidebar.css carries short-height density rules and hides the
+    right wing below 1280px, and downstream responsive rules follow base rules."""
     avatars = (UI / "share" / "avatars" / "avatars.css").read_text(encoding="utf-8")
     first_media = avatars.find("@media")
-    base_crew = avatars.find(".crew-avatar{")
-    assert base_crew != -1 and (first_media == -1 or base_crew < first_media)
+    base_solar = avatars.find(".solar-host{")
+    assert base_solar != -1 and (first_media == -1 or base_solar < first_media)
 
     sidebar = SIDEBAR_CSS.read_text(encoding="utf-8")
     med_band = sidebar.split("@media(max-width:1150px){", 1)[1].split("}", 1)[0]
     assert ".bot-name{font-size:14px}" not in med_band
+    assert "@media(max-width:1279px){" in sidebar
     assert "@media(max-height:680px){" in sidebar
     assert "max-width:120px" not in _block(sidebar, ".group-meta")
 
@@ -219,7 +223,7 @@ def test_responsive_fluid_scale_guards() -> None:
 
     studio = (UI / "share" / "avatars" / "studio.css").read_text(encoding="utf-8")
     assert "flex-wrap:wrap" in _block(studio, ".group-preview-members")
-    assert studio.rfind("@media(max-width:520px){") > studio.find("#expression-grid")
+    assert studio.rfind("@media(max-width:640px){") > studio.find("#expression-grid")
 
     chat_css = (UI / "chat" / "chatcss" / "chat.css").read_text(encoding="utf-8")
     assert "scrollbar-gutter:stable both-edges" in chat_css
@@ -231,19 +235,19 @@ def test_responsive_fluid_scale_guards() -> None:
     assert "--header-avatar:" in base and "--rail-width" not in base
     assert ".header-rail-wrap{" in base
     assert ".rail-scroll" not in sidebar
-    assert "width:var(--header-avatar);height:var(--header-avatar)" in _block(sidebar, ".rail-avatar .crew-avatar,.rail-avatar .group-cluster")
-    assert ".crew-avatar:where(.size-md)" in avatars
+    assert "width:var(--header-avatar);height:var(--header-avatar)" in _block(sidebar, ".rail-avatar .solar-host,.rail-avatar .group-cluster")
+    assert ".solar-host:where(.size-md)" in avatars
     assert "grid-column:2" in router_css and "grid-column:3" not in router_css
 
 
 def test_current_page_and_selected_bot_marks() -> None:
-    """Selection states ride shared marks: the header links light up the
-    current page (the rule lives in base.css so chat's hydrated nav gets it
-    too), the sidebar marks the selected bot card."""
+    """Selection states ride shared marks: top-bar links highlight the active
+    page via base.css, and frameless bot cards elevate with a planet accent bar."""
     base = BASE_CSS.read_text(encoding="utf-8")
     current = _block(base, ".page-links a.is-current")
-    assert "var(--forest)" in current
+    current_icon = _block(base, ".page-links a.is-current svg.icon")
     assert "inset 0 0 0 1px" in current
+    assert "var(--forest)" in current_icon
     util = (UI / "share" / "util.js").read_text(encoding="utf-8")
     assert 'class="is-current" aria-current="page"' in util
     sidebar = SIDEBAR_CSS.read_text(encoding="utf-8")
@@ -259,7 +263,7 @@ def test_inline_fields_use_the_paper_surface() -> None:
     dark = _block(base, 'html[data-theme="dark"]')
     field = _block(app, ".field input,.field select,.field textarea,.inline-field")
     assert "background:var(--surface-input)" in field
-    assert "--surface-input:#fff9ea" in root and "--surface-input:#1b1814" in dark
+    assert "--surface-input:#ffffff" in root and "--surface-input:#141822" in dark
     focus = _block(app, ".field input:focus,.field select:focus,.field textarea:focus,.inline-field:focus")
     assert "outline:2px solid" in focus
     memories = (UI / "memories" / "memoriescss" / "memories.css").read_text(encoding="utf-8")
@@ -277,12 +281,12 @@ def test_trace_code_keeps_the_light_syntax_surface() -> None:
     dark = _block(base, 'html[data-theme="dark"]')
     code = _block(css, ".dashboard-shell .tl-code")
     assert "background:var(--surface-code)" in code
-    assert "--surface-code:#fff8ec" in root and "--surface-code:#1a1713" in dark
+    assert "--surface-code:#f5f0e6" in root and "--surface-code:#11151e" in dark
     assert "ui-monospace" in code
     err = _block(css, ".dashboard-shell .tl-code.tl-code-err")
     assert "background:var(--danger-bg)" in err and "color:var(--danger-ink)" in err
-    assert "--danger-bg:#fdf0ea" in root and "--danger-ink:#944f3d" in root
-    assert "--danger-bg:#3a221d" in dark and "--danger-ink:#f2a090" in dark
+    assert "--danger-bg:#fceee9" in root and "--danger-ink:#a23d28" in root
+    assert "--danger-bg:#361d19" in dark and "--danger-ink:#f59c8b" in dark
     md = MARKDOWN_CSS.read_text(encoding="utf-8")
     assert ".md-table-wrap" in md
     assert "ui-monospace" in md
@@ -290,7 +294,7 @@ def test_trace_code_keeps_the_light_syntax_surface() -> None:
 
 def test_no_hardcoded_hex_colors_in_workspace_stylesheets() -> None:
     """De-hardcoding guardrail: only ui/share/base.css may define raw hex color
-    literals so Light and Warm Ink Dark themes switch cleanly without drift."""
+    literals so Cozy Observatory Light and Deep Space Dark switch without drift."""
     hex_re = re.compile(r"#[0-9a-fA-F]{3,8}\b")
     violations: list[str] = []
     for sheet in sorted(UI.rglob("*.css")):
@@ -311,21 +315,22 @@ def test_no_hardcoded_hex_colors_in_workspace_stylesheets() -> None:
 
 
 def test_dark_mode_tokens_and_theme_toggle_present() -> None:
-    """base.css ships complete Warm Ink Dark tokens under html[data-theme='dark'],
-    and chat/index.html + shell.js wire #theme-toggle and #pv-key-toggle."""
+    """base.css ships complete Deep Space Dark tokens under html[data-theme='dark'],
+    and chat/index.html + shell.js wire #theme-toggle in the bottom footer and #pv-key-toggle."""
     base = BASE_CSS.read_text(encoding="utf-8")
     dark = _block(base, 'html[data-theme="dark"]')
     assert dark, "Missing html[data-theme=\"dark\"] block in base.css"
     for token in (
-        "--paper:#231f1a", "--ink:#efe6d4", "--bg-shell:#1c1915",
-        "--surface-workspace:", "--surface-code:", "--danger-bg:", "--danger-ink:",
-        "color-scheme:dark",
+        "--paper:#161a24", "--ink:#ede4d4", "--bg-shell:#12151c",
+        "--surface-workspace:#161a24", "--surface-code:", "--danger-bg:", "--danger-ink:",
+        "--avatar-outer-ink:#ede4d4", "--callout-bg:#1c212e", "color-scheme:dark",
     ):
         assert token in dark, token
     html = (UI / "chat" / "index.html").read_text(encoding="utf-8")
     shell = SHELL_JS.read_text(encoding="utf-8")
     assert 'data-theme="light"' in html
     assert 'id="theme-toggle"' in html and 'id="theme-toggle"' in shell
+    assert 'id="studio-open"' not in html and 'id="studio-open"' not in shell
     assert 'id="pv-key-toggle"' in html
     assert "theme: 'light'" in shell and "syncThemeChrome" in shell
 
@@ -333,7 +338,7 @@ def test_dark_mode_tokens_and_theme_toggle_present() -> None:
 def test_workspace_uses_container_queries_and_cqi_tokens() -> None:
     """Workspaces declare a named inline-size container so inner widths,
     padding, and multi-column grids adapt across all screen aspect ratios
-    and sidebar open/collapsed states via cqi + @container workspace."""
+    and wing open/collapsed states via cqi + @container workspace."""
     base = BASE_CSS.read_text(encoding="utf-8")
     root = _block(base, ":root")
     ws_rule = _block(base, ".workspace")
@@ -386,3 +391,30 @@ def test_page_transitions_use_view_transition_and_unified_workspace_surface() ->
     assert "prefers-reduced-motion:reduce" in router_css
     assert "startViewTransition" in router_js
     assert "preloadStyles" in router_js and "activateStyles" in router_js
+
+
+def test_backend_and_webui_avatars_cutover_cleanly_to_solar_planets() -> None:
+    """Backend AVATAR_VARIANTS and frontend SOLAR_PLANET_IDS stay 1:1 on the
+    10 Solar System bodies with zero legacy note-avatar names or markCtmDirty stubs."""
+    avatars_js = (UI / "share" / "avatars" / "avatars.js").read_text(encoding="utf-8")
+    data_js = (UI / "share" / "data.js").read_text(encoding="utf-8")
+    assert AVATAR_VARIANTS == (
+        "sun", "mercury", "venus", "earth", "mars",
+        "jupiter", "saturn", "uranus", "neptune", "pluto",
+    )
+    for planet in AVATAR_VARIANTS:
+        assert f"'{planet}'" in avatars_js
+    assert "b.avatar && b.avatar !== 'sun'" in avatars_js
+    assert "avatar: card.avatar || null" in data_js
+
+    for rel in (
+        "share/avatars/avatars.js",
+        "share/shell-app.js",
+        "share/sidebar.js",
+    ):
+        assert "markCtmDirty" not in (UI / rel).read_text(encoding="utf-8"), rel
+
+    card_py = (ROOT / "thyca" / "bots" / "card.py").read_text(encoding="utf-8")
+    lifecycle_py = (ROOT / "thyca" / "bots" / "admin_tools" / "lifecycle.py").read_text(encoding="utf-8")
+    for legacy in ("single-flag", "double-flag", "fermata"):
+        assert legacy not in card_py and legacy not in lifecycle_py

@@ -261,7 +261,6 @@ function initShellApp() {
           if (typeof wakeEyeLoop === 'function') wakeEyeLoop();
         }
       });
-      list.addEventListener('scroll', () => { if (typeof markCtmDirty === 'function') markCtmDirty(); }, { passive: true });
     });
   }
   if (typeof registerLiveRigs === 'function') registerLiveRigs();
@@ -290,7 +289,6 @@ function initShellApp() {
     if (!isNarrow()) closeMobile();
     setSidebarMode(shellEl?.dataset.sidebarCollapsed === 'true');
     if (typeof orderSidebarNodes === 'function') orderSidebarNodes();
-    if (typeof markCtmDirty === 'function') markCtmDirty();
   });
 
   document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleRosterSync(); });

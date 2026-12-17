@@ -8,13 +8,14 @@ Thyca is a personal assistant that runs on your own Linux machine. It is a **tea
 
 https://github.com/user-attachments/assets/7d088d87-e77f-4e6a-9da4-abecad159c7f
 
-*Live walkthrough on local Thyca `0.88.0.dev4` (redesigned workbench & 2.5D bot avatars): teach `@searcher` a daily AI news workflow saved via `memory_note` and verified in Journal, trigger it with one message in the `Discord News` group room where `searcher` verifies fresh news (Tavily MCP) and hands off directly via `bot_send` to `march7th` (Discord MCP), inspect the `searcher ⇄ march7th` exchange modal, tour Profile, Expression Studio, Provider, Usage/Cost, Dark Mode, and multi-bot Traces, and verify the live post in Discord.*
+*Live walkthrough on local Thyca `0.88.0.dev4` (Cozy Observatory UI & 10 Solar System cat-eared 2D avatars): teach `@searcher` a daily AI news workflow saved via `memory_note` and verified in Journal, trigger it with one message in the `Discord News` group room where bots move onto the ecliptic horizontal lineup (1-bot-1-place presence) and exchange via A2A PING–PONG waves, approve per-bot MCP configs with 1-click DM cards + bundled Vault key shares, inspect the capped 3-latest-message exchange modal, tour Profile, Solar Studio, Provider, Usage/Cost, Dark Mode, and multi-bot Traces.*
 
 ## What you can do
 
-- **Chat with the team.** Pick a bot in the sidebar, or type `@bot-name` in the composer to hand a message to another bot. Bots show what they are doing while they work, and bot-to-bot exchanges can be opened directly from the thread.
-- **Talk to several bots at once.** Group conversations bring multiple bots into one room; groups can be named, pinned, and opened from the same sidebar as bots.
-- **Give each bot its own model & limits.** Choose a per-bot model, reasoning level, and advanced runtime limits (`loopMax`, `hotTailKB`, `contextTokens`, `softTimeoutS`) in Profile; leave them empty to follow the shared default.
+- **Chat with a Solar System team (up to 9 bots + Thyca).** Thyca is the central Sun and up to 9 child bots take the 9 Solar System planets (`mercury`..`pluto`) with hand-drawn 2D cat-eared avatars, 360° permanent moons, rings, and idle comic interactions. Pick a bot in the progressive 1→2 wing sidebar or `@mention` in the composer; bot-to-bot exchanges shoot live PING–PONG waves and show the 3 most recent messages cleanly in the exchange modal.
+- **Talk to several bots at once.** Group conversations place participating bots onto a straight horizontal ecliptic lineup (up to 5 + `+N`) with 1-bot-1-place presence; groups can be named, pinned, and opened from the same sidebar as bots.
+- **Encrypted Vault, Key Box & 1-click per-bot MCP.** Secrets live in an encrypted local SQLite vault (`secrets.db`) unlocked at startup. Bots request keys via DM Key Box cards, share use-only grants, and attach isolated per-bot MCP servers via 1-click `mcp_approval` DM cards (`propose_mcp`, `list_mcp`) that automatically bundle missing key shares.
+- **Give each bot its own model, limits & planet.** Choose a per-bot model, reasoning level, advanced runtime limits (`loopMax`, `hotTailKB`, `contextTokens`, `softTimeoutS`), keys/MCP servers, and customize planet rings/moons in Solar Studio from Profile.
 - **Let Thyca remember.** Bots write memories when asked (`memory_note`, `memory_task`) or during context compaction to a daily journal you can browse, search, and filter on the Journal screen.
 - **Multi-provider & full trace visibility.** Connect OpenAI Chat/Responses, Anthropic Messages, or Google Gemini on the Provider screen, and inspect token usage, cost, latency, and per-turn tool traces on the Usage screen.
 

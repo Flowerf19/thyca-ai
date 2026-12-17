@@ -134,6 +134,7 @@ function planetFor(b) {
   const saved = safeStorageGet('thyca.planet.' + b.id);
   if (saved && SOLAR_PLANET_BY_ID[saved]) return saved;
   if (b.system === true || b.id === 'thyca') return 'sun';
+  if (b.avatar && b.avatar !== 'sun' && SOLAR_PLANET_BY_ID[b.avatar]) return b.avatar;
   const lowId = String(b.id || '').toLowerCase();
   if (WELL_KNOWN_BOT_PLANETS[lowId]) return WELL_KNOWN_BOT_PLANETS[lowId];
   return DEFAULT_PLANET_POOL[stableIdHash(lowId) % DEFAULT_PLANET_POOL.length];
@@ -746,8 +747,6 @@ function syncSolarMotionPause() {
   const paused = isSolarMotionPaused();
   if (solarMotionCtrl) solarMotionCtrl.setEnabled(!paused);
 }
-
-function markCtmDirty() {}
 
 function wakeEyeLoop() {
   if (!solarMotionCtrl || isSolarMotionPaused()) return;

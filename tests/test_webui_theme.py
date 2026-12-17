@@ -8,6 +8,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from thyca.bots.card import AVATAR_VARIANTS
+
 ROOT = Path(__file__).resolve().parents[1]
 WEBUI = ROOT / "thyca" / "webui"
 UI = WEBUI / "ui"
@@ -389,3 +391,30 @@ def test_page_transitions_use_view_transition_and_unified_workspace_surface() ->
     assert "prefers-reduced-motion:reduce" in router_css
     assert "startViewTransition" in router_js
     assert "preloadStyles" in router_js and "activateStyles" in router_js
+
+
+def test_backend_and_webui_avatars_cutover_cleanly_to_solar_planets() -> None:
+    """Backend AVATAR_VARIANTS and frontend SOLAR_PLANET_IDS stay 1:1 on the
+    10 Solar System bodies with zero legacy note-avatar names or markCtmDirty stubs."""
+    avatars_js = (UI / "share" / "avatars" / "avatars.js").read_text(encoding="utf-8")
+    data_js = (UI / "share" / "data.js").read_text(encoding="utf-8")
+    assert AVATAR_VARIANTS == (
+        "sun", "mercury", "venus", "earth", "mars",
+        "jupiter", "saturn", "uranus", "neptune", "pluto",
+    )
+    for planet in AVATAR_VARIANTS:
+        assert f"'{planet}'" in avatars_js
+    assert "b.avatar && b.avatar !== 'sun'" in avatars_js
+    assert "avatar: card.avatar || null" in data_js
+
+    for rel in (
+        "share/avatars/avatars.js",
+        "share/shell-app.js",
+        "share/sidebar.js",
+    ):
+        assert "markCtmDirty" not in (UI / rel).read_text(encoding="utf-8"), rel
+
+    card_py = (ROOT / "thyca" / "bots" / "card.py").read_text(encoding="utf-8")
+    lifecycle_py = (ROOT / "thyca" / "bots" / "admin_tools" / "lifecycle.py").read_text(encoding="utf-8")
+    for legacy in ("single-flag", "double-flag", "fermata"):
+        assert legacy not in card_py and legacy not in lifecycle_py

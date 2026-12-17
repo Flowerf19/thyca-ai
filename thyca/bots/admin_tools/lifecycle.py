@@ -61,8 +61,8 @@ def _create_spec(deps: AdminDeps) -> ToolSpec:
         if schedule is not None and not isinstance(schedule, str):
             return "bot_create failed: schedule must be a string"
         avatar = args.get("avatar")
-        if avatar == "star":
-            return "bot_create failed: avatar 'star' is reserved for Thyca"
+        if avatar == "sun":
+            return "bot_create failed: avatar 'sun' is reserved for Thyca"
         if avatar is not None and avatar not in AVATAR_VARIANTS:
             return (
                 "bot_create failed: invalid avatar (want one of "
@@ -120,8 +120,9 @@ def _create_spec(deps: AdminDeps) -> ToolSpec:
             f"child bots + thyca = {MAX_TOTAL_BOTS} total, matching the Solar System). "
             "Needs bot_id (a-z, 0-9, hyphens), "
             "role, description; optional model ('default' keeps Settings), "
-            "thinking, tint (theme token), avatar (star|hollow|single-flag|"
-            "double-flag|dotted|fermata|plain), bash (ask|allow|deny), skills, tools, "
+            "thinking, tint (theme token), avatar (sun|mercury|venus|earth|mars|"
+            "jupiter|saturn|uranus|neptune|pluto; 'sun' is reserved for Thyca), "
+            "bash (ask|allow|deny), skills, tools, "
             "hidden_tools, memory {read,write}, schedule, persona. "
             "Every created bot also receives the baseline tools (bot_send, "
             "message_user, ask_user, report_error, memory_note, memory_task, "
@@ -291,8 +292,8 @@ def apply_card_edit(card: BotCard, patch: dict) -> BotCard:
     if "tint" in patch:
         updated = replace(updated, tint=str(patch["tint"]))
     if "avatar" in patch:
-        if patch["avatar"] == "star" and not card.system:
-            raise ValueError("avatar 'star' is reserved for Thyca")
+        if patch["avatar"] == "sun" and not card.system:
+            raise ValueError("avatar 'sun' is reserved for Thyca")
         if patch["avatar"] not in AVATAR_VARIANTS:
             raise ValueError(
                 "invalid avatar (want one of " + ", ".join(AVATAR_VARIANTS) + ")"

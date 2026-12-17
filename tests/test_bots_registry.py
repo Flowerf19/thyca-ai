@@ -155,7 +155,7 @@ def test_registry_team_index_and_public_list(tmp_path: Path) -> None:
         "id", "name", "role", "description", "tint", "avatar", "status", "system",
         "model", "bash", "skills", "schedule",
     }
-    assert public[0]["avatar"] == "star"
+    assert public[0]["avatar"] == "sun"
 
 
 def test_registry_skill_index_private_wins(tmp_path: Path) -> None:

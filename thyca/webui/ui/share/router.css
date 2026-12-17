@@ -22,7 +22,7 @@ body[data-active-page]:not([data-active-page=chat]) .chat-only{display:none!impo
 .setup-notice-error{border-color:var(--danger-border);background:var(--danger-bg);color:var(--danger-ink)}
 .setup-notice-error span{color:var(--danger-ink)}
 .setup-disabled{opacity:.44;pointer-events:none}
-html[data-setup-state]:not([data-setup-state=ready]) .menu-button:disabled,html[data-setup-state]:not([data-setup-state=ready]) .nav-toggle:disabled,html[data-setup-state]:not([data-setup-state=ready]) .wordmark:disabled{opacity:.48;cursor:not-allowed}
+html[data-setup-state]:not([data-setup-state=ready]) .menu-button:disabled,html[data-setup-state]:not([data-setup-state=ready]) .nav-toggle:disabled{opacity:.48;cursor:not-allowed}
 @media(max-width:850px){#thyca-page-host>[data-setup-notice]{grid-column:1}.setup-notice{margin:10px 14px 0;padding:9px 12px;align-items:flex-start;flex-direction:column;gap:4px}}
 .vault-gate{position:fixed;inset:0;z-index:80;display:grid;place-items:center;padding:20px;background:var(--backdrop);backdrop-filter:blur(6px)}
 .vault-gate-card{width:min(460px,100%);padding:24px 26px;border-radius:18px;border:1px solid var(--border-strong);background:var(--surface-dialog);box-shadow:var(--bg-shell-shadow);display:flex;flex-direction:column;gap:14px;color:var(--ink)}

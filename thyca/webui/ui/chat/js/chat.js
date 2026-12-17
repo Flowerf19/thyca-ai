@@ -374,9 +374,9 @@ function renderTranscript(detail) {
 
 function botFace(id) {
   const b = getBot(id);
-  if (b) { try { return avatar(b); } catch {  } }
+  if (b) { try { return avatar(b, b.state, 'size-sm', { compact: true }); } catch {  } }
   const name = (b && b.name) || String(id || '?');
-  return `<span class="crew-avatar crew-fallback" aria-hidden="true">${escapeHTML(name.slice(0, 1).toUpperCase())}</span>`;
+  return `<span class="solar-host solar-fallback" aria-hidden="true">${escapeHTML(name.slice(0, 1).toUpperCase())}</span>`;
 }
 async function renderExchangeGroups(detail) {
   document.querySelectorAll('#message-list [data-exchange-partner]').forEach(n => n.remove());
@@ -884,7 +884,7 @@ function handleStreamEvent(token, ev) {
 function cleanupTurnParticipants(token) {
   const ids = new Set([token.botId, ...(token.participants || [])].filter(Boolean));
   ids.forEach(id => {
-    clearMusic(id);
+    if (typeof clearStreamBox === 'function') clearStreamBox(id);
     const b = getBot(id);
     if (!b) return;
     clearLiveCalls(b, token.conversationId);

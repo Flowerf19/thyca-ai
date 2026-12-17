@@ -22,6 +22,7 @@ _VAULT_FILES = frozenset({
     "secrets.db.lock",
     "config_revision.key",
     "auth.json",
+    "mcp_requests.json",
 })
 
 
@@ -200,7 +201,9 @@ class PathGuard:
             rel = target.relative_to(root)
         except ValueError:
             return False
-        if len(rel.parts) == 1 and rel.parts[0] in _VAULT_FILES:
+        if len(rel.parts) == 1 and (
+            rel.parts[0] in _VAULT_FILES or rel.parts[0].startswith("mcp_requests.json.")
+        ):
             return True
         if (
             len(rel.parts) == 3

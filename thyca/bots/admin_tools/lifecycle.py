@@ -13,6 +13,7 @@ from thyca.bots.card import (
     BotModel,
     with_baseline_tools,
 )
+from thyca.bots.registry import MAX_CHILD_BOTS, MAX_TOTAL_BOTS
 from thyca.configs import ConfigError, default_config, load
 from thyca.configs.coordination import CoordinationError, hold
 from thyca.tools.registry import ToolSpec
@@ -115,7 +116,9 @@ def _create_spec(deps: AdminDeps) -> ToolSpec:
     return ToolSpec(
         name="bot_create",
         description=(
-            "Create a new team bot (Thyca only). Needs bot_id (a-z, 0-9, hyphens), "
+            f"Create a new team bot (Thyca only; team cap: at most {MAX_CHILD_BOTS} "
+            f"child bots + thyca = {MAX_TOTAL_BOTS} total, matching the Solar System). "
+            "Needs bot_id (a-z, 0-9, hyphens), "
             "role, description; optional model ('default' keeps Settings), "
             "thinking, tint (theme token), avatar (star|hollow|single-flag|"
             "double-flag|dotted|fermata|plain), bash (ask|allow|deny), skills, tools, "

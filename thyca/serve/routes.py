@@ -105,6 +105,8 @@ _BOT_KEY_DENY_RE = re.compile(rf"^/api/bots/{_BOT}/keys/deny$")
 _BOT_SHARE_APPROVE_RE = re.compile(rf"^/api/bots/{_BOT}/keys/share/approve$")
 _BOT_SHARE_DENY_RE = re.compile(rf"^/api/bots/{_BOT}/keys/share/deny$")
 _BOT_MCP_RE = re.compile(rf"^/api/bots/{_BOT}/mcp$")
+_BOT_MCP_APPROVE_RE = re.compile(rf"^/api/bots/{_BOT}/mcp/approve$")
+_BOT_MCP_DENY_RE = re.compile(rf"^/api/bots/{_BOT}/mcp/deny$")
 def _body_cap() -> int:
     from thyca.app.turn_options import TEXT_MAX  # noqa: PLC0415 -- reason: serve/ lazy app import boundary
 
@@ -372,6 +374,20 @@ def make_handler(
                 vault_api.bot_keys_post(
                     self, vault_svc.root, vault_svc, match.group(1)
                 )
+                return
+            match = _BOT_MCP_APPROVE_RE.fullmatch(path)
+            if match:
+                if vault_svc is None:
+                    self._json(503, {"error": "vault unavailable"})
+                    return
+                vault_api.bot_mcp_approve_post(self, chat, match.group(1))
+                return
+            match = _BOT_MCP_DENY_RE.fullmatch(path)
+            if match:
+                if vault_svc is None:
+                    self._json(503, {"error": "vault unavailable"})
+                    return
+                vault_api.bot_mcp_deny_post(self, chat, match.group(1))
                 return
             match = _BOT_MCP_RE.fullmatch(path)
             if match:

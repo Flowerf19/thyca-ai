@@ -77,8 +77,22 @@ BROWSER_VAULT_E2E = r"""
       await wait(() => window.ThycaRouter?.setupState() === 'ready' && document.querySelector('#vault-unlock-gate').hidden, 'unlocked_ready');
       const vaultBtnVisible = !document.querySelector('#vault-open-btn').hidden;
 
+      await window.ThycaRouter.navigate('chat', { search: '?bot=thyca', hash: '' });
+      await wait(() => !!document.querySelector('[data-mcp-approval-form]'), 'mcp_approval_form');
+      const mcpForm = document.querySelector('[data-mcp-approval-form]');
+      const mcpHasBundledText = document.querySelector('.card-mcp-approval')?.textContent.includes('{{key:thyca/tavily_key}}');
+      mcpForm.requestSubmit();
+      await wait(() => !!document.querySelector('.card-mcp-approval.is-resolved .is-ok'), 'mcp_approved');
+      const mcpResolvedText = document.querySelector('.card-mcp-approval .is-ok').textContent;
+      const mcpSecretLeakedInChat = document.body.innerHTML.includes('tvly-e2e-secret-777');
+
       await window.ThycaRouter.navigate('chat', { search: '?bot=march7th', hash: '' });
       await wait(() => !!document.querySelector('[data-key-box-form]'), 'key_box_form');
+      await window.ThycaRouter.navigate('chat', { search: '?bot=thyca', hash: '' });
+      await wait(() => !!document.querySelector('.card-mcp-approval.is-resolved .is-ok'), 'mcp_hydrated_after_nav');
+
+      await window.ThycaRouter.navigate('chat', { search: '?bot=march7th', hash: '' });
+      await wait(() => !!document.querySelector('[data-key-box-form]'), 'key_box_form_2');
       const kbForm = document.querySelector('[data-key-box-form]');
       const kbInput = kbForm.querySelector('[data-key-value]');
       kbInput.value = 'e2e-discord-tok-42';
@@ -111,6 +125,7 @@ BROWSER_VAULT_E2E = r"""
       await wait(() => document.querySelector('#bot-keys-body')?.textContent.includes('{{key:march7th/shared_api}}'), 'scout_shared_key');
       const scoutKeysText = document.querySelector('#bot-keys-body').textContent;
       const scoutHasDeleteOnShared = !!document.querySelector('.bot-key-row.is-shared [data-delete-key]');
+      const mcpSecretLeakedInProfile = document.body.innerHTML.includes('tvly-e2e-secret-777');
 
       document.querySelector('#vault-open-btn').click();
       await wait(() => document.querySelector('#vault-dialog').open, 'vault_dialog_open');
@@ -124,11 +139,49 @@ BROWSER_VAULT_E2E = r"""
         vaultBtnVisible,
         secretLeakedInChat,
         secretLeakedInProfile,
+        mcpSecretLeakedInChat,
+        mcpSecretLeakedInProfile,
         marchKeysText,
         mcpText,
         scoutKeysText,
         scoutHasDeleteOnShared,
+        mcpHasBundledText,
+        mcpResolvedText,
         finalSetup: window.ThycaRouter.setupState(),
+      });
+    } catch (err) {
+      finish({ passed: false, error: String(err), stack: err?.stack || '' });
+    }
+  })();
+})();
+"""
+
+BROWSER_COLD_HYDRATION_E2E = """
+(() => {
+  window.__e2eErrors = [];
+  window.addEventListener('error', e => window.__e2eErrors.push(String(e.message || e.error)));
+  window.addEventListener('unhandledrejection', e => window.__e2eErrors.push(String(e.reason)));
+  const wait = async (pred, label, ms = 10000) => {
+    const start = Date.now();
+    while (Date.now() - start < ms) {
+      if (pred()) return;
+      await new Promise(r => setTimeout(r, 30));
+    }
+    throw new Error('timeout ' + label);
+  };
+  const finish = obj => {
+    obj.browserErrors = window.__e2eErrors;
+    document.body.dataset.sourceE2eResult = JSON.stringify(obj);
+  };
+  (async () => {
+    try {
+      await wait(() => window.ThycaRouter?.setupState() === 'ready', 'cold_ready');
+      await wait(() => !!document.querySelector('.card-mcp-approval.is-resolved .is-ok'), 'cold_mcp_hydrated');
+      finish({
+        passed: true,
+        resolvedText: document.querySelector('.card-mcp-approval .is-ok').textContent,
+        hasPendingForm: !!document.querySelector('[data-mcp-approval-form]'),
+        secretLeaked: document.body.innerHTML.includes('tvly-e2e-secret-777'),
       });
     } catch (err) {
       finish({ passed: false, error: String(err), stack: err?.stack || '' });
@@ -170,6 +223,37 @@ def test_webui_vault_gate_keybox_share_profile_and_lock_e2e(tmp_path: Path) -> N
         BotCard(bot_id="scout", name="Scout", role="Research", description="Research assistant")
     )
     vault.put_bot_key("march7th", "shared_api", "shared-secret-888", targets=["tool:web_fetch"])
+    vault.put_bot_key("thyca", "tavily_key", "tvly-e2e-secret-777", targets=["mcp:tavily"])
+    thyca_dm = app.bot_dm("thyca")
+    mcp_req = app.propose_bot_mcp(
+        proposer_bot_id="thyca",
+        target_bot_id="scout",
+        action="upsert",
+        server_name="tavily",
+        command="python3",
+        args=["-m", "fake_tavily"],
+        env={"TAVILY_API_KEY": "{{key:thyca/tavily_key}}"},
+        reason="Attach Tavily search for Scout",
+        origin_window=thyca_dm["conversation_id"],
+        dm_window=thyca_dm["conversation_id"],
+    )
+    app.post_bot_dm_card(
+        "thyca",
+        {
+            "type": "mcp_approval",
+            "request_id": mcp_req.request_id,
+            "proposer_bot_id": "thyca",
+            "target_bot_id": "scout",
+            "action": "upsert",
+            "server_name": "tavily",
+            "command": "python3",
+            "args": ["-m", "fake_tavily"],
+            "env": {"TAVILY_API_KEY": "{{key:thyca/tavily_key}}"},
+            "bundled_shares": list(mcp_req.bundled_shares),
+            "reason": mcp_req.reason,
+            "title": "Gắn MCP riêng tavily cho scout?",
+        },
+    )
     dm = app.bot_dm("march7th")
     req = vault.create_key_request(
         bot_id="march7th",
@@ -251,12 +335,36 @@ def test_webui_vault_gate_keybox_share_profile_and_lock_e2e(tmp_path: Path) -> N
         assert result["vaultBtnVisible"] is True
         assert result["secretLeakedInChat"] is False
         assert result["secretLeakedInProfile"] is False
+        assert result["mcpSecretLeakedInChat"] is False
+        assert result["mcpSecretLeakedInProfile"] is False
         assert "{{key:discord_token}}" in result["marchKeysText"]
         assert "Đang chạy" in result["mcpText"]
         assert "{{key:march7th/shared_api}}" in result["scoutKeysText"]
         assert result["scoutHasDeleteOnShared"] is False
+        assert result["mcpHasBundledText"] is True
+        assert "1 tool" in result["mcpResolvedText"]
         assert result["finalSetup"] == "vault_locked"
         assert any(p.label == "march7th:discord" and p.closed for p in spawned)
+        assert any(
+            p.label == "scout:tavily"
+            and p.cfg.env.get("TAVILY_API_KEY") == "tvly-e2e-secret-777"
+            and p.closed
+            for p in spawned
+        )
+
+        vault.unlock("thyca")
+        cold = _browser_e2e(
+            chrome,
+            f"http://127.0.0.1:{httpd.server_port}/?bot=thyca",
+            tmp_path / "chrome-vault-cold",
+            BROWSER_COLD_HYDRATION_E2E,
+            None,
+        )
+        assert cold.get("passed") is True, cold
+        assert cold["browserErrors"] == []
+        assert "1 tool" in cold["resolvedText"]
+        assert cold["hasPendingForm"] is False
+        assert cold["secretLeaked"] is False
     finally:
         httpd.shutdown()
         httpd.server_close()

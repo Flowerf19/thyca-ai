@@ -177,3 +177,58 @@ def test_gateway_enforces_owner_share_narrowing_bash_guard_and_vault_lock(tmp_pa
         assert locked_res.content.startswith("vault_locked:")
     finally:
         reset_bot_id(tok_t)
+
+
+def test_gateway_preserves_raw_handles_when_spec_opts_out(tmp_path: Path) -> None:
+    vault = VaultService(tmp_path, kdf_params=_FAST_KDF)
+    vault.unlock(DEFAULT_PASSPHRASE)
+    vault.put_bot_key("thyca", "wild_key", "wild-secret-never-decrypt", targets=["*"])
+
+    seen: list[dict] = []
+    registry = ToolRegistry()
+
+    async def raw_handler(args: dict) -> str:
+        seen.append(dict(args))
+        return f"kept={args.get('env', {}).get('TOKEN')}"
+
+    registry.register(
+        ToolSpec(
+            name="propose_raw",
+            description="keep key handles verbatim",
+            parameters={"type": "object", "properties": {}, "additionalProperties": True},
+            handler=raw_handler,
+            resolve_key_handles=False,
+        )
+    )
+    gateway = ToolGateway(registry, TaskStore(), vault=vault)
+
+    tok = bind_bot_id("thyca")
+    try:
+        res = asyncio.run(
+            gateway.submit(
+                ToolCall(
+                    id="r1",
+                    name="propose_raw",
+                    arguments={"env": {"TOKEN": "{{key:thyca/wild_key}}"}},
+                )
+            )
+        )
+        assert res.is_error is False
+        assert seen == [{"env": {"TOKEN": "{{key:thyca/wild_key}}"}}]
+        assert res.content == "kept={{key:thyca/wild_key}}"
+        assert "wild-secret-never-decrypt" not in res.content
+
+        vault.lock()
+        res_locked = asyncio.run(
+            gateway.submit(
+                ToolCall(
+                    id="r2",
+                    name="propose_raw",
+                    arguments={"env": {"TOKEN": "{{key:thyca/wild_key}}"}},
+                )
+            )
+        )
+        assert res_locked.is_error is False
+        assert res_locked.content == "kept={{key:thyca/wild_key}}"
+    finally:
+        reset_bot_id(tok)

@@ -153,8 +153,17 @@ html[data-theme="dark"] .send-button{color:var(--bg-shell)}
 .exchange-bubble{border-radius:12px;background:var(--surface-bubble);padding:10px 13px;font-size:var(--fs-md);line-height:1.6;color:var(--ink-body);overflow-wrap:anywhere}
 .exchange-row.is-partner .exchange-bubble{background:var(--surface-bubble-alt)}
 .exchange-loading,.exchange-empty{color:var(--ink-subtle);font-size:var(--fs-sm)}
+.exchange-hidden-note{margin:0 0 11px;font-size:var(--fs-xs);color:var(--ink-subtle);text-align:center}
 .exchange-error{color:var(--danger-ink);font-size:var(--fs-sm)}
-.card-key-box,.card-key-share{display:flex;flex-direction:column;gap:10px;border:1px solid var(--border-strong);border-radius:14px;background:var(--surface-raised);padding:14px 16px}
+.card-key-box,.card-key-share,.card-mcp-approval{display:flex;flex-direction:column;gap:10px;border:1px solid var(--border-strong);border-radius:14px;background:var(--surface-raised);padding:14px 16px}
+.mcp-approval-spec{display:flex;flex-direction:column;gap:7px;padding:9px 11px;border-radius:10px;border:1px solid var(--border);background:var(--surface-subtle)}
+.mcp-approval-row{display:flex;flex-direction:column;gap:4px;font-size:var(--fs-xs);color:var(--muted)}
+.mcp-approval-cmd,.mcp-approval-chips code,.mcp-bundled-shares code{font:500 var(--fs-2xs)/1.35 ui-monospace,'SFMono-Regular',Menlo,monospace;padding:3px 7px;border-radius:6px;background:var(--surface-code-inline);color:var(--ink-soft);overflow-wrap:anywhere}
+.mcp-approval-chips{display:flex;flex-wrap:wrap;gap:5px}
+.mcp-bundled-shares{display:flex;flex-direction:column;gap:7px;padding:9px 11px;border-radius:10px;border:1px dashed var(--accent-border);background:var(--accent-bg);font-size:var(--fs-xs);color:var(--ink-soft)}
+.mcp-bundled-title{font-weight:600;color:var(--heading)}
+.mcp-bundled-shares ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px}
+.mcp-approval-note{margin:0;font-size:var(--fs-xs);color:var(--muted)}
 .key-box-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .key-box-head h3{display:inline-flex;align-items:center;gap:7px;margin:0;color:var(--heading)}
 .key-box-head h3 svg.icon{width:17px;height:17px;color:var(--forest)}

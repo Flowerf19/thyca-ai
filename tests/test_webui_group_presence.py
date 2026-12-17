@@ -98,7 +98,7 @@ const ui = loadScripts([...CHAT_CHAIN, 'thyca/webui/ui/chat/js/app.js'], `
     syncGroupAvatars, setGroupActivity, awayGroupFor, groupPresentIds,
     groupStatusLabel, idleEligible, loadConversation, selectBot, sendTurn,
     handleStreamEvent, updateComposer, answerCardLabel, groupKey, dmKey,
-    syncSolarMotionPause, isSidebarHidden, isSolarMotionPaused, triggerSolarComic,
+    syncSolarMotionPause, isSidebarHidden, isSolarMotionPaused, triggerSolarComic, openInfo,
     get currentConversation() { return currentConversation; },
     set currentConversation(v) { currentConversation = v; },
     get selectedBot() { return selectedBot; },
@@ -602,3 +602,92 @@ def test_collapsed_sidebar_pauses_motion_and_preserves_rail_group_cluster() -> N
     assert out["groupClusterSolarCount"] == 3
     assert out["hiddenState"] == {"sidebarHidden": True, "motionPaused": True, "comicBlocked": True}
     assert out["openState"] == {"sidebarHidden": False, "motionPaused": False}
+
+
+def test_solar_moon_flex_uses_planet_callout_and_drawer_links_profile() -> None:
+    """moons/flex-off uses each planet's own moon count (never Jupiter's 95 for
+    Uranus), respects data-moons=off, mars/phobos-ring never gives ring-brag
+    to ringless planets, and the bot info drawer links straight to Profile."""
+    out = _run_dom(r"""
+        const inter = globalThis.SolarInteractions;
+        const ringApi = globalThis.SolarRingSystem;
+        const makeRig = (planet, { moonsOff = false, ringed = false } = {}) => {
+            const mount = doc.createElement('div');
+            mount.getBoundingClientRect = () => ({ left: 10, top: 20, width: 80, height: 80 });
+            const svg = doc.createElement('svg');
+            if (moonsOff) svg.setAttribute('data-moons', 'off');
+            if (ringed) {
+                const rg = doc.createElement('g');
+                rg.className = 'planet-ring-group';
+                rg.setAttribute('data-ring-enabled', '1');
+                svg.appendChild(rg);
+            }
+            mount.appendChild(svg);
+            doc.body.appendChild(mount);
+            return {
+                getMount: () => mount,
+                getSvg: () => svg,
+                getExpression: () => 'idle',
+                setExpression: () => {},
+                restoreExpression: () => {},
+            };
+        };
+
+        const d1 = inter.createDirector({ manualTimers: true, ringApi, captionsEnabled: true });
+        d1.registerAvatar('sun', makeRig('sun'));
+        d1.registerAvatar('uranus', makeRig('uranus', { ringed: true }));
+        const uranusSummary = d1.trigger('moons/flex-off');
+        const uranusCallouts = [...doc.querySelectorAll('.solar-comic-callout')].map(n => n.textContent);
+        d1.destroy();
+
+        const d2 = inter.createDirector({ manualTimers: true, ringApi, captionsEnabled: true });
+        d2.registerAvatar('sun', makeRig('sun'));
+        d2.registerAvatar('uranus', makeRig('uranus', { moonsOff: true, ringed: true }));
+        const moonsOffSummary = d2.trigger('moons/flex-off');
+        d2.destroy();
+
+        const d3 = inter.createDirector({ manualTimers: true, ringApi, captionsEnabled: true });
+        d3.registerAvatar('mars', makeRig('mars'));
+        d3.registerAvatar('earth', makeRig('earth'));
+        const phobosSummary = d3.trigger('mars/phobos-ring');
+        const phobosCallouts = [...doc.querySelectorAll('.solar-comic-callout')].map(n => n.textContent);
+        d3.destroy();
+
+        seedRoster([
+            { id: 'thyca', name: 'Thyca', system: true },
+            { id: 'web-researcher', name: 'web-researcher', role: 'Research' },
+        ]);
+        const navCalls = [];
+        globalThis.ThycaRouter = {
+            currentPage: () => 'chat',
+            highlightedBot: () => 'thyca',
+            sidebarLabel: (_id, name) => name,
+            navigate: (page, parts) => navCalls.push([page, parts]),
+            dispatch: () => {},
+        };
+        ui.openInfo('web-researcher');
+        const profBtn = doc.querySelector('#bot-drawer-body [data-open-profile="web-researcher"]');
+        const hasProfBtn = Boolean(profBtn);
+        if (profBtn) profBtn.dispatchEvent({ type: 'click', bubbles: true });
+        const drawerClosed = doc.querySelector('#bot-drawer').open === false;
+
+        return {
+            uranusLead: uranusSummary?.source || '',
+            uranusCallouts,
+            moonsOffSummary,
+            phobosCallouts,
+            phobosText: phobosSummary?.text || '',
+            hasProfBtn,
+            drawerClosed,
+            navCalls,
+        };
+    """)
+    assert out["uranusLead"] == "uranus"
+    assert "28 MẶT TRĂNG NÈ! ❄️" in out["uranusCallouts"]
+    assert all("95 MẶT TRĂNG" not in c for c in out["uranusCallouts"])
+    assert out["moonsOffSummary"] is None
+    assert all("NHẪN XỊN KHÔNG" not in c for c in out["phobosCallouts"])
+    assert "earth" not in out["phobosText"]
+    assert out["hasProfBtn"] is True
+    assert out["drawerClosed"] is True
+    assert out["navCalls"] == [["profile", {"search": "?bot=web-researcher", "hash": ""}]]

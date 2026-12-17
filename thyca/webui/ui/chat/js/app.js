@@ -110,12 +110,19 @@ $('#message-list').addEventListener('click', async e => {
     const form = shareDeny.closest('[data-share-approval-form]');
     if (form) void denyKeyShareForm(form);
   }
+  const mcpDeny = e.target.closest('[data-mcp-deny]');
+  if (mcpDeny && !mcpDeny.disabled) {
+    const form = mcpDeny.closest('[data-mcp-approval-form]');
+    if (form) void denyMcpApprovalForm(form);
+  }
 });
 $('#message-list').addEventListener('submit', e => {
   const keyForm = e.target.closest('[data-key-box-form]');
   if (keyForm) { e.preventDefault(); void submitKeyBoxForm(keyForm); return; }
   const shareForm = e.target.closest('[data-share-approval-form]');
-  if (shareForm) { e.preventDefault(); void submitKeyShareForm(shareForm); }
+  if (shareForm) { e.preventDefault(); void submitKeyShareForm(shareForm); return; }
+  const mcpForm = e.target.closest('[data-mcp-approval-form]');
+  if (mcpForm) { e.preventDefault(); void submitMcpApprovalForm(mcpForm); }
 });
 $('#conversation-scroll').addEventListener('scroll', () => $('#to-bottom').hidden = isNearBottom()); $('#to-bottom').onclick = () => toBottom(true);
 

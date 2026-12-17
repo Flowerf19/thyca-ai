@@ -55,24 +55,24 @@ function derivePalette(color, isDark) {
   const darkTheme = isDarkMode(isDark);
   const normalized = rgbToHex(...hexToRgb(color));
   if (darkTheme) {
-    const pale = mix(normalized, '#24201b', 0.86);
-    const paper = mix(normalized, '#2e2922', 0.78);
-    const ink = ensureContrast(mix(normalized, '#f4ebd8', 0.74), pale, paper, 7.0, '#f4ebd8');
-    const muted = ensureContrast(mix(normalized, '#b8ab95', 0.76), pale, paper, 4.7, '#d0c4ae');
-    const mouth = ensureContrast(mix(normalized, '#140f1c', 0.56), normalized, '#ffffff', 3.4, '#1b1824');
-    const darkHex = mix(normalized, '#0e0d12', 0.56);
+    const pale = mix(normalized, '#161a24', 0.84);
+    const paper = mix(normalized, '#1c212e', 0.78);
+    const ink = ensureContrast(mix(normalized, '#ede4d4', 0.74), pale, paper, 7.0, '#ede4d4');
+    const muted = ensureContrast(mix(normalized, '#939fb5', 0.76), pale, paper, 4.7, '#b9c4d6');
+    const mouth = ensureContrast(mix(normalized, '#10141f', 0.56), normalized, '#ffffff', 3.4, '#141925');
+    const darkHex = mix(normalized, '#0b0e14', 0.56);
     return {
       color: normalized,
       ink,
       dark: darkHex,
-      highlight: mix(normalized, '#f5ecd9', 0.25),
-      mid: mix(normalized, '#594e3f', 0.45),
-      border: mix(normalized, '#473e33', 0.62),
-      rule: mix(normalized, '#3b342b', 0.74),
+      highlight: mix(normalized, '#f5eee0', 0.25),
+      mid: mix(normalized, '#3a445b', 0.42),
+      border: mix(normalized, '#2a3142', 0.62),
+      rule: mix(normalized, '#222838', 0.74),
       paper,
       pale,
-      sheet: mix(normalized, '#1f1c17', 0.90),
-      stamp: mix(normalized, '#4a4032', 0.68),
+      sheet: mix(normalized, '#141821', 0.90),
+      stamp: mix(normalized, '#242c3d', 0.68),
       mouth,
       muted,
       eye: '#fffdf7',
@@ -82,24 +82,24 @@ function derivePalette(color, isDark) {
       mutedContrast: contrastRatioHex(muted, pale),
     };
   }
-  const pale = mix(normalized, '#fcf6e8', 0.90);
-  const paper = mix(normalized, '#f8f0dc', 0.80);
-  const ink = ensureContrast(mix(normalized, '#171510', 0.45), pale, paper, 7.0, '#171510');
-  const muted = ensureContrast(mix(normalized, '#5c5243', 0.68), pale, paper, 4.7, '#2d261c');
+  const pale = mix(normalized, '#fcfbf7', 0.90);
+  const paper = mix(normalized, '#f5f0e5', 0.82);
+  const ink = ensureContrast(mix(normalized, '#231f1d', 0.45), pale, paper, 7.0, '#231f1d');
+  const muted = ensureContrast(mix(normalized, '#6f665b', 0.68), pale, paper, 4.7, '#3c3631');
   const mouth = ensureContrast(mix(normalized, '#140f1c', 0.56), normalized, '#ffffff', 3.4, '#1b1824');
-  const darkHex = mix(normalized, '#14171a', 0.48);
+  const darkHex = mix(normalized, '#1c1917', 0.48);
   return {
     color: normalized,
     ink,
     dark: darkHex,
-    highlight: mix(normalized, '#f7ebc8', 0.33),
-    mid: mix(normalized, '#d3c9a5', 0.34),
-    border: mix(normalized, '#dfd2b8', 0.60),
-    rule: mix(normalized, '#f2e8d4', 0.78),
+    highlight: mix(normalized, '#f7f3ea', 0.34),
+    mid: mix(normalized, '#c9bfa9', 0.32),
+    border: mix(normalized, '#ddd5c5', 0.60),
+    rule: mix(normalized, '#ebe4d5', 0.78),
     paper,
     pale,
-    sheet: mix(normalized, '#fff8e9', 0.96),
-    stamp: mix(normalized, '#ebd29a', 0.72),
+    sheet: mix(normalized, '#fcfbf7', 0.96),
+    stamp: mix(normalized, '#e5dccb', 0.72),
     mouth,
     muted,
     eye: '#fffdf7',

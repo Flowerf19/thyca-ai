@@ -95,7 +95,7 @@ def test_ui_classic_scripts_parse() -> None:
         src = js.read_text(encoding="utf-8")
         assert not src.lstrip().startswith(("import ", "export ")), js.name
         result = subprocess.run(
-            ["node", "-e", f"new Function({json.dumps(src)})"],
+            ["node", "--check", str(js)],
             capture_output=True, text=True,
         )
         if result.returncode:
@@ -467,9 +467,9 @@ def test_trace_page_structure() -> None:
         (".dashboard-shell .tl-user", ("border-radius:14px 14px 3px 14px", "background:var(--surface-pill)")),
         (".message-user", ("border-radius:14px 14px 3px 14px", "background:var(--surface-pill)")),
         (".dashboard-shell .tl-byline", ("var(--bot-ink,var(--forest))", "var(--serif)")),
-        (".message-byline", ("var(--bot-ink,var(--forest))", "var(--serif)")),
+        (".message-byline", ("var(--bot-ink,var(--forest))", "var(--sans)")),
         (".dashboard-shell .tl-body", ("var(--serif)", "color:var(--ink-body)")),
-        (".live-copy", ("var(--serif)", "color:var(--ink-body)")),
+        (".live-copy", ("var(--sans)", "color:var(--ink-body)")),
     ):
         sheet = dashboard_css if sel.startswith(".dashboard-shell") else chat
         assert re_block(sheet, sel, *needles), sel
@@ -565,7 +565,8 @@ def test_shared_sidebar_renders_team_and_groups() -> None:
     assert 'id="team-shared-create"' in shell
     assert "if(teamSharedCreate)" in sidebar
 
-    assert "$('#team-bot-list').addEventListener('click'" in sidebar
+    assert "$('#team-bot-list')?.addEventListener('click'" in sidebar
+    assert "$('#team-bot-list-right')?.addEventListener('click'" in sidebar
     assert "[data-group]" in sidebar
     assert "selectBot(b.id)" in sidebar
     assert "loadConversation(groupKey(g.id)" in sidebar

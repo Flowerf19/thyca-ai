@@ -821,11 +821,19 @@ function loadConversation(id, botId) {
 }
 function labelProfileLinks() {
   if (!ctx.isActive()) return;
-  for (const button of [...ctx.sidebar.querySelectorAll('[data-action="select"]')]) {
+  const rightWing = document.querySelector('#chat-sidebar-right');
+  const buttons = [
+    ...(ctx.sidebar?.querySelectorAll('[data-action="select"]') || []),
+    ...(rightWing?.querySelectorAll('[data-action="select"]') || []),
+  ];
+  for (const button of buttons) {
     const bot = getBot(button.dataset.botId); if (bot) button.setAttribute('aria-label', `Hồ sơ của ${bot.name}`);
   }
 }
-new MutationObserver(labelProfileLinks).observe(ctx.sidebar, { childList: true, subtree: true });
+const profileLinkObserver = new MutationObserver(labelProfileLinks);
+profileLinkObserver.observe(ctx.sidebar, { childList: true, subtree: true });
+const rightWingNav = document.querySelector('#chat-sidebar-right');
+if (rightWingNav) profileLinkObserver.observe(rightWingNav, { childList: true, subtree: true });
 function initAdvancedState() {
   const adv = $('#model-advanced');
   if (adv) adv.open = false;

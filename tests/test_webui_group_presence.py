@@ -98,6 +98,7 @@ const ui = loadScripts([...CHAT_CHAIN, 'thyca/webui/ui/chat/js/app.js'], `
     syncGroupAvatars, setGroupActivity, awayGroupFor, groupPresentIds,
     groupStatusLabel, idleEligible, loadConversation, selectBot, sendTurn,
     handleStreamEvent, updateComposer, answerCardLabel, groupKey, dmKey,
+    syncSolarMotionPause, isSidebarHidden, isSolarMotionPaused, triggerSolarComic,
     get currentConversation() { return currentConversation; },
     set currentConversation(v) { currentConversation = v; },
     get selectedBot() { return selectedBot; },
@@ -148,9 +149,9 @@ def test_real_dom_group_single_presence_and_dm_isolation() -> None:
 
         const idleClosed = {
             m7PersonalAway: doc.querySelector('#bot-march7th').dataset.away,
-            m7PersonalLive: !doc.querySelector('#bot-march7th .card-stage').innerHTML.includes('away-silhouette-shape'),
-            g1HasEmptySeats: doc.querySelector(`[data-group="${G1}"] .card-stage`).innerHTML.includes('group-seat-empty'),
-            g1LiveFaces: doc.querySelectorAll(`[data-group="${G1}"] .card-stage .char-face`).length,
+            m7PersonalLive: !doc.querySelector('#bot-march7th .card-stage').innerHTML.includes('away-orbit-svg'),
+            g1HasEmptySeats: doc.querySelector(`[data-group="${G1}"] .card-stage`).innerHTML.includes('group-slot-empty'),
+            g1LiveFaces: doc.querySelectorAll(`[data-group="${G1}"] .card-stage svg.solar-avatar`).length,
         };
 
         globalThis.fetch = async (url) => {
@@ -165,9 +166,9 @@ def test_real_dom_group_single_presence_and_dm_isolation() -> None:
             m7PersonalAway: doc.querySelector('#bot-march7th').dataset.away,
             m7Footer: doc.querySelector('#bot-march7th .info-label').textContent,
             m7HasPill: Boolean(doc.querySelector('#bot-march7th .away-pill')),
-            m7Sil: doc.querySelector('#bot-march7th .card-stage').innerHTML.includes('away-silhouette-shape'),
-            g1LiveFaces: doc.querySelectorAll(`[data-group="${G1}"] .card-stage .char-face`).length,
-            g2LiveFaces: doc.querySelectorAll(`[data-group="${G2}"] .card-stage .char-face`).length,
+            m7Sil: doc.querySelector('#bot-march7th .card-stage').innerHTML.includes('away-orbit-svg'),
+            g1LiveFaces: doc.querySelectorAll(`[data-group="${G1}"] .card-stage svg.solar-avatar`).length,
+            g2LiveFaces: doc.querySelectorAll(`[data-group="${G2}"] .card-stage svg.solar-avatar`).length,
             idleEligibleAway: ui.idleEligible(ui.getBot('march7th')),
         };
 
@@ -204,9 +205,9 @@ def test_real_dom_group_single_presence_and_dm_isolation() -> None:
         await ui.selectBot('thyca');
         const returnedToDm = {
             m7AwayAfterReturn: doc.querySelector('#bot-march7th').dataset.away,
-            m7LiveAfterReturn: !doc.querySelector('#bot-march7th .card-stage').innerHTML.includes('away-silhouette-shape'),
-            g1LiveAfterReturn: doc.querySelectorAll(`[data-group="${G1}"] .card-stage .char-face`).length,
-            sReturnedAnim: doc.querySelector('#bot-searcher .crew-avatar').classList.contains('just-returned'),
+            m7LiveAfterReturn: !doc.querySelector('#bot-march7th .card-stage').innerHTML.includes('away-orbit-svg'),
+            g1LiveAfterReturn: doc.querySelectorAll(`[data-group="${G1}"] .card-stage svg.solar-avatar`).length,
+            sReturnedAnim: doc.querySelector('#bot-searcher .solar-host').classList.contains('just-returned'),
         };
 
         return { idleClosed, openedIdle, priorityCheck, dmBusyIsolated, doneLatchCanEnterG1, returnedToDm };
@@ -257,18 +258,18 @@ def test_real_dom_away_survives_render_team_without_preview_poison() -> None:
         ui.selectedBot = 'thyca';
         ui.setGroupActivity(G1, 'coder');
         ui.renderTeam();
-        const avDuring = doc.querySelector('#bot-coder .card-stage .crew-avatar');
+        const avDuring = doc.querySelector('#bot-coder .card-stage .solar-host');
         const during = {
             hasPreview: avDuring.classList.contains('expression-preview'),
             away: avDuring.dataset.away,
-            sil: avDuring.innerHTML.includes('away-silhouette-shape'),
+            sil: avDuring.innerHTML.includes('away-orbit-svg'),
         };
         ui.setGroupActivity(null);
-        const avAfter = doc.querySelector('#bot-coder .card-stage .crew-avatar');
+        const avAfter = doc.querySelector('#bot-coder .card-stage .solar-host');
         const after = {
             hasPreview: avAfter.classList.contains('expression-preview'),
             away: avAfter.dataset.away,
-            sil: avAfter.innerHTML.includes('away-silhouette-shape'),
+            sil: avAfter.innerHTML.includes('away-orbit-svg'),
             returned: avAfter.classList.contains('just-returned'),
         };
         return { during, after };
@@ -474,3 +475,130 @@ def test_real_dom_group_mentions_a2a_cleanup_paused_first_and_dm_mentions() -> N
         "peer": None,
         "transcriptHasThyca": True,
     }
+
+
+def test_real_dom_ecliptic_group_cap_and_two_wing_overflow() -> None:
+    """Ecliptic straight group rows order astronomically from Sun with no orbit
+    lines, cap at 5 priority members + +N badge for 6-10 member groups, and
+    progressive wings hide the right column until left capacity overflows >=1280px."""
+    out = _run_dom(r"""
+        seedRoster([
+            { id: 'thyca', name: 'Thyca', system: true },
+            { id: 'coder', name: 'Coder' },
+            { id: 'researcher', name: 'Researcher' },
+            { id: 'debugger', name: 'Debugger' },
+            { id: 'architect', name: 'Architect' },
+            { id: 'ops', name: 'Ops' },
+            { id: 'scribe', name: 'Scribe' },
+            { id: 'writer', name: 'Writer' },
+        ]);
+        const G7 = 'group-dddddddddddddddddddddddddddddddd';
+        ui.groups.push({
+            id: G7,
+            title: 'Đội Hệ Mặt Trời',
+            bots: ['scribe', 'ops', 'researcher', 'debugger', 'coder', 'writer', 'thyca'],
+            subtitle: '7 người bạn',
+        });
+        ui.currentConversation = 'dm:thyca';
+        ui.selectedBot = 'thyca';
+
+        globalThis.innerWidth = 1440;
+        globalThis.innerHeight = 760;
+        ui.renderTeam();
+        const wideOverflow = {
+            rightWingAttr: doc.querySelector('.notebook-shell').dataset.rightWing,
+            leftCount: doc.querySelector('#team-bot-list').children.length,
+            rightCount: doc.querySelector('#team-bot-list-right').children.length,
+            totalCards: doc.querySelector('#team-bot-list').children.length + doc.querySelector('#team-bot-list-right').children.length,
+        };
+
+        ui.setGroupActivity(G7, 'scribe');
+        const groupStage = doc.querySelector(`[data-group="${G7}"] .card-stage`);
+        const slots = [...groupStage.querySelectorAll('.group-slot')];
+        const planets = slots.map(s => s.dataset.planet);
+        const speakerSlot = groupStage.querySelector('.group-slot.is-speaker');
+        const moreBadge = groupStage.querySelector('.group-slot-more')?.textContent || '';
+        const hasOrbitLine = groupStage.innerHTML.includes('away-orbit');
+
+        globalThis.innerWidth = 1024;
+        ui.renderTeam();
+        const narrowCollapsed = {
+            rightWingAttr: doc.querySelector('.notebook-shell').dataset.rightWing,
+            leftCount: doc.querySelector('#team-bot-list').children.length,
+            rightCount: doc.querySelector('#team-bot-list-right').children.length,
+        };
+
+        ui.bots.length = 2;
+        ui.groups.length = 0;
+        globalThis.innerWidth = 1440;
+        ui.renderTeam();
+        const fewBotsOneWing = {
+            rightWingAttr: doc.querySelector('.notebook-shell').dataset.rightWing,
+            leftCount: doc.querySelector('#team-bot-list').children.length,
+            rightCount: doc.querySelector('#team-bot-list-right').children.length,
+        };
+
+        return {
+            wideOverflow,
+            slotCount: slots.length,
+            planets,
+            speakerId: speakerSlot?.dataset?.memberId || '',
+            moreBadge,
+            hasOrbitLine,
+            narrowCollapsed,
+            fewBotsOneWing,
+        };
+    """)
+    assert out["wideOverflow"]["rightWingAttr"] == "true"
+    assert out["wideOverflow"]["leftCount"] >= 3
+    assert out["wideOverflow"]["rightCount"] >= 1
+    assert out["wideOverflow"]["totalCards"] == 9
+    assert out["slotCount"] == 5
+    assert out["planets"][0] == "sun"
+    assert out["speakerId"] == "scribe"
+    assert out["moreBadge"] == "+2"
+    assert out["hasOrbitLine"] is False
+    assert out["narrowCollapsed"] == {"rightWingAttr": "false", "leftCount": 9, "rightCount": 0}
+    assert out["fewBotsOneWing"] == {"rightWingAttr": "false", "leftCount": 2, "rightCount": 0}
+
+
+def test_collapsed_sidebar_pauses_motion_and_preserves_rail_group_cluster() -> None:
+    """Collapsing the bot sidebar pauses avatar motion/comics immediately, and
+    away updates never overwrite mini planets inside the header group cluster."""
+    out = _run_dom(r"""
+        seedRoster([
+            { id: 'thyca', name: 'Thyca', system: true },
+            { id: 'coder', name: 'Coder' },
+            { id: 'researcher', name: 'Researcher' },
+        ]);
+        const G1 = 'group-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
+        ui.groups.push({ id: G1, title: 'Nhóm Solar', bots: ['thyca', 'coder', 'researcher'], subtitle: '3 người bạn' });
+        ui.currentConversation = 'dm:thyca';
+        ui.selectedBot = 'thyca';
+        ui.renderTeam();
+        ui.setGroupActivity(G1, 'coder');
+
+        const groupClusterAwayCount = [...doc.querySelectorAll('#rail-avatar-list .rail-group .group-mini-member .solar-host')]
+            .filter(el => el.dataset.away === 'group' || el.innerHTML.includes('away-orbit-svg')).length;
+        const groupClusterSolarCount = doc.querySelectorAll('#rail-avatar-list .rail-group .group-mini-member svg.solar-avatar').length;
+
+        const shell = doc.querySelector('.notebook-shell');
+        shell.dataset.sidebarCollapsed = 'true';
+        ui.syncSolarMotionPause();
+        const hiddenState = {
+            sidebarHidden: ui.isSidebarHidden(),
+            motionPaused: ui.isSolarMotionPaused(),
+            comicBlocked: ui.triggerSolarComic() === null,
+        };
+        shell.dataset.sidebarCollapsed = 'false';
+        ui.syncSolarMotionPause();
+        const openState = {
+            sidebarHidden: ui.isSidebarHidden(),
+            motionPaused: ui.isSolarMotionPaused(),
+        };
+        return { groupClusterAwayCount, groupClusterSolarCount, hiddenState, openState };
+    """)
+    assert out["groupClusterAwayCount"] == 0
+    assert out["groupClusterSolarCount"] == 3
+    assert out["hiddenState"] == {"sidebarHidden": True, "motionPaused": True, "comicBlocked": True}
+    assert out["openState"] == {"sidebarHidden": False, "motionPaused": False}

@@ -117,26 +117,29 @@ function botHasRun(id) {
 }
 
 function normalizeBot(card, index) {
-  const hex = localStorage.getItem('thyca.tint.' + card.id)
+  const dark = isDarkThemeActive();
+  const seed = { id: card.id, system: card.system === true };
+  const planet = typeof planetFor === 'function' ? planetFor(seed) : (card.system === true || card.id === 'thyca' ? 'sun' : 'earth');
+  const ringEnabled = typeof ringEnabledFor === 'function' ? ringEnabledFor(seed, planet) : (planet === 'saturn' || planet === 'uranus');
+  const moonsEnabled = typeof moonsEnabledFor === 'function' ? moonsEnabledFor(seed, planet) : !['sun', 'mercury', 'venus'].includes(planet);
+  const savedHex = localStorage.getItem('thyca.tint.' + card.id);
+  const validSaved = savedHex && /^#[a-f0-9]{6}$/i.test(savedHex) ? savedHex : null;
+  const hex = validSaved
+    || (typeof planetAccentHex === 'function' ? planetAccentHex(planet, dark) : null)
     || TINT_HEX[card.tint]
     || TINT_HEX[TINT_ORDER[index % TINT_ORDER.length]];
-  const shapeRaw = localStorage.getItem('thyca.shape.' + card.id);
-  const shape = (typeof CREW_IDS !== 'undefined' && CREW_IDS.includes(shapeRaw)) ? shapeRaw : null;
-  const themeRaw = localStorage.getItem('thyca.theme.' + card.id);
-  const theme = (typeof THEME_IDS !== 'undefined' && THEME_IDS.includes(themeRaw)) ? themeRaw : null;
-  const accRaw = localStorage.getItem('thyca.acc.' + card.id);
-  const accessory = (typeof ACCESSORY_IDS !== 'undefined' && ACCESSORY_IDS.includes(accRaw)) ? accRaw : null;
   return {
     id: card.id,
     name: card.name || card.id,
     role: card.role || '',
     description: card.description || '',
     color: hex,
+    customColor: Boolean(validSaved),
     tint: card.tint || 'accent',
-    shape,
-    theme,
-    accessory,
-    palette: derivePalette(hex, isDarkThemeActive()),
+    planet,
+    ringEnabled,
+    moonsEnabled,
+    palette: derivePalette(hex, dark),
     state: botStateFrom(card),
     roomId: card.agent_status?.room_id || null,
     waitingOn: card.agent_status?.waiting_on || null,
@@ -165,6 +168,9 @@ function normalizeBot(card, index) {
 function refreshAllBotPalettes() {
   const dark = isDarkThemeActive();
   bots.forEach(b => {
+    if (!b.customColor && typeof planetAccentHex === 'function' && typeof planetFor === 'function') {
+      b.color = planetAccentHex(planetFor(b), dark);
+    }
     b.palette = derivePalette(b.color, dark);
     if (typeof document !== 'undefined' && document.querySelectorAll && typeof paletteStyle === 'function') {
       const styleStr = paletteStyle(b);
@@ -346,7 +352,7 @@ async function syncRoster() {
     const cur = getBot(raw.id);
     if (!cur) { bots.push(normalizeBot(raw, i)); changed = true; return; }
     const next = normalizeBot(raw, i);
-    ['name', 'role', 'description', 'color', 'tint', 'shape', 'theme', 'accessory', 'palette', 'capabilities', 'persona', 'tools', 'memory', 'system', 'model', 'bash', 'schedule', 'roomId', 'waitingOn'].forEach(k => { cur[k] = next[k]; });
+    ['name', 'role', 'description', 'color', 'customColor', 'tint', 'planet', 'ringEnabled', 'moonsEnabled', 'palette', 'capabilities', 'persona', 'tools', 'memory', 'system', 'model', 'bash', 'schedule', 'roomId', 'waitingOn'].forEach(k => { cur[k] = next[k]; });
     if (!botHasRun(cur.id)) { cur.state = next.state; cur.summary = next.summary; cur.elapsed = next.elapsed; }
   });
   for (let i = bots.length - 1; i >= 0; i--) if (!ids.has(bots[i].id)) { bots.splice(i, 1); changed = true; }

@@ -47,7 +47,7 @@
 .empty-note strong{display:block;font:500 var(--fs-xl) var(--serif);color:var(--heading);margin-bottom:6px}
 .paper-card.bot-scope-card,#memory-scope-card{padding:12px 16px}
 .bot-scope,.mem-scope{display:flex;align-items:center;flex-wrap:wrap;gap:10px 14px}
-.bot-scope .crew-avatar,.bot-scope .id-chip,.mem-scope .crew-avatar{width:42px;height:42px;flex-shrink:0}
+.bot-scope .solar-host,.bot-scope .id-chip,.mem-scope .solar-host{width:42px;height:42px;flex-shrink:0}
 .bot-scope-main,.mem-scope-main{flex:1 1 160px;min-width:0}
 .bot-scope-name,.mem-scope-name{margin:0;color:var(--heading)}
 .bot-scope-role,.mem-scope-role{color:var(--ink-subtle);font-weight:400;font-size:var(--fs-sm)}

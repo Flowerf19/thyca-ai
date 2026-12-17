@@ -103,6 +103,7 @@ function renderErrorCard(card, answered, botId) {
 const decidedConsents = new Set();
 const resolvedKeyRequests = new Map();
 const resolvedShareRequests = new Map();
+const resolvedMcpRequests = new Map();
 function parseKeyTargets(raw) {
   return String(raw || '').split(/[\s,]+/).map(s => s.trim()).filter(Boolean);
 }
@@ -164,32 +165,127 @@ function renderKeyShareCard(card, botId) {
     </form>
   </section>`;
 }
+function renderMcpApprovalCard(card, botId) {
+  const reqId = String(card.request_id || '');
+  const proposer = String(card.proposer_bot_id || botId || '');
+  const target = String(card.target_bot_id || proposer || '');
+  const action = card.action === 'remove' ? 'remove' : 'upsert';
+  const serverName = String(card.server_name || '');
+  const command = String(card.command || '');
+  const args = Array.isArray(card.args) ? card.args : [];
+  const envObj = card.env && typeof card.env === 'object' ? card.env : {};
+  const bundled = Array.isArray(card.bundled_shares) ? card.bundled_shares : [];
+  const reason = String(card.reason || '');
+  const resolved = resolvedMcpRequests.get(reqId) || null;
+  const state = resolved?.status || '';
+  const targetLabel = peerDisplayName(target);
+  const headIcon = bundled.length ? icon('key') : icon('spark');
+  const headTitle = action === 'remove'
+    ? `Gỡ MCP “${serverName}” khỏi ${targetLabel}`
+    : `Gắn MCP “${serverName}” cho ${targetLabel}`;
+
+  if (state === 'approved') {
+    const srvStatus = resolved?.result?.server_status || null;
+    const shareNote = bundled.length
+      ? ` · kèm chia sẻ ${bundled.map(s => escapeHTML(String(s.handle || ''))).join(', ')}`
+      : '';
+    let detailMsg;
+    if (action === 'remove') {
+      detailMsg = `Đã gỡ MCP riêng <code>${escapeHTML(serverName)}</code> khỏi ${escapeHTML(targetLabel)}.`;
+    } else if (srvStatus && srvStatus.live) {
+      detailMsg = `Đã gắn và chạy MCP <code>${escapeHTML(serverName)}</code> cho ${escapeHTML(targetLabel)} (${Number(srvStatus.toolCount || 0)} tool)${shareNote}.`;
+    } else if (srvStatus && srvStatus.status) {
+      detailMsg = `Đã lưu MCP <code>${escapeHTML(serverName)}</code> cho ${escapeHTML(targetLabel)} (trạng thái: ${escapeHTML(String(srvStatus.status))})${shareNote}.`;
+    } else {
+      detailMsg = `Đã phê duyệt MCP <code>${escapeHTML(serverName)}</code> cho ${escapeHTML(targetLabel)}${shareNote}.`;
+    }
+    return `<section class="user-card card-mcp-approval is-resolved" data-mcp-request-id="${escapeHTML(reqId)}" data-mcp-proposer="${escapeHTML(proposer)}" aria-label="${escapeHTML(headTitle)}"><header class="key-box-head"><h3>${headIcon}<span>${escapeHTML(headTitle)}</span></h3><code class="key-handle-badge">mcp:${escapeHTML(serverName)}</code></header><p class="key-box-resolved is-ok">${detailMsg}</p></section>`;
+  }
+  if (state === 'denied' || state === 'cancelled') {
+    const msg = state === 'cancelled' ? 'Đề xuất cấu hình MCP riêng này đã bị hủy.' : 'Đã từ chối đề xuất cấu hình MCP riêng này.';
+    return `<section class="user-card card-mcp-approval is-resolved" data-mcp-request-id="${escapeHTML(reqId)}" data-mcp-proposer="${escapeHTML(proposer)}" aria-label="${escapeHTML(headTitle)}"><header class="key-box-head"><h3>${headIcon}<span>${escapeHTML(headTitle)}</span></h3><code class="key-handle-badge">mcp:${escapeHTML(serverName)}</code></header><p class="key-box-resolved is-denied">${msg}</p></section>`;
+  }
+
+  const cmdLine = [command, ...args].filter(Boolean).join(' ');
+  const envEntries = Object.entries(envObj);
+  const envHtml = envEntries.length
+    ? `<div class="mcp-approval-row"><span>Biến môi trường</span><div class="mcp-approval-chips">${envEntries.map(([k, v]) => `<code>${escapeHTML(k)}=${escapeHTML(String(v || ''))}</code>`).join('')}</div></div>`
+    : '';
+  const configHtml = action === 'upsert'
+    ? `<div class="mcp-approval-spec"><div class="mcp-approval-row"><span>Lệnh chạy</span><code class="mcp-approval-cmd">${escapeHTML(cmdLine)}</code></div>${envHtml}</div>`
+    : '';
+  const defaultTtl = bundled.find(s => Number.isInteger(s.ttl_seconds) && s.ttl_seconds > 0)?.ttl_seconds;
+  const ttlStr = Number.isInteger(defaultTtl) && defaultTtl > 0 ? String(defaultTtl) : '';
+  const presetTtls = new Set(['', '900', '3600', '28800', '86400', '604800']);
+  const customTtlOpt = ttlStr && !presetTtls.has(ttlStr)
+    ? `<option value="${escapeHTML(ttlStr)}" selected>${escapeHTML(ttlStr)} giây (đề xuất)</option>`
+    : '';
+  const shareHtml = bundled.length
+    ? `<div class="mcp-bundled-shares"><span class="mcp-bundled-title">Kèm cấp quyền dùng chìa khóa (chỉ dùng, không xem/chia sẻ lại)</span><ul>${bundled.map(s => `<li><code>${escapeHTML(String(s.handle || ''))}</code> → <strong>${escapeHTML(targetLabel)}</strong> · <code>${escapeHTML((Array.isArray(s.targets) ? s.targets : []).join(', '))}</code></li>`).join('')}</ul><label class="key-box-field"><span>Thời hạn chia sẻ khóa</span><select data-mcp-ttl><option value=""${ttlStr === '' ? ' selected' : ''}>Theo khóa gốc</option>${customTtlOpt}<option value="900"${ttlStr === '900' ? ' selected' : ''}>15 phút</option><option value="3600"${ttlStr === '3600' ? ' selected' : ''}>1 giờ</option><option value="28800"${ttlStr === '28800' ? ' selected' : ''}>8 giờ</option><option value="86400"${ttlStr === '86400' ? ' selected' : ''}>24 giờ</option><option value="604800"${ttlStr === '604800' ? ' selected' : ''}>7 ngày</option></select></label></div>`
+    : '';
+  const warnText = action === 'remove'
+    ? `Phê duyệt sẽ xóa máy chủ MCP "${serverName}" khỏi hồ sơ của ${targetLabel} và dừng tiến trình liên quan.`
+    : `Phê duyệt sẽ lưu cấu hình vào MCP riêng của ${targetLabel} và chạy lệnh trên máy này.`;
+  const approveLabel = action === 'remove'
+    ? 'Xác nhận gỡ MCP'
+    : (bundled.length ? 'Duyệt chia sẻ & kích hoạt MCP' : 'Duyệt & kích hoạt MCP');
+  return `<section class="user-card card-mcp-approval" data-mcp-request-id="${escapeHTML(reqId)}" data-mcp-proposer="${escapeHTML(proposer)}" aria-label="${escapeHTML(headTitle)}">
+    <header class="key-box-head"><h3>${headIcon}<span>${escapeHTML(headTitle)}?</span></h3><code class="key-handle-badge">mcp:${escapeHTML(serverName)}</code></header>
+    ${reason ? `<p class="card-sub">${escapeHTML(reason)}</p>` : ''}
+    ${configHtml}
+    ${shareHtml}
+    <p class="mcp-approval-note">${escapeHTML(warnText)}</p>
+    <form class="key-box-form" data-mcp-approval-form data-request-id="${escapeHTML(reqId)}" data-proposer-id="${escapeHTML(proposer)}" data-target-id="${escapeHTML(target)}" data-server-name="${escapeHTML(serverName)}" data-action="${escapeHTML(action)}" data-bundled-handles="${escapeHTML(bundled.map(s => String(s.handle || '')).join(','))}" novalidate>
+      <p class="key-box-status" data-mcp-status role="status" hidden></p>
+      <div class="key-box-actions"><button type="submit" class="primary-action" data-mcp-approve>${approveLabel}</button><button type="button" class="quiet-button" data-mcp-deny>Từ chối</button></div>
+    </form>
+  </section>`;
+}
 async function hydrateKeyBoxStates(detail) {
   const owner = detail && detail.kind === 'dm' ? detail.bot_id : null;
   const sid = currentConversation;
   if (!owner) return;
-  const hasKeyCard = Array.isArray(detail?.messages) && detail.messages.some(m => {
+  const msgs = Array.isArray(detail?.messages) ? detail.messages : [];
+  const hasKeyCard = msgs.some(m => {
     const t = m?.meta?.kind === 'card' ? m?.meta?.card?.type : '';
     return t === 'key_box' || t === 'key_share_approval';
   });
-  if (!hasKeyCard) return;
+  const hasMcpCard = msgs.some(m => m?.meta?.kind === 'card' && m?.meta?.card?.type === 'mcp_approval');
+  if (!hasKeyCard && !hasMcpCard) return;
   const list = $('#message-list');
   if (!list) return;
-  let data;
-  try { data = await getJson(`/api/bots/${encodeURIComponent(owner)}/keys`); }
-  catch { return; }
-  if (currentConversation !== sid || !data) return;
+  const [keysRes, mcpRes] = await Promise.allSettled([
+    hasKeyCard ? getJson(`/api/bots/${encodeURIComponent(owner)}/keys`) : Promise.resolve(null),
+    hasMcpCard ? getJson(`/api/bots/${encodeURIComponent(owner)}/mcp`) : Promise.resolve(null),
+  ]);
+  if (currentConversation !== sid) return;
   let changed = false;
-  for (const [reqId, st] of Object.entries(data.request_states || {})) {
-    if (st && st !== 'waiting' && resolvedKeyRequests.get(reqId) !== st) {
-      resolvedKeyRequests.set(reqId, st);
-      changed = true;
+  const keyData = keysRes.status === 'fulfilled' ? keysRes.value : null;
+  if (keyData) {
+    for (const [reqId, st] of Object.entries(keyData.request_states || {})) {
+      if (st && st !== 'waiting' && resolvedKeyRequests.get(reqId) !== st) {
+        resolvedKeyRequests.set(reqId, st);
+        changed = true;
+      }
+    }
+    for (const [reqId, st] of Object.entries(keyData.share_request_states || {})) {
+      if (st && st !== 'waiting' && resolvedShareRequests.get(reqId) !== st) {
+        resolvedShareRequests.set(reqId, st);
+        changed = true;
+      }
     }
   }
-  for (const [reqId, st] of Object.entries(data.share_request_states || {})) {
-    if (st && st !== 'waiting' && resolvedShareRequests.get(reqId) !== st) {
-      resolvedShareRequests.set(reqId, st);
-      changed = true;
+  const mcpData = mcpRes.status === 'fulfilled' ? mcpRes.value : null;
+  if (mcpData) {
+    for (const [reqId, info] of Object.entries(mcpData.request_states || {})) {
+      const st = info && typeof info === 'object' ? info.status : '';
+      if (st && st !== 'waiting') {
+        const prev = resolvedMcpRequests.get(reqId);
+        if (!prev || prev.status !== st) {
+          resolvedMcpRequests.set(reqId, { status: st, result: info.result || null });
+          changed = true;
+        }
+      }
     }
   }
   if (changed && Array.isArray(detail.messages)) {
@@ -321,6 +417,78 @@ async function denyKeyShareForm(form) {
     return false;
   }
 }
+async function submitMcpApprovalForm(form) {
+  const reqId = form.dataset.requestId || '';
+  const proposer = form.dataset.proposerId || '';
+  const target = form.dataset.targetId || proposer;
+  const serverName = form.dataset.serverName || '';
+  const action = form.dataset.action === 'remove' ? 'remove' : 'upsert';
+  const handles = (form.dataset.bundledHandles || '').split(',').filter(Boolean).map(handle => ({ handle }));
+  const cardEl = form.closest('.card-mcp-approval');
+  const ttlEl = cardEl?.querySelector('[data-mcp-ttl]');
+  const statusEl = form.querySelector('[data-mcp-status]');
+  const ttlSeconds = ttlEl && ttlEl.value ? Number(ttlEl.value) : null;
+  const controls = [...(cardEl || form).querySelectorAll('input, select, button')];
+  controls.forEach(c => { c.disabled = true; });
+  if (statusEl) { statusEl.textContent = 'Đang áp dụng cấu hình MCP…'; statusEl.className = 'key-box-status'; statusEl.hidden = false; }
+  try {
+    const payload = { request_id: reqId };
+    if (ttlEl) payload.ttl_seconds = ttlSeconds;
+    const res = await postJson(`/api/bots/${encodeURIComponent(proposer)}/mcp/approve`, payload);
+    resolvedMcpRequests.set(reqId, { status: 'approved', result: { server_status: res.server_status || null } });
+    if (cardEl) {
+      cardEl.outerHTML = renderMcpApprovalCard({
+        request_id: reqId,
+        proposer_bot_id: proposer,
+        target_bot_id: target,
+        server_name: serverName,
+        action,
+        bundled_shares: handles,
+      }, proposer);
+    }
+    if (typeof scheduleRosterSync === 'function') scheduleRosterSync();
+    toast(action === 'remove'
+      ? `Đã gỡ MCP riêng “${serverName}” khỏi ${peerDisplayName(target)}.`
+      : `Đã kích hoạt MCP riêng “${serverName}” cho ${peerDisplayName(target)}.`);
+    return true;
+  } catch (err) {
+    controls.forEach(c => { c.disabled = false; });
+    if (statusEl) { statusEl.textContent = err?.message || 'Không phê duyệt được cấu hình MCP.'; statusEl.className = 'key-box-status is-error'; statusEl.hidden = false; }
+    return false;
+  }
+}
+async function denyMcpApprovalForm(form) {
+  const reqId = form.dataset.requestId || '';
+  const proposer = form.dataset.proposerId || '';
+  const target = form.dataset.targetId || proposer;
+  const serverName = form.dataset.serverName || '';
+  const action = form.dataset.action === 'remove' ? 'remove' : 'upsert';
+  const handles = (form.dataset.bundledHandles || '').split(',').filter(Boolean).map(handle => ({ handle }));
+  const cardEl = form.closest('.card-mcp-approval');
+  const statusEl = form.querySelector('[data-mcp-status]');
+  const controls = [...(cardEl || form).querySelectorAll('input, select, button')];
+  controls.forEach(c => { c.disabled = true; });
+  try {
+    await postJson(`/api/bots/${encodeURIComponent(proposer)}/mcp/deny`, { request_id: reqId });
+    resolvedMcpRequests.set(reqId, { status: 'denied', result: null });
+    if (cardEl) {
+      cardEl.outerHTML = renderMcpApprovalCard({
+        request_id: reqId,
+        proposer_bot_id: proposer,
+        target_bot_id: target,
+        server_name: serverName,
+        action,
+        bundled_shares: handles,
+      }, proposer);
+    }
+    toast('Đã từ chối đề xuất MCP riêng.');
+    return true;
+  } catch (err) {
+    controls.forEach(c => { c.disabled = false; });
+    if (statusEl) { statusEl.textContent = err?.message || 'Thao tác thất bại.'; statusEl.className = 'key-box-status is-error'; statusEl.hidden = false; }
+    return false;
+  }
+}
 function consentKeyOf(card) {
   const pf = card && typeof card === 'object' ? card.private_followup : null;
   if (!pf || typeof pf !== 'object' || !pf.pending_id) return '';
@@ -337,7 +505,9 @@ function cardArticle(m, detail, time, userAfter) {
       ? renderKeyBoxCard(card, botId)
       : card.type === 'key_share_approval'
         ? renderKeyShareCard(card, botId)
-        : renderQuestionCard(card, answered, botId);
+        : card.type === 'mcp_approval'
+          ? renderMcpApprovalCard(card, botId)
+          : renderQuestionCard(card, answered, botId);
   const content = typeof m.content === 'string' ? m.content.trim() : '';
   const lead = content && content !== String(card.title || '').trim() ? contentHtml(m.content) : '';
   return assistantMessage(botId, lead + body, time, names);
@@ -361,7 +531,8 @@ function renderTranscript(detail) {
     const card = m.meta?.card;
     if (m.meta?.kind === 'card' && card && typeof card === 'object'
         && (card.type === 'question' || card.type === 'error'
-            || card.type === 'key_box' || card.type === 'key_share_approval')) {
+            || card.type === 'key_box' || card.type === 'key_share_approval'
+            || card.type === 'mcp_approval')) {
       const userAfter = messages.slice(i + 1).some(next => next && next.role === 'user');
       nodes.push(stamp(cardArticle(m, detail, time, userAfter), m.ts));
       continue;
@@ -445,7 +616,13 @@ async function openExchangeModal(ownerId, partnerId) {
     body.innerHTML = '<p class="exchange-empty">Chưa có tin nhắn nào được ghi.</p>';
     return;
   }
-  body.innerHTML = thread.map(row => {
+  const EXCHANGE_VISIBLE_LIMIT = 3;
+  const visible = thread.slice(-EXCHANGE_VISIBLE_LIMIT);
+  const hiddenCount = Math.max(0, thread.length - visible.length);
+  const hiddenNote = hiddenCount > 0
+    ? `<p class="exchange-hidden-note">Chỉ hiện ${EXCHANGE_VISIBLE_LIMIT} tin gần nhất (ẩn ${hiddenCount} tin cũ hơn).</p>`
+    : '';
+  body.innerHTML = hiddenNote + visible.map(row => {
     const author = row.author || row.sender;
     const b = getBot(author) || { id: author, name: author };
     const side = author === ownerId ? 'owner' : 'partner';

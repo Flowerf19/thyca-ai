@@ -7,7 +7,12 @@ from pathlib import Path
 import pytest
 
 from thyca.bots.card import BotCard, parse_bot_card, render_bot_card
-from thyca.bots.registry import BotRegistry, RegistryError
+from thyca.bots.registry import (
+    MAX_CHILD_BOTS,
+    MAX_TOTAL_BOTS,
+    BotRegistry,
+    RegistryError,
+)
 
 VALID = """---
 name: coder
@@ -190,3 +195,63 @@ def test_update_card_migrates_legacy_bot_md_to_twin_md(tmp_path: Path) -> None:
     assert (folder / "TWIN.md").is_file()
     assert not (folder / "BOT.md").exists(), "legacy copy must not linger"
     assert registry.require("coder").role == "Coder"
+
+
+def test_registry_enforces_solar_system_nine_child_bot_limit(tmp_path: Path) -> None:
+    assert MAX_CHILD_BOTS == 9
+    assert MAX_TOTAL_BOTS == 10
+    registry = BotRegistry(tmp_path)
+    registry.ensure_thyca()
+    planets = [
+        "mercury", "venus", "earth", "mars",
+        "jupiter", "saturn", "uranus", "neptune", "pluto",
+    ]
+    for planet in planets:
+        registry.create(
+            BotCard(
+                bot_id=planet,
+                name=planet,
+                role="Planet",
+                description=f"{planet} bot.",
+                persona="You orbit the sun.",
+            )
+        )
+    assert registry.child_bot_count() == MAX_CHILD_BOTS
+    assert len(registry.public_list()) == MAX_TOTAL_BOTS
+
+    registry.set_paused("pluto", True)
+    assert registry.child_bot_count() == MAX_CHILD_BOTS
+
+    overflow = BotCard(
+        bot_id="ceres",
+        name="ceres",
+        role="Dwarf",
+        description="Extra bot beyond Solar System cap.",
+        persona="Extra.",
+    )
+    with pytest.raises(RegistryError, match="bot limit reached"):
+        registry.create(overflow)
+    assert not registry.exists("ceres")
+
+    registry.delete("pluto")
+    assert registry.child_bot_count() == MAX_CHILD_BOTS - 1
+    created = registry.create(overflow)
+    assert created.bot_id == "ceres"
+    assert registry.child_bot_count() == MAX_CHILD_BOTS
+
+
+def test_child_bot_count_ignores_invalid_names_and_symlink_cards(tmp_path: Path) -> None:
+    registry = BotRegistry(tmp_path)
+    registry.ensure_thyca()
+
+    invalid_dir = tmp_path / "bots" / "INVALID_UPPER"
+    invalid_dir.mkdir(parents=True)
+    (invalid_dir / "TWIN.md").write_text(VALID, encoding="utf-8")
+
+    real_file = tmp_path / "outside.md"
+    real_file.write_text(VALID, encoding="utf-8")
+    symlink_dir = tmp_path / "bots" / "linkbot"
+    symlink_dir.mkdir(parents=True)
+    (symlink_dir / "TWIN.md").symlink_to(real_file)
+
+    assert registry.child_bot_count() == 0

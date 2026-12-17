@@ -1478,6 +1478,7 @@ el.root.addEventListener('click', async e => {
       await postJson(`/api/bots/${encodeURIComponent(state.tab)}/mcp`, { mcpServers: current });
       toast(`Đã xóa MCP riêng “${name}”.`);
       await loadBotSecurity(state.tab);
+      if (typeof scheduleRosterSync === 'function') scheduleRosterSync();
     } catch (err) {
       delMcpBtn.disabled = false;
       toast(err?.message || 'Xóa MCP thất bại.');
@@ -1572,6 +1573,7 @@ el.root.addEventListener('submit', async e => {
       await postJson(`/api/bots/${encodeURIComponent(state.tab)}/mcp`, { mcpServers: next });
       toast(`Đã lưu MCP riêng “${name}”.`);
       await loadBotSecurity(state.tab);
+      if (typeof scheduleRosterSync === 'function') scheduleRosterSync();
     } catch (err) {
       setStatus(stEl, err?.message || 'Lưu MCP thất bại.', 's-error');
     } finally {

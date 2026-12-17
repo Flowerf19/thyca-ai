@@ -44,6 +44,7 @@ from .store import (
     TTL_MODES,
     KeyRequestRecord,
     KeyShareRequestRecord,
+    SecretGrant,
     SecretRecord,
     VaultMeta,
     VaultStore,
@@ -859,6 +860,32 @@ class VaultService:
         )
         return plaintext
 
+    def get_share(
+        self, owner_bot_id: str, key_id: str, grantee_bot_id: str
+    ) -> SecretGrant | None:
+        """Return the raw non-expired share grant for ``(owner, key_id, grantee)``."""
+        owner = _check_bot_id(owner_bot_id, "owner_bot_id")
+        kid = _check_key_id(key_id)
+        grantee = _check_bot_id(grantee_bot_id, "grantee_bot_id")
+        grant = self._store.get_grant(owner, kid, grantee)
+        if grant is None or _is_expired(grant.expires_at, self._now()):
+            return None
+        return grant
+
+    def restore_share(self, prior: SecretGrant, *, notify: bool = True) -> None:
+        """Restore a prior share grant snapshot (for transactional rollback)."""
+        self._require_dek()
+        self._store.upsert_grant(
+            owner_bot_id=prior.owner_bot_id,
+            key_id=prior.key_id,
+            grantee_bot_id=prior.grantee_bot_id,
+            allowed_targets=prior.allowed_targets,
+            expires_at=prior.expires_at,
+            granted_by=prior.granted_by,
+        )
+        if notify:
+            self._fire_bot_key_updated([prior.grantee_bot_id])
+
     def grant_share(
         self,
         owner_bot_id: str,
@@ -867,7 +894,9 @@ class VaultService:
         *,
         targets: Iterable[str],
         ttl_seconds: int | None = None,
+        cap_expires_at: str | None = None,
         granted_by: str = "user",
+        notify: bool = True,
     ) -> dict[str, object]:
         """Grant use-only access to ``grantee_bot_id`` on an owned key."""
         owner = _check_bot_id(owner_bot_id, "owner_bot_id")
@@ -894,6 +923,8 @@ class VaultService:
             ):
                 raise VaultError("ttl_seconds must be a positive integer")
             expires_at = (now + timedelta(seconds=ttl_seconds)).isoformat().replace("+00:00", "Z")
+        if cap_expires_at is not None:
+            expires_at = _earliest_expiry(expires_at, cap_expires_at)
         grant = self._store.upsert_grant(
             owner_bot_id=owner,
             key_id=kid,
@@ -911,7 +942,8 @@ class VaultService:
             target=f"{grantee}:{','.join(effective)}",
             ok=True,
         )
-        self._fire_bot_key_updated([grantee])
+        if notify:
+            self._fire_bot_key_updated([grantee])
         return {
             "owner_bot_id": grant.owner_bot_id,
             "key_id": grant.key_id,
@@ -923,7 +955,9 @@ class VaultService:
             "created_at": grant.created_at,
         }
 
-    def revoke_share(self, owner_bot_id: str, key_id: str, grantee_bot_id: str) -> bool:
+    def revoke_share(
+        self, owner_bot_id: str, key_id: str, grantee_bot_id: str, *, notify: bool = True
+    ) -> bool:
         owner = _check_bot_id(owner_bot_id, "owner_bot_id")
         kid = _check_key_id(key_id)
         grantee = _check_bot_id(grantee_bot_id, "grantee_bot_id")
@@ -939,7 +973,8 @@ class VaultService:
                 target=grantee,
                 ok=True,
             )
-            self._fire_grant_revoked(owner, kid, grantee)
+            if notify:
+                self._fire_grant_revoked(owner, kid, grantee)
         return removed
 
     def list_bot_keys(self, bot_id: str) -> dict[str, object]:

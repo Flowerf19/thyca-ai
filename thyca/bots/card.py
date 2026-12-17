@@ -67,6 +67,8 @@ BASELINE_BOT_TOOLS: tuple[str, ...] = (
     "request_key",
     "list_keys",
     "share_key",
+    "propose_mcp",
+    "list_mcp",
     "compact",
 )
 

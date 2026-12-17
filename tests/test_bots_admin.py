@@ -381,6 +381,36 @@ def test_bot_create_avatar_suggestion_and_explicit(tmp_path: Path) -> None:
     assert not registry.exists("twin-d")
 
 
+def test_bot_create_enforces_solar_system_nine_child_limit(tmp_path: Path) -> None:
+    registry = BotRegistry(tmp_path)
+    registry.ensure_thyca()
+    tool_registry = ToolRegistry()
+    register_admin_tools(
+        tool_registry,
+        AdminDeps(registry, BotRuntime(tmp_path, registry, Bus()), lambda: None),
+    )
+    create = tool_registry.get("bot_create")
+    assert create is not None
+    assert "9 child bots" in create.description
+
+    for idx in range(1, 10):
+        out = asyncio.run(
+            create.handler(
+                {"bot_id": f"planet-{idx}", "role": "Planet", "description": f"Planet {idx}."}
+            )
+        )
+        assert json.loads(out)["ok"] is True, out
+
+    blocked = asyncio.run(
+        create.handler(
+            {"bot_id": "planet-10", "role": "Extra", "description": "Should be rejected."}
+        )
+    )
+    assert blocked.startswith("bot_create failed: bot limit reached:")
+    assert "9 child bots" in blocked
+    assert not registry.exists("planet-10")
+
+
 def test_group_delete_hidden_from_child_and_denies_child() -> None:
     schemas = [
         {"type": "function", "function": {"name": "group_delete"}},

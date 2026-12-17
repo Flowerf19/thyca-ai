@@ -33,7 +33,20 @@ UTIL_JS = SHARE / "util.js"
 DATA_JS = SHARE / "data.js"
 CHAT_DATA_JS = CHAT_DIR / "js" / "data.js"
 SHELL_JS = SHARE / "shell.js"
-SOLAR_ENGINE_JS = SHARE / "avatars" / "solar-engine.js"
+SOLAR_DIR = SHARE / "avatars" / "solar"
+SOLAR_MODULES = (
+    SOLAR_DIR / "base-svgs.js",
+    SOLAR_DIR / "shared-expressions.js",
+    SOLAR_DIR / "orbits.js",
+    SOLAR_DIR / "rings.js",
+    SOLAR_DIR / "packs-inner.js",
+    SOLAR_DIR / "packs-outer.js",
+    SOLAR_DIR / "composer.js",
+    SOLAR_DIR / "motion-presets.js",
+    SOLAR_DIR / "motion.js",
+    SOLAR_DIR / "interactions-catalog.js",
+    SOLAR_DIR / "interactions.js",
+)
 AVATARS_JS = SHARE / "avatars" / "avatars.js"
 IDLE_JS = SHARE / "avatars" / "idle.js"
 SIDEBAR_JS = SHARE / "sidebar.js"
@@ -446,14 +459,14 @@ globalThis.paint ??= () => {};
 """
 
 _BUNDLES = {
-    "side": (UTIL_JS, DATA_JS, SOLAR_ENGINE_JS, AVATARS_JS, IDLE_JS, SIDEBAR_JS),
-    "shell": (UTIL_JS, DATA_JS, SHELL_JS, SOLAR_ENGINE_JS, AVATARS_JS, IDLE_JS, SIDEBAR_JS, STUDIO_JS, SHELL_APP_JS),
-    "chat": (UTIL_JS, DATA_JS, CHAT_DATA_JS, SOLAR_ENGINE_JS, AVATARS_JS, IDLE_JS, SIDEBAR_JS, STUDIO_JS, SHELL_APP_JS, CHAT_JS),
-    "app": (UTIL_JS, DATA_JS, CHAT_DATA_JS, SOLAR_ENGINE_JS, AVATARS_JS, IDLE_JS, SIDEBAR_JS, STUDIO_JS, SHELL_APP_JS, CHAT_JS, APP_JS),
-    "provider": (UTIL_JS, DATA_JS, SHELL_JS, SOLAR_ENGINE_JS, AVATARS_JS, IDLE_JS, SIDEBAR_JS, STUDIO_JS, SHELL_APP_JS, PROVIDER_JS),
-    "memories": (UTIL_JS, DATA_JS, SHELL_JS, SOLAR_ENGINE_JS, AVATARS_JS, IDLE_JS, SIDEBAR_JS, STUDIO_JS, SHELL_APP_JS, MEMORIES_JS),
-    "dashboard": (UTIL_JS, DATA_JS, SHELL_JS, SOLAR_ENGINE_JS, AVATARS_JS, IDLE_JS, SIDEBAR_JS, STUDIO_JS, SHELL_APP_JS, TRACE_JS, DASHBOARD_JS),
-    "profile": (UTIL_JS, DATA_JS, SHELL_JS, SOLAR_ENGINE_JS, AVATARS_JS, IDLE_JS, SIDEBAR_JS, STUDIO_JS, SHELL_APP_JS, PROFILE_JS),
+    "side": (UTIL_JS, DATA_JS, *SOLAR_MODULES, AVATARS_JS, IDLE_JS, SIDEBAR_JS),
+    "shell": (UTIL_JS, DATA_JS, SHELL_JS, *SOLAR_MODULES, AVATARS_JS, IDLE_JS, SIDEBAR_JS, STUDIO_JS, SHELL_APP_JS),
+    "chat": (UTIL_JS, DATA_JS, CHAT_DATA_JS, *SOLAR_MODULES, AVATARS_JS, IDLE_JS, SIDEBAR_JS, STUDIO_JS, SHELL_APP_JS, CHAT_JS),
+    "app": (UTIL_JS, DATA_JS, CHAT_DATA_JS, *SOLAR_MODULES, AVATARS_JS, IDLE_JS, SIDEBAR_JS, STUDIO_JS, SHELL_APP_JS, CHAT_JS, APP_JS),
+    "provider": (UTIL_JS, DATA_JS, SHELL_JS, *SOLAR_MODULES, AVATARS_JS, IDLE_JS, SIDEBAR_JS, STUDIO_JS, SHELL_APP_JS, PROVIDER_JS),
+    "memories": (UTIL_JS, DATA_JS, SHELL_JS, *SOLAR_MODULES, AVATARS_JS, IDLE_JS, SIDEBAR_JS, STUDIO_JS, SHELL_APP_JS, MEMORIES_JS),
+    "dashboard": (UTIL_JS, DATA_JS, SHELL_JS, *SOLAR_MODULES, AVATARS_JS, IDLE_JS, SIDEBAR_JS, STUDIO_JS, SHELL_APP_JS, TRACE_JS, DASHBOARD_JS),
+    "profile": (UTIL_JS, DATA_JS, SHELL_JS, *SOLAR_MODULES, AVATARS_JS, IDLE_JS, SIDEBAR_JS, STUDIO_JS, SHELL_APP_JS, PROFILE_JS),
 }
 
 
@@ -3210,7 +3223,18 @@ def test_index_html_scripts_defs_and_static_markup() -> None:
         assert sel in html, sel
     order = [
         'src="../share/util.js"', 'src="../share/markdown.js"', 'src="../share/data.js"',
-        'src="js/data.js"', 'src="../share/avatars/solar-engine.js"',
+        'src="js/data.js"',
+        'src="../share/avatars/solar/base-svgs.js"',
+        'src="../share/avatars/solar/shared-expressions.js"',
+        'src="../share/avatars/solar/orbits.js"',
+        'src="../share/avatars/solar/rings.js"',
+        'src="../share/avatars/solar/packs-inner.js"',
+        'src="../share/avatars/solar/packs-outer.js"',
+        'src="../share/avatars/solar/composer.js"',
+        'src="../share/avatars/solar/motion-presets.js"',
+        'src="../share/avatars/solar/motion.js"',
+        'src="../share/avatars/solar/interactions-catalog.js"',
+        'src="../share/avatars/solar/interactions.js"',
         'src="../share/avatars/avatars.js"', 'src="../share/avatars/idle.js"',
         'src="../share/sidebar.js"', 'src="../share/avatars/studio.js"',
         'src="../share/shell-app.js"',

@@ -11,6 +11,7 @@ from thyca.bots.mcp_config import (
     read_bot_mcp,
     write_bot_mcp,
 )
+from thyca.bots.mcp_requests import McpRequestStore
 from thyca.bots.registry import BotRegistry, RegistryError
 from thyca.serve.errors import _with_json
 from thyca.vault import (
@@ -418,10 +419,13 @@ def bot_mcp_get(handler: Any, root: Path, chat: Any, bot_id: str) -> None:
         else:
             _require_bot(root, bot_id)
             servers = read_bot_mcp(root, bot_id)
+            pending, states = McpRequestStore(root).list_for_proposer(bot_id)
             payload = {
                 "bot_id": bot_id,
                 "mcpServers": bot_mcp_to_public_dict(servers),
                 "statuses": {},
+                "pending_requests": pending,
+                "request_states": states,
             }
     except RegistryError as exc:
         handler._json(404, {"error": str(exc)})
@@ -454,6 +458,63 @@ def bot_mcp_post(handler: Any, root: Path, chat: Any, bot_id: str) -> None:
             return
         except BotMcpError as exc:
             handler._json(400, {"error": str(exc)})
+            return
+        handler._json(200, result)
+
+    _with_json(handler, run)
+
+
+def bot_mcp_approve_post(handler: Any, chat: Any, proposer_bot_id: str) -> None:
+    def run(payload: dict) -> None:
+        request_id = payload.get("request_id")
+        if not isinstance(request_id, str) or not request_id.strip():
+            handler._json(400, {"error": "request_id is required"})
+            return
+        if chat is None or not callable(getattr(chat, "approve_bot_mcp_request", None)):
+            handler._json(503, {"error": "mcp approval unavailable"})
+            return
+        has_ttl = "ttl_seconds" in payload
+        try:
+            result = chat.approve_bot_mcp_request(
+                proposer_bot_id,
+                request_id.strip(),
+                ttl_seconds=payload.get("ttl_seconds"),
+                override_ttl=has_ttl,
+            )
+        except RegistryError as exc:
+            handler._json(404, {"error": str(exc)})
+            return
+        except VaultError as exc:
+            _send_vault_error(handler, exc)
+            return
+        except BotMcpError as exc:
+            msg = str(exc)
+            status = 404 if msg.startswith("unknown MCP request:") else 400
+            handler._json(status, {"error": msg})
+            return
+        handler._json(200, result)
+
+    _with_json(handler, run)
+
+
+def bot_mcp_deny_post(handler: Any, chat: Any, proposer_bot_id: str) -> None:
+    def run(payload: dict) -> None:
+        request_id = payload.get("request_id")
+        if not isinstance(request_id, str) or not request_id.strip():
+            handler._json(400, {"error": "request_id is required"})
+            return
+        if chat is None or not callable(getattr(chat, "deny_bot_mcp_request", None)):
+            handler._json(503, {"error": "mcp approval unavailable"})
+            return
+        try:
+            result = chat.deny_bot_mcp_request(proposer_bot_id, request_id.strip())
+        except RegistryError as exc:
+            handler._json(404, {"error": str(exc)})
+            return
+        except BotMcpError as exc:
+            msg = str(exc)
+            status = 404 if msg.startswith("unknown MCP request:") else 400
+            handler._json(status, {"error": msg})
             return
         handler._json(200, result)
 

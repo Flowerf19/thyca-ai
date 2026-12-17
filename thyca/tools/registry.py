@@ -17,6 +17,7 @@ class ToolSpec:
     handler: Handler
     parallel_safe: bool = True
     resource_key: ResourceKeyFn | None = None
+    resolve_key_handles: bool = True
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not self.name:

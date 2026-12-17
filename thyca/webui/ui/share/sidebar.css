@@ -165,8 +165,9 @@ body[data-active-page="dashboard"] #team-nav-title:hover,body[data-active-page="
 .rail-avatar[data-state="offline"] .rail-status-dot{background:var(--muted);animation:none}
 .rail-avatar[data-state="confused"] .rail-status-dot{background:var(--warn-ink)}
 .rail-avatar[data-away="group"] .rail-status-dot{width:14px;height:14px;right:-2px;bottom:-2px;background:var(--surface-raised);border:1px solid var(--forest);color:var(--forest);font-size:var(--fs-2xs);font-weight:700;display:grid;place-items:center;line-height:1}
-.info-lockup{display:flex;align-items:center;gap:16px;margin-bottom:17px}
+.info-lockup{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:17px}
 .info-lockup>div{min-width:0}
+.info-profile-btn{margin-left:auto;flex-shrink:0;padding:6px 11px;font-size:var(--fs-xs)}
 .info-lockup h3{margin:0 0 5px;color:var(--heading);overflow-wrap:anywhere}
 .info-lockup p{margin:0;color:var(--muted);font-size:var(--fs-xs)}
 .info-copy{font:var(--fs-md)/1.6 var(--sans)}

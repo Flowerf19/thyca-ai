@@ -82,15 +82,31 @@ def test_unified_type_scale_and_heading_rules() -> None:
 
 
 def test_spa_entry_links_the_shared_stylesheets() -> None:
-    """The single entry links the shared stack and loads solar-engine.js before
-    avatars.js; the router loads app-shell plus each page sheet on demand."""
+    """The single entry links the shared stack and loads modular solar/*.js
+    files before avatars.js; the router loads app-shell plus each page sheet."""
     chat = (UI / "chat" / "index.html").read_text(encoding="utf-8")
     for href in SHARED_LINKS:
         assert f'href="{href}"' in chat, href
     assert 'href="../share/markdown.css"' in chat
     assert 'href="chatcss/chat.css"' in chat
     assert "../share/app-shell.css" not in chat
-    assert chat.index('src="../share/avatars/solar-engine.js"') < chat.index('src="../share/avatars/avatars.js"')
+    assert "solar-engine.js" not in chat
+    solar_srcs = [
+        'src="../share/avatars/solar/base-svgs.js"',
+        'src="../share/avatars/solar/shared-expressions.js"',
+        'src="../share/avatars/solar/orbits.js"',
+        'src="../share/avatars/solar/rings.js"',
+        'src="../share/avatars/solar/packs-inner.js"',
+        'src="../share/avatars/solar/packs-outer.js"',
+        'src="../share/avatars/solar/composer.js"',
+        'src="../share/avatars/solar/motion-presets.js"',
+        'src="../share/avatars/solar/motion.js"',
+        'src="../share/avatars/solar/interactions-catalog.js"',
+        'src="../share/avatars/solar/interactions.js"',
+        'src="../share/avatars/avatars.js"',
+    ]
+    positions = [chat.index(src) for src in solar_srcs]
+    assert positions == sorted(positions)
     router = (UI / "share" / "router.js").read_text(encoding="utf-8")
     assert "styleLink('/ui/share/app-shell.css', 'app-shell')" in router
     assert "styleLink(entry.stylesheet, page)" in router

@@ -303,11 +303,11 @@ class BotRegistry:
         return min(TEAM_TINTS, key=lambda tint: counts[tint])
 
     def suggest_avatar(self) -> str:
-        """Least-used child avatar variant among existing cards.
+        """Least-used Solar System planet among existing child cards.
 
         Mirrors :meth:`suggest_tint`: creation without an explicit
-        avatar persists the suggestion, so twins stay distinguishable
-        instead of every new bot rendering the same note shape."""
+        avatar persists the suggestion so up to 9 child bots spread
+        cleanly across all 9 planets without collision."""
         counts = dict.fromkeys(CHILD_AVATAR_VARIANTS, 0)
         for doc in self.list():
             if doc.card is not None and not doc.card.system:

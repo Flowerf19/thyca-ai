@@ -373,12 +373,16 @@ def test_bot_create_avatar_suggestion_and_explicit(tmp_path: Path) -> None:
     first = asyncio.run(make("twin-a"))
     second = asyncio.run(make("twin-b"))
     assert first in CHILD_AVATAR_VARIANTS and second in CHILD_AVATAR_VARIANTS
-    assert first != second, "consecutive creations spread across note shapes"
-    assert asyncio.run(make("twin-c", avatar="dotted")) == "dotted"
+    assert first != second, "consecutive creations spread across Solar planets"
+    assert asyncio.run(make("twin-c", avatar="saturn")) == "saturn"
     out = asyncio.run(create.handler(
-        {"bot_id": "twin-d", "role": "R", "description": "D.", "avatar": "star"}))
+        {"bot_id": "twin-d", "role": "R", "description": "D.", "avatar": "sun"}))
     assert "reserved for Thyca" in out
     assert not registry.exists("twin-d")
+    legacy = asyncio.run(create.handler(
+        {"bot_id": "twin-e", "role": "R", "description": "D.", "avatar": "single-flag"}))
+    assert "invalid avatar" in legacy
+    assert not registry.exists("twin-e")
 
 
 def test_bot_create_enforces_solar_system_nine_child_limit(tmp_path: Path) -> None:
@@ -393,6 +397,7 @@ def test_bot_create_enforces_solar_system_nine_child_limit(tmp_path: Path) -> No
     assert create is not None
     assert "9 child bots" in create.description
 
+    assigned: list[str] = []
     for idx in range(1, 10):
         out = asyncio.run(
             create.handler(
@@ -400,6 +405,8 @@ def test_bot_create_enforces_solar_system_nine_child_limit(tmp_path: Path) -> No
             )
         )
         assert json.loads(out)["ok"] is True, out
+        assigned.append(registry.require(f"planet-{idx}").avatar or "")
+    assert set(assigned) == set(CHILD_AVATAR_VARIANTS)
 
     blocked = asyncio.run(
         create.handler(

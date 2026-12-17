@@ -32,23 +32,33 @@ _TINT_RE = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
 TEAM_TINTS: tuple[str, ...] = ("accent", "botanical", "success-ink", "ink", "accent-deep")
 
 AVATAR_VARIANTS: tuple[str, ...] = (
-    "star", "hollow", "single-flag", "double-flag", "dotted", "fermata", "plain",
+    "sun",
+    "mercury",
+    "venus",
+    "earth",
+    "mars",
+    "jupiter",
+    "saturn",
+    "uranus",
+    "neptune",
+    "pluto",
 )
 CHILD_AVATAR_VARIANTS: tuple[str, ...] = AVATAR_VARIANTS[1:]
 
 _AVATAR_BY_ID: dict[str, str] = {
-    "designer": "hollow",
-    "thyca-designer": "hollow",
-    "coder": "single-flag",
-    "thyca-coder": "single-flag",
-    "researcher": "double-flag",
-    "thyca-researcher": "double-flag",
-    "bot-a": "dotted",
-    "thyca-bot-a": "dotted",
-    "bot-b": "fermata",
-    "thyca-bot-b": "fermata",
-    "generic": "plain",
-    "thyca-generic": "plain",
+    "coder": "earth",
+    "thyca-coder": "earth",
+    "researcher": "saturn",
+    "thyca-researcher": "saturn",
+    "debugger": "mars",
+    "architect": "jupiter",
+    "ops": "uranus",
+    "scribe": "neptune",
+    "writer": "venus",
+    "designer": "venus",
+    "thyca-designer": "venus",
+    "scout": "mercury",
+    "archivist": "pluto",
 }
 
 BASELINE_BOT_TOOLS: tuple[str, ...] = (
@@ -302,14 +312,13 @@ def render_bot_card(card: BotCard) -> str:
 
 
 def effective_avatar(card: BotCard) -> str:
-    """The avatar variant a card renders with.
+    """The Solar System celestial body a card renders with.
 
-    An explicit ``avatar`` field wins; the manager is always the star;
-    design-registry ids keep their shapes; every other legacy card
-    gets a stable per-id variant so existing teams gain distinct
-    avatars without rewriting any ``TWIN.md``."""
+    An explicit ``avatar`` field wins; the manager is always ``sun``;
+    well-known ids map to their signature planet; every other card gets
+    a stable per-id planet from ``CHILD_AVATAR_VARIANTS``."""
     if card.system or card.bot_id == "thyca":
-        return "star"
+        return "sun"
     if card.avatar in AVATAR_VARIANTS:
         return str(card.avatar)
     known = _AVATAR_BY_ID.get(card.bot_id)

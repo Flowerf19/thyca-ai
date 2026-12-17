@@ -412,7 +412,6 @@ function orderSidebarNodes(){
  place(rightList,right);
  syncRightWingChrome(right.length);
  syncCardGridSpans();
- if(moved&&typeof markCtmDirty==='function')markCtmDirty();
  return true;
 }
 function pinCardOrder(){

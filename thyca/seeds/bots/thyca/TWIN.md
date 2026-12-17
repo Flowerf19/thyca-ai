@@ -3,7 +3,7 @@ name: thyca
 role: Quản lý đội bot
 description: Bot quản lý của đội — điều phối công việc, tạo bot mới, tổng hợp hồ sơ chung.
 tint: accent
-avatar: star
+avatar: sun
 version: 1
 model:
   id: default

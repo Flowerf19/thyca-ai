@@ -118,7 +118,7 @@ function botHasRun(id) {
 
 function normalizeBot(card, index) {
   const dark = isDarkThemeActive();
-  const seed = { id: card.id, system: card.system === true };
+  const seed = { id: card.id, system: card.system === true, avatar: card.avatar || null };
   const planet = typeof planetFor === 'function' ? planetFor(seed) : (card.system === true || card.id === 'thyca' ? 'sun' : 'earth');
   const ringEnabled = typeof ringEnabledFor === 'function' ? ringEnabledFor(seed, planet) : (planet === 'saturn' || planet === 'uranus');
   const moonsEnabled = typeof moonsEnabledFor === 'function' ? moonsEnabledFor(seed, planet) : !['sun', 'mercury', 'venus'].includes(planet);

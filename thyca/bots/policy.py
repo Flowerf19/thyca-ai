@@ -78,6 +78,7 @@ _VAULT_SENSITIVE_NAMES = (
     "config_revision.key",
     "auth.json",
     "mcp.json",
+    "mcp_requests.json",
 )
 
 
@@ -94,6 +95,7 @@ def _vault_roots() -> list[Path]:
         root / "secrets.db",
         root / "config_revision.key",
         root / "auth.json",
+        root / "mcp_requests.json",
     ]
 
 

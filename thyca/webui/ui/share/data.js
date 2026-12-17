@@ -97,7 +97,8 @@ function botStateFrom(card) {
   const st = String(card.agent_status?.state || 'idle');
   const kind = String(card.agent_status?.waiting_on?.kind || card.agent_status?.phase || '').toLowerCase();
   if (st === 'waiting' && (kind === 'user' || kind === 'private' || kind === 'private_followup')) return 'confused';
-  if (card.agent_status?.room_id && st === 'running') return 'group';
+  const rid = card.agent_status?.room_id;
+  if (typeof rid === 'string' && rid.startsWith('group-') && st === 'running') return 'group';
   return STATE_MAP[st] || 'idle';
 }
 function botActionSummary(card) {
@@ -116,26 +117,29 @@ function botHasRun(id) {
 }
 
 function normalizeBot(card, index) {
-  const hex = localStorage.getItem('thyca.tint.' + card.id)
+  const dark = isDarkThemeActive();
+  const seed = { id: card.id, system: card.system === true, avatar: card.avatar || null };
+  const planet = typeof planetFor === 'function' ? planetFor(seed) : (card.system === true || card.id === 'thyca' ? 'sun' : 'earth');
+  const ringEnabled = typeof ringEnabledFor === 'function' ? ringEnabledFor(seed, planet) : (planet === 'saturn' || planet === 'uranus');
+  const moonsEnabled = typeof moonsEnabledFor === 'function' ? moonsEnabledFor(seed, planet) : !['sun', 'mercury', 'venus'].includes(planet);
+  const savedHex = localStorage.getItem('thyca.tint.' + card.id);
+  const validSaved = savedHex && /^#[a-f0-9]{6}$/i.test(savedHex) ? savedHex : null;
+  const hex = validSaved
+    || (typeof planetAccentHex === 'function' ? planetAccentHex(planet, dark) : null)
     || TINT_HEX[card.tint]
     || TINT_HEX[TINT_ORDER[index % TINT_ORDER.length]];
-  const shapeRaw = localStorage.getItem('thyca.shape.' + card.id);
-  const shape = (typeof CREW_IDS !== 'undefined' && CREW_IDS.includes(shapeRaw)) ? shapeRaw : null;
-  const themeRaw = localStorage.getItem('thyca.theme.' + card.id);
-  const theme = (typeof THEME_IDS !== 'undefined' && THEME_IDS.includes(themeRaw)) ? themeRaw : null;
-  const accRaw = localStorage.getItem('thyca.acc.' + card.id);
-  const accessory = (typeof ACCESSORY_IDS !== 'undefined' && ACCESSORY_IDS.includes(accRaw)) ? accRaw : null;
   return {
     id: card.id,
     name: card.name || card.id,
     role: card.role || '',
     description: card.description || '',
     color: hex,
+    customColor: Boolean(validSaved),
     tint: card.tint || 'accent',
-    shape,
-    theme,
-    accessory,
-    palette: derivePalette(hex, isDarkThemeActive()),
+    planet,
+    ringEnabled,
+    moonsEnabled,
+    palette: derivePalette(hex, dark),
     state: botStateFrom(card),
     roomId: card.agent_status?.room_id || null,
     waitingOn: card.agent_status?.waiting_on || null,
@@ -164,6 +168,9 @@ function normalizeBot(card, index) {
 function refreshAllBotPalettes() {
   const dark = isDarkThemeActive();
   bots.forEach(b => {
+    if (!b.customColor && typeof planetAccentHex === 'function' && typeof planetFor === 'function') {
+      b.color = planetAccentHex(planetFor(b), dark);
+    }
     b.palette = derivePalette(b.color, dark);
     if (typeof document !== 'undefined' && document.querySelectorAll && typeof paletteStyle === 'function') {
       const styleStr = paletteStyle(b);
@@ -312,9 +319,20 @@ async function refreshConversations() {
   const payload = await getJson('/api/conversations');
   const list = payload.conversations || [];
   const tsOf = s => { const t = Date.parse(s.updated_at || ''); return Number.isFinite(t) ? t : 0; };
+  const prevById = new Map(groups.map(g => [g.id, g]));
   groups.splice(0, groups.length, ...list.filter(s => s.kind === 'group').map(s => {
     const live = (s.bots || []).filter(id => getBot(id));
-    return { id: s.group_id, title: groupTitleOf(s.title), bots: live, subtitle: `${live.length} người bạn${s.turns ? ' · ' + s.turns + ' lượt' : ''}`, updatedAtMs: tsOf(s), favorite: groupFavoriteIds().has(s.group_id) };
+    const prev = prevById.get(s.group_id);
+    return {
+      id: s.group_id,
+      title: groupTitleOf(s.title),
+      bots: live,
+      subtitle: `${live.length} người bạn${s.turns ? ' · ' + s.turns + ' lượt' : ''}`,
+      updatedAtMs: tsOf(s),
+      favorite: groupFavoriteIds().has(s.group_id),
+      working: Boolean(prev?.working),
+      activeSpeaker: prev?.activeSpeaker ?? null,
+    };
   }));
   bots.forEach(b => {
     const mine = list.filter(s => (s.kind === 'dm' && s.bot_id === b.id)
@@ -328,19 +346,29 @@ async function refreshConversations() {
 async function syncRoster() {
   const payload = await getJson('/api/bots');
   const incoming = payload.bots || [], ids = new Set(incoming.map(c => c.id));
+  const prevGroupKey = groups.map(g => g.id).join(',');
   let changed = false;
   incoming.forEach((raw, i) => {
     const cur = getBot(raw.id);
     if (!cur) { bots.push(normalizeBot(raw, i)); changed = true; return; }
     const next = normalizeBot(raw, i);
-    ['name', 'role', 'description', 'color', 'tint', 'shape', 'theme', 'accessory', 'palette', 'capabilities', 'persona', 'tools', 'memory', 'system', 'model', 'bash', 'schedule', 'roomId', 'waitingOn'].forEach(k => { cur[k] = next[k]; });
+    ['name', 'role', 'description', 'color', 'customColor', 'tint', 'planet', 'ringEnabled', 'moonsEnabled', 'palette', 'capabilities', 'persona', 'tools', 'memory', 'system', 'model', 'bash', 'schedule', 'roomId', 'waitingOn'].forEach(k => { cur[k] = next[k]; });
     if (!botHasRun(cur.id)) { cur.state = next.state; cur.summary = next.summary; cur.elapsed = next.elapsed; }
   });
   for (let i = bots.length - 1; i >= 0; i--) if (!ids.has(bots[i].id)) { bots.splice(i, 1); changed = true; }
-  if (!changed) { bots.forEach(b => { if (typeof updateCard === 'function') updateCard(b); }); return; }
+  let groupsChanged = false;
+  try {
+    await refreshConversations();
+    groupsChanged = groups.map(g => g.id).join(',') !== prevGroupKey;
+  } catch {}
+  if (!changed && !groupsChanged) {
+    bots.forEach(b => { if (typeof updateCard === 'function') updateCard(b); });
+    if (typeof syncGroupAvatars === 'function') syncGroupAvatars();
+    if (typeof renderHeaderBots === 'function') renderHeaderBots();
+    return;
+  }
   if (typeof renderTeam === 'function') renderTeam();
   if (typeof rebuildExpressionBots === 'function') rebuildExpressionBots();
-  await refreshConversations();
   if (typeof renderGroups === 'function') renderGroups();
   if (!getBot(selectedBot) && bots.length) selectedBot = bots[0].id;
 }

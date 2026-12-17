@@ -118,7 +118,7 @@ def habit_observations(facade, bot_id: str | None = None, now=None) -> list[dict
             ):
                 continue
             seen_leaves.setdefault(chunk.memory_id, []).append(chunk)
-        for memory_id, leaves in seen_leaves.items():
+        for mem_id, leaves in seen_leaves.items():
             first = leaves[0]
             if not is_visible(first.expires_at, now):
                 continue
@@ -135,8 +135,8 @@ def habit_observations(facade, bot_id: str | None = None, now=None) -> list[dict
                 continue
             body_text = "\n".join(leaf.text_raw for leaf in leaves)
             days = sorted({today, *OBS_DAY_RE.findall(body_text)})
-            by_session[memory_id] = {
-                "memory_id": memory_id,
+            by_session[mem_id] = {
+                "memory_id": mem_id,
                 "timeline_day": today,
                 "last_day": days[-1],
                 "days": days,

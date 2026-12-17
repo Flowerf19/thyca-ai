@@ -43,7 +43,7 @@ def test_trace_code_uses_opaque_scoped_surface() -> None:
     block = trace[trace.index(".dashboard-shell .tl-code{"):]
     block = block[: block.index("}")]
     assert "background:var(--surface-code)" in block
-    assert "--surface-code:#fff8ec" in base
+    assert "--surface-code:#f5f0e6" in base
     assert "border:1px solid" in block
     assert "white-space:pre-wrap" in block
     assert "overflow-wrap:anywhere" in block
@@ -52,6 +52,6 @@ def test_trace_code_uses_opaque_scoped_surface() -> None:
     err = err[: err.index("}")]
     assert "background:var(--danger-bg)" in err
     assert "color:var(--danger-ink)" in err
-    assert "--danger-bg:#fdf0ea" in base and "--danger-ink:#944f3d" in base
+    assert "--danger-bg:#fceee9" in base and "--danger-ink:#a23d28" in base
     for banned in ("url(", "linear-gradient", "radial-gradient"):
         assert banned not in block and banned not in err

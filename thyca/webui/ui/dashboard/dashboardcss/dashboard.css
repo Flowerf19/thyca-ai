@@ -103,7 +103,7 @@ tr.trace-row:hover td,tr.trace-row:focus-visible td{background:var(--surface-hov
 .trace-bot{display:inline-flex;align-items:center;gap:7px;max-width:170px}
 .trace-bot>span:last-child{overflow:hidden;text-overflow:ellipsis}
 .mini-avatar{display:inline-flex;flex-shrink:0}
-.trace-bot .crew-avatar{width:24px;height:24px}
+.trace-bot .solar-host{width:24px;height:24px}
 .trace-bot.bot-id{font-size:var(--fs-xs);color:var(--ink-subtle)}
 .st-chip{display:inline-block;border-radius:999px;padding:3px 9px;font-size:var(--fs-2xs);border:1px solid var(--border);background:var(--surface-subtle);color:var(--ink-soft);white-space:nowrap}
 .st-chip.s-ok{border-color:var(--ok-border);background:var(--ok-bg);color:var(--ok-ink)}
@@ -126,8 +126,8 @@ tr.trace-row:hover td,tr.trace-row:focus-visible td{background:var(--surface-hov
 .dashboard-shell .tl-session{padding:17px 20px 9px}
 .dashboard-shell .tl-session-head{display:flex;align-items:flex-start;gap:11px}
 .dashboard-shell .tl-session-seals{display:flex;flex-shrink:0;align-items:center;padding-top:2px}
-.dashboard-shell .tl-session-seals .crew-avatar{width:34px;height:34px;margin-left:-8px}
-.dashboard-shell .tl-session-seals .crew-avatar:first-child{margin-left:0}
+.dashboard-shell .tl-session-seals .solar-host{width:34px;height:34px;margin-left:-8px}
+.dashboard-shell .tl-session-seals .solar-host:first-child{margin-left:0}
 .dashboard-shell .tl-session-seals .tl-botid{margin-left:-8px;max-width:110px}
 .dashboard-shell .tl-session-seals .tl-botid:first-child{margin-left:0}
 .dashboard-shell .tl-session-seals .tl-more-bots{margin-left:5px;font-size:var(--fs-xs);color:var(--muted)}
@@ -147,7 +147,7 @@ tr.trace-row:hover td,tr.trace-row:focus-visible td{background:var(--surface-hov
 .dashboard-shell .tl-turn-time{font-size:var(--fs-xs);color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 .dashboard-shell .tl-turn-sub{font-size:var(--fs-xs);color:var(--muted);font-variant-numeric:tabular-nums;display:flex;flex-wrap:wrap;gap:3px 14px;line-height:1.4}
 .dashboard-shell .tl-turn-model{color:var(--ink-soft);font-weight:500}
-.dashboard-shell .tl-turn .mini-avatar .crew-avatar{width:28px;height:28px}
+.dashboard-shell .tl-turn .mini-avatar .solar-host{width:28px;height:28px}
 .dashboard-shell .tl-turn .tl-botid{max-width:92px}
 .dashboard-shell .detail-context-note{margin:0 0 12px;padding:10px 13px;border-left:3px solid var(--chart-bar-mid);background:var(--surface-soft);color:var(--muted);font-size:var(--fs-xs);line-height:1.6}
 .dashboard-shell .own-contribution{margin:0 0 16px}
@@ -163,7 +163,7 @@ tr.trace-row:hover td,tr.trace-row:focus-visible td{background:var(--surface-hov
 .dashboard-shell .tl-detail-meta{max-width:none}
 .dashboard-shell .tl-bots{display:inline-flex;flex-wrap:wrap;gap:5px 12px;align-items:center}
 .dashboard-shell .tl-bot{display:inline-flex;align-items:center;gap:6px}
-.dashboard-shell .tl-bot .crew-avatar{width:26px;height:26px}
+.dashboard-shell .tl-bot .solar-host{width:26px;height:26px}
 .dashboard-shell .tl-botid{display:inline-flex;align-items:center;height:26px;padding:0 9px;border:1px dashed var(--border-strong);border-radius:8px;background:var(--surface-hover);font:600 var(--fs-xs) ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink-subtle);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dashboard-shell .tl-error-line{margin:12px 0 0;padding:10px 13px;border:1px solid var(--danger-border);border-radius:9px;background:var(--danger-bg);color:var(--danger-ink);font-size:var(--fs-sm);line-height:1.55;overflow-wrap:anywhere}
 .dashboard-shell .tl-error-line b{display:block;font-size:var(--fs-xs);letter-spacing:.5px;text-transform:uppercase}
@@ -174,7 +174,7 @@ tr.trace-row:hover td,tr.trace-row:focus-visible td{background:var(--surface-hov
 .dashboard-shell .tl-user footer{display:flex;justify-content:flex-end;margin-top:7px}
 .dashboard-shell .tl-user time{font-size:var(--fs-2xs);color:var(--ink-faint)}
 .dashboard-shell .tl-byline{display:flex;align-items:center;gap:9px;font:600 var(--fs-lg) var(--serif);color:var(--bot-ink,var(--forest))}
-.dashboard-shell .tl-byline .crew-avatar{width:34px;height:34px}
+.dashboard-shell .tl-byline .solar-host{width:34px;height:34px}
 .dashboard-shell .tl-byline time,.dashboard-shell .tl-byline-meta{color:var(--muted);font:var(--fs-xs) var(--sans);font-weight:400}
 .dashboard-shell .tl-byline:after{content:'';height:1px;flex:1;background:var(--rule-soft)}
 .dashboard-shell .tl-body{margin-top:9px;font:var(--fs-lg)/1.65 var(--serif);color:var(--ink-body)}

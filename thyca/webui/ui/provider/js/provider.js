@@ -811,14 +811,29 @@ function bind() {
   $('#delete-provider').onclick = deleteProvider;
 }
 function selectBot(id) { if (id && getBot(id)) ctx.navigate('profile', { search: '?bot=' + encodeURIComponent(id) }); }
-function loadConversation(id, botId) { if (botId) selectBot(botId); }
+function loadConversation(id, botId) {
+  const parts = typeof convParts === 'function' ? convParts(id) : null;
+  if (parts?.kind === 'group') {
+    void ctx.navigate('chat', { search: '?g=' + encodeURIComponent(parts.group_id), hash: '' });
+    return;
+  }
+  if (botId) selectBot(botId);
+}
 function labelProfileLinks() {
   if (!ctx.isActive()) return;
-  for (const button of [...ctx.sidebar.querySelectorAll('[data-action="select"]')]) {
+  const rightWing = document.querySelector('#chat-sidebar-right');
+  const buttons = [
+    ...(ctx.sidebar?.querySelectorAll('[data-action="select"]') || []),
+    ...(rightWing?.querySelectorAll('[data-action="select"]') || []),
+  ];
+  for (const button of buttons) {
     const bot = getBot(button.dataset.botId); if (bot) button.setAttribute('aria-label', `Hồ sơ của ${bot.name}`);
   }
 }
-new MutationObserver(labelProfileLinks).observe(ctx.sidebar, { childList: true, subtree: true });
+const profileLinkObserver = new MutationObserver(labelProfileLinks);
+profileLinkObserver.observe(ctx.sidebar, { childList: true, subtree: true });
+const rightWingNav = document.querySelector('#chat-sidebar-right');
+if (rightWingNav) profileLinkObserver.observe(rightWingNav, { childList: true, subtree: true });
 function initAdvancedState() {
   const adv = $('#model-advanced');
   if (adv) adv.open = false;

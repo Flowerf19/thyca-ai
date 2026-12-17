@@ -55,7 +55,7 @@ function framedConversationFallback(text) {
 function assistantMessage(botId, content, time, toolNames = []) {
   const b = getBot(botId) || { id: botId, name: botId || 'Thyca', palette: derivePalette('#a65a42') };
   const tools = toolNames.length ? `<span class="usage-pill">${icon('leaf')}Đã dùng: ${toolNames.map(escapeHTML).join(', ')}</span>` : '';
-  return `<article class="message-assistant" style="${paletteStyle(b)}"><header class="message-byline"><span>${escapeHTML(b.name)}</span><time>${time}</time></header><div class="live-copy markdown-body">${content}</div><footer class="message-footer">${tools}<button class="again" data-retry="${b.id}">${icon('retry')}Thử lại</button><button data-copy aria-label="Sao chép phản hồi">${icon('copy')}</button></footer></article>`;
+  return `<article class="message-assistant" data-bot="${escapeHTML(b.id || '')}" style="${paletteStyle(b)}"><header class="message-byline"><span>${escapeHTML(b.name)}</span><time>${time}</time></header><div class="live-copy markdown-body">${content}</div><footer class="message-footer">${tools}<button class="again" data-retry="${b.id}">${icon('retry')}Thử lại</button><button data-copy aria-label="Sao chép phản hồi">${icon('copy')}</button></footer></article>`;
 }
 const contentHtml = text => window.formatMarkdown
   ? window.formatMarkdown(text)
@@ -103,6 +103,7 @@ function renderErrorCard(card, answered, botId) {
 const decidedConsents = new Set();
 const resolvedKeyRequests = new Map();
 const resolvedShareRequests = new Map();
+const resolvedMcpRequests = new Map();
 function parseKeyTargets(raw) {
   return String(raw || '').split(/[\s,]+/).map(s => s.trim()).filter(Boolean);
 }
@@ -164,32 +165,127 @@ function renderKeyShareCard(card, botId) {
     </form>
   </section>`;
 }
+function renderMcpApprovalCard(card, botId) {
+  const reqId = String(card.request_id || '');
+  const proposer = String(card.proposer_bot_id || botId || '');
+  const target = String(card.target_bot_id || proposer || '');
+  const action = card.action === 'remove' ? 'remove' : 'upsert';
+  const serverName = String(card.server_name || '');
+  const command = String(card.command || '');
+  const args = Array.isArray(card.args) ? card.args : [];
+  const envObj = card.env && typeof card.env === 'object' ? card.env : {};
+  const bundled = Array.isArray(card.bundled_shares) ? card.bundled_shares : [];
+  const reason = String(card.reason || '');
+  const resolved = resolvedMcpRequests.get(reqId) || null;
+  const state = resolved?.status || '';
+  const targetLabel = peerDisplayName(target);
+  const headIcon = bundled.length ? icon('key') : icon('spark');
+  const headTitle = action === 'remove'
+    ? `Gỡ MCP “${serverName}” khỏi ${targetLabel}`
+    : `Gắn MCP “${serverName}” cho ${targetLabel}`;
+
+  if (state === 'approved') {
+    const srvStatus = resolved?.result?.server_status || null;
+    const shareNote = bundled.length
+      ? ` · kèm chia sẻ ${bundled.map(s => escapeHTML(String(s.handle || ''))).join(', ')}`
+      : '';
+    let detailMsg;
+    if (action === 'remove') {
+      detailMsg = `Đã gỡ MCP riêng <code>${escapeHTML(serverName)}</code> khỏi ${escapeHTML(targetLabel)}.`;
+    } else if (srvStatus && srvStatus.live) {
+      detailMsg = `Đã gắn và chạy MCP <code>${escapeHTML(serverName)}</code> cho ${escapeHTML(targetLabel)} (${Number(srvStatus.toolCount || 0)} tool)${shareNote}.`;
+    } else if (srvStatus && srvStatus.status) {
+      detailMsg = `Đã lưu MCP <code>${escapeHTML(serverName)}</code> cho ${escapeHTML(targetLabel)} (trạng thái: ${escapeHTML(String(srvStatus.status))})${shareNote}.`;
+    } else {
+      detailMsg = `Đã phê duyệt MCP <code>${escapeHTML(serverName)}</code> cho ${escapeHTML(targetLabel)}${shareNote}.`;
+    }
+    return `<section class="user-card card-mcp-approval is-resolved" data-mcp-request-id="${escapeHTML(reqId)}" data-mcp-proposer="${escapeHTML(proposer)}" aria-label="${escapeHTML(headTitle)}"><header class="key-box-head"><h3>${headIcon}<span>${escapeHTML(headTitle)}</span></h3><code class="key-handle-badge">mcp:${escapeHTML(serverName)}</code></header><p class="key-box-resolved is-ok">${detailMsg}</p></section>`;
+  }
+  if (state === 'denied' || state === 'cancelled') {
+    const msg = state === 'cancelled' ? 'Đề xuất cấu hình MCP riêng này đã bị hủy.' : 'Đã từ chối đề xuất cấu hình MCP riêng này.';
+    return `<section class="user-card card-mcp-approval is-resolved" data-mcp-request-id="${escapeHTML(reqId)}" data-mcp-proposer="${escapeHTML(proposer)}" aria-label="${escapeHTML(headTitle)}"><header class="key-box-head"><h3>${headIcon}<span>${escapeHTML(headTitle)}</span></h3><code class="key-handle-badge">mcp:${escapeHTML(serverName)}</code></header><p class="key-box-resolved is-denied">${msg}</p></section>`;
+  }
+
+  const cmdLine = [command, ...args].filter(Boolean).join(' ');
+  const envEntries = Object.entries(envObj);
+  const envHtml = envEntries.length
+    ? `<div class="mcp-approval-row"><span>Biến môi trường</span><div class="mcp-approval-chips">${envEntries.map(([k, v]) => `<code>${escapeHTML(k)}=${escapeHTML(String(v || ''))}</code>`).join('')}</div></div>`
+    : '';
+  const configHtml = action === 'upsert'
+    ? `<div class="mcp-approval-spec"><div class="mcp-approval-row"><span>Lệnh chạy</span><code class="mcp-approval-cmd">${escapeHTML(cmdLine)}</code></div>${envHtml}</div>`
+    : '';
+  const defaultTtl = bundled.find(s => Number.isInteger(s.ttl_seconds) && s.ttl_seconds > 0)?.ttl_seconds;
+  const ttlStr = Number.isInteger(defaultTtl) && defaultTtl > 0 ? String(defaultTtl) : '';
+  const presetTtls = new Set(['', '900', '3600', '28800', '86400', '604800']);
+  const customTtlOpt = ttlStr && !presetTtls.has(ttlStr)
+    ? `<option value="${escapeHTML(ttlStr)}" selected>${escapeHTML(ttlStr)} giây (đề xuất)</option>`
+    : '';
+  const shareHtml = bundled.length
+    ? `<div class="mcp-bundled-shares"><span class="mcp-bundled-title">Kèm cấp quyền dùng chìa khóa (chỉ dùng, không xem/chia sẻ lại)</span><ul>${bundled.map(s => `<li><code>${escapeHTML(String(s.handle || ''))}</code> → <strong>${escapeHTML(targetLabel)}</strong> · <code>${escapeHTML((Array.isArray(s.targets) ? s.targets : []).join(', '))}</code></li>`).join('')}</ul><label class="key-box-field"><span>Thời hạn chia sẻ khóa</span><select data-mcp-ttl><option value=""${ttlStr === '' ? ' selected' : ''}>Theo khóa gốc</option>${customTtlOpt}<option value="900"${ttlStr === '900' ? ' selected' : ''}>15 phút</option><option value="3600"${ttlStr === '3600' ? ' selected' : ''}>1 giờ</option><option value="28800"${ttlStr === '28800' ? ' selected' : ''}>8 giờ</option><option value="86400"${ttlStr === '86400' ? ' selected' : ''}>24 giờ</option><option value="604800"${ttlStr === '604800' ? ' selected' : ''}>7 ngày</option></select></label></div>`
+    : '';
+  const warnText = action === 'remove'
+    ? `Phê duyệt sẽ xóa máy chủ MCP "${serverName}" khỏi hồ sơ của ${targetLabel} và dừng tiến trình liên quan.`
+    : `Phê duyệt sẽ lưu cấu hình vào MCP riêng của ${targetLabel} và chạy lệnh trên máy này.`;
+  const approveLabel = action === 'remove'
+    ? 'Xác nhận gỡ MCP'
+    : (bundled.length ? 'Duyệt chia sẻ & kích hoạt MCP' : 'Duyệt & kích hoạt MCP');
+  return `<section class="user-card card-mcp-approval" data-mcp-request-id="${escapeHTML(reqId)}" data-mcp-proposer="${escapeHTML(proposer)}" aria-label="${escapeHTML(headTitle)}">
+    <header class="key-box-head"><h3>${headIcon}<span>${escapeHTML(headTitle)}?</span></h3><code class="key-handle-badge">mcp:${escapeHTML(serverName)}</code></header>
+    ${reason ? `<p class="card-sub">${escapeHTML(reason)}</p>` : ''}
+    ${configHtml}
+    ${shareHtml}
+    <p class="mcp-approval-note">${escapeHTML(warnText)}</p>
+    <form class="key-box-form" data-mcp-approval-form data-request-id="${escapeHTML(reqId)}" data-proposer-id="${escapeHTML(proposer)}" data-target-id="${escapeHTML(target)}" data-server-name="${escapeHTML(serverName)}" data-action="${escapeHTML(action)}" data-bundled-handles="${escapeHTML(bundled.map(s => String(s.handle || '')).join(','))}" novalidate>
+      <p class="key-box-status" data-mcp-status role="status" hidden></p>
+      <div class="key-box-actions"><button type="submit" class="primary-action" data-mcp-approve>${approveLabel}</button><button type="button" class="quiet-button" data-mcp-deny>Từ chối</button></div>
+    </form>
+  </section>`;
+}
 async function hydrateKeyBoxStates(detail) {
   const owner = detail && detail.kind === 'dm' ? detail.bot_id : null;
   const sid = currentConversation;
   if (!owner) return;
-  const hasKeyCard = Array.isArray(detail?.messages) && detail.messages.some(m => {
+  const msgs = Array.isArray(detail?.messages) ? detail.messages : [];
+  const hasKeyCard = msgs.some(m => {
     const t = m?.meta?.kind === 'card' ? m?.meta?.card?.type : '';
     return t === 'key_box' || t === 'key_share_approval';
   });
-  if (!hasKeyCard) return;
+  const hasMcpCard = msgs.some(m => m?.meta?.kind === 'card' && m?.meta?.card?.type === 'mcp_approval');
+  if (!hasKeyCard && !hasMcpCard) return;
   const list = $('#message-list');
   if (!list) return;
-  let data;
-  try { data = await getJson(`/api/bots/${encodeURIComponent(owner)}/keys`); }
-  catch { return; }
-  if (currentConversation !== sid || !data) return;
+  const [keysRes, mcpRes] = await Promise.allSettled([
+    hasKeyCard ? getJson(`/api/bots/${encodeURIComponent(owner)}/keys`) : Promise.resolve(null),
+    hasMcpCard ? getJson(`/api/bots/${encodeURIComponent(owner)}/mcp`) : Promise.resolve(null),
+  ]);
+  if (currentConversation !== sid) return;
   let changed = false;
-  for (const [reqId, st] of Object.entries(data.request_states || {})) {
-    if (st && st !== 'waiting' && resolvedKeyRequests.get(reqId) !== st) {
-      resolvedKeyRequests.set(reqId, st);
-      changed = true;
+  const keyData = keysRes.status === 'fulfilled' ? keysRes.value : null;
+  if (keyData) {
+    for (const [reqId, st] of Object.entries(keyData.request_states || {})) {
+      if (st && st !== 'waiting' && resolvedKeyRequests.get(reqId) !== st) {
+        resolvedKeyRequests.set(reqId, st);
+        changed = true;
+      }
+    }
+    for (const [reqId, st] of Object.entries(keyData.share_request_states || {})) {
+      if (st && st !== 'waiting' && resolvedShareRequests.get(reqId) !== st) {
+        resolvedShareRequests.set(reqId, st);
+        changed = true;
+      }
     }
   }
-  for (const [reqId, st] of Object.entries(data.share_request_states || {})) {
-    if (st && st !== 'waiting' && resolvedShareRequests.get(reqId) !== st) {
-      resolvedShareRequests.set(reqId, st);
-      changed = true;
+  const mcpData = mcpRes.status === 'fulfilled' ? mcpRes.value : null;
+  if (mcpData) {
+    for (const [reqId, info] of Object.entries(mcpData.request_states || {})) {
+      const st = info && typeof info === 'object' ? info.status : '';
+      if (st && st !== 'waiting') {
+        const prev = resolvedMcpRequests.get(reqId);
+        if (!prev || prev.status !== st) {
+          resolvedMcpRequests.set(reqId, { status: st, result: info.result || null });
+          changed = true;
+        }
+      }
     }
   }
   if (changed && Array.isArray(detail.messages)) {
@@ -321,6 +417,78 @@ async function denyKeyShareForm(form) {
     return false;
   }
 }
+async function submitMcpApprovalForm(form) {
+  const reqId = form.dataset.requestId || '';
+  const proposer = form.dataset.proposerId || '';
+  const target = form.dataset.targetId || proposer;
+  const serverName = form.dataset.serverName || '';
+  const action = form.dataset.action === 'remove' ? 'remove' : 'upsert';
+  const handles = (form.dataset.bundledHandles || '').split(',').filter(Boolean).map(handle => ({ handle }));
+  const cardEl = form.closest('.card-mcp-approval');
+  const ttlEl = cardEl?.querySelector('[data-mcp-ttl]');
+  const statusEl = form.querySelector('[data-mcp-status]');
+  const ttlSeconds = ttlEl && ttlEl.value ? Number(ttlEl.value) : null;
+  const controls = [...(cardEl || form).querySelectorAll('input, select, button')];
+  controls.forEach(c => { c.disabled = true; });
+  if (statusEl) { statusEl.textContent = 'Đang áp dụng cấu hình MCP…'; statusEl.className = 'key-box-status'; statusEl.hidden = false; }
+  try {
+    const payload = { request_id: reqId };
+    if (ttlEl) payload.ttl_seconds = ttlSeconds;
+    const res = await postJson(`/api/bots/${encodeURIComponent(proposer)}/mcp/approve`, payload);
+    resolvedMcpRequests.set(reqId, { status: 'approved', result: { server_status: res.server_status || null } });
+    if (cardEl) {
+      cardEl.outerHTML = renderMcpApprovalCard({
+        request_id: reqId,
+        proposer_bot_id: proposer,
+        target_bot_id: target,
+        server_name: serverName,
+        action,
+        bundled_shares: handles,
+      }, proposer);
+    }
+    if (typeof scheduleRosterSync === 'function') scheduleRosterSync();
+    toast(action === 'remove'
+      ? `Đã gỡ MCP riêng “${serverName}” khỏi ${peerDisplayName(target)}.`
+      : `Đã kích hoạt MCP riêng “${serverName}” cho ${peerDisplayName(target)}.`);
+    return true;
+  } catch (err) {
+    controls.forEach(c => { c.disabled = false; });
+    if (statusEl) { statusEl.textContent = err?.message || 'Không phê duyệt được cấu hình MCP.'; statusEl.className = 'key-box-status is-error'; statusEl.hidden = false; }
+    return false;
+  }
+}
+async function denyMcpApprovalForm(form) {
+  const reqId = form.dataset.requestId || '';
+  const proposer = form.dataset.proposerId || '';
+  const target = form.dataset.targetId || proposer;
+  const serverName = form.dataset.serverName || '';
+  const action = form.dataset.action === 'remove' ? 'remove' : 'upsert';
+  const handles = (form.dataset.bundledHandles || '').split(',').filter(Boolean).map(handle => ({ handle }));
+  const cardEl = form.closest('.card-mcp-approval');
+  const statusEl = form.querySelector('[data-mcp-status]');
+  const controls = [...(cardEl || form).querySelectorAll('input, select, button')];
+  controls.forEach(c => { c.disabled = true; });
+  try {
+    await postJson(`/api/bots/${encodeURIComponent(proposer)}/mcp/deny`, { request_id: reqId });
+    resolvedMcpRequests.set(reqId, { status: 'denied', result: null });
+    if (cardEl) {
+      cardEl.outerHTML = renderMcpApprovalCard({
+        request_id: reqId,
+        proposer_bot_id: proposer,
+        target_bot_id: target,
+        server_name: serverName,
+        action,
+        bundled_shares: handles,
+      }, proposer);
+    }
+    toast('Đã từ chối đề xuất MCP riêng.');
+    return true;
+  } catch (err) {
+    controls.forEach(c => { c.disabled = false; });
+    if (statusEl) { statusEl.textContent = err?.message || 'Thao tác thất bại.'; statusEl.className = 'key-box-status is-error'; statusEl.hidden = false; }
+    return false;
+  }
+}
 function consentKeyOf(card) {
   const pf = card && typeof card === 'object' ? card.private_followup : null;
   if (!pf || typeof pf !== 'object' || !pf.pending_id) return '';
@@ -337,7 +505,9 @@ function cardArticle(m, detail, time, userAfter) {
       ? renderKeyBoxCard(card, botId)
       : card.type === 'key_share_approval'
         ? renderKeyShareCard(card, botId)
-        : renderQuestionCard(card, answered, botId);
+        : card.type === 'mcp_approval'
+          ? renderMcpApprovalCard(card, botId)
+          : renderQuestionCard(card, answered, botId);
   const content = typeof m.content === 'string' ? m.content.trim() : '';
   const lead = content && content !== String(card.title || '').trim() ? contentHtml(m.content) : '';
   return assistantMessage(botId, lead + body, time, names);
@@ -361,7 +531,8 @@ function renderTranscript(detail) {
     const card = m.meta?.card;
     if (m.meta?.kind === 'card' && card && typeof card === 'object'
         && (card.type === 'question' || card.type === 'error'
-            || card.type === 'key_box' || card.type === 'key_share_approval')) {
+            || card.type === 'key_box' || card.type === 'key_share_approval'
+            || card.type === 'mcp_approval')) {
       const userAfter = messages.slice(i + 1).some(next => next && next.role === 'user');
       nodes.push(stamp(cardArticle(m, detail, time, userAfter), m.ts));
       continue;
@@ -374,9 +545,9 @@ function renderTranscript(detail) {
 
 function botFace(id) {
   const b = getBot(id);
-  if (b) { try { return avatar(b); } catch {  } }
+  if (b) { try { return avatar(b, b.state, 'size-sm', { compact: true }); } catch {  } }
   const name = (b && b.name) || String(id || '?');
-  return `<span class="crew-avatar crew-fallback" aria-hidden="true">${escapeHTML(name.slice(0, 1).toUpperCase())}</span>`;
+  return `<span class="solar-host solar-fallback" aria-hidden="true">${escapeHTML(name.slice(0, 1).toUpperCase())}</span>`;
 }
 async function renderExchangeGroups(detail) {
   document.querySelectorAll('#message-list [data-exchange-partner]').forEach(n => n.remove());
@@ -445,7 +616,13 @@ async function openExchangeModal(ownerId, partnerId) {
     body.innerHTML = '<p class="exchange-empty">Chưa có tin nhắn nào được ghi.</p>';
     return;
   }
-  body.innerHTML = thread.map(row => {
+  const EXCHANGE_VISIBLE_LIMIT = 3;
+  const visible = thread.slice(-EXCHANGE_VISIBLE_LIMIT);
+  const hiddenCount = Math.max(0, thread.length - visible.length);
+  const hiddenNote = hiddenCount > 0
+    ? `<p class="exchange-hidden-note">Chỉ hiện ${EXCHANGE_VISIBLE_LIMIT} tin gần nhất (ẩn ${hiddenCount} tin cũ hơn).</p>`
+    : '';
+  body.innerHTML = hiddenNote + visible.map(row => {
     const author = row.author || row.sender;
     const b = getBot(author) || { id: author, name: author };
     const side = author === ownerId ? 'owner' : 'partner';
@@ -460,12 +637,53 @@ async function openExchangeModal(ownerId, partnerId) {
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(scrollLatest);
 }
 
+function conversationBots(convId) {
+  const parts = convParts(convId);
+  if (!parts) return [...bots];
+  if (parts.kind === 'dm') {
+    const b = getBot(parts.bot_id);
+    return b ? [b] : [];
+  }
+  const g = groups.find(x => x.id === parts.group_id);
+  return g ? g.bots.map(id => getBot(id)).filter(Boolean) : [];
+}
+function activeGroupForConv(convId) {
+  const parts = convParts(convId);
+  if (!parts || parts.kind !== 'group') return null;
+  return groups.find(x => x.id === parts.group_id) || null;
+}
+function resolveTurnRecipient(convId, text, preferredBotId) {
+  const parts = convParts(convId);
+  if (parts?.kind === 'dm') return parts.bot_id;
+  if (parts?.kind === 'group') {
+    const members = conversationBots(convId);
+    const active = members.filter(b => b.state !== 'offline');
+    const activeIds = new Set(active.map(b => b.id));
+    const raw = String(text || '');
+    const rx = /@([a-z0-9]+(?:-[a-z0-9]+)*)/gi;
+    let hit;
+    while ((hit = rx.exec(raw)) !== null) {
+      const id = hit[1].toLowerCase();
+      if (activeIds.has(id)) return id;
+    }
+    if (preferredBotId && activeIds.has(preferredBotId) && !raw.trim()) return preferredBotId;
+    return active[0]?.id || members[0]?.id || preferredBotId || bots[0]?.id || '';
+  }
+  return preferredBotId || selectedBot || bots[0]?.id || '';
+}
+
 function answerCardLabel(label, button) {
   label = String(label || '').trim();
   if (!label || !currentConversation || runs.has(currentConversation)) return false;
   if (button) button.disabled = true;
   const botId = String(button?.dataset?.cardBot || '') || selectedBot;
-  void Promise.resolve(sendTurn(label, botId)).then(
+  const group = activeGroupForConv(currentConversation);
+  let outgoing = label;
+  if (group && botId && group.bots.includes(botId)) {
+    const already = new RegExp(`@${botId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9-])`, 'i').test(label);
+    if (!already) outgoing = `@${botId} ${label}`;
+  }
+  void Promise.resolve(sendTurn(outgoing, botId)).then(
     ok => { if (!ok && button) button.disabled = false; },
     () => { if (button) button.disabled = false; });
   return true;
@@ -496,6 +714,16 @@ async function decidePrivateFollowup(pendingId, revision, choice, button) {
 }
 
 function updateComposer() {
+  const group = activeGroupForConv(currentConversation);
+  if (group) {
+    const primaryId = typeof primaryGroupBotId === 'function' ? primaryGroupBotId(group) : group.bots[0];
+    const primary = getBot(primaryId) || getBot(group.bots[0]) || getBot(selectedBot) || bots[0];
+    if (primary?.palette) document.documentElement.style.setProperty('--active-ink', primary.palette.ink);
+    const title = groupTitleOf(group.title);
+    $('#composer-label-text').textContent = 'Gửi nhóm ' + title + ',';
+    $('#message').placeholder = 'Viết vài dòng cho nhóm ' + title + '…';
+    return;
+  }
   const b = getBot(selectedBot) || bots[0];
   if (!b) return;
   document.documentElement.style.setProperty('--active-ink', b.palette.ink);
@@ -507,11 +735,23 @@ function saveHistory() { if (currentConversation && !runs.has(currentConversatio
 function setDayDivider(detail) {
   const el = document.querySelector('.day-divider');
   if (!el) return;
+  if (detail && detail.kind === 'group') {
+    const g = groups.find(x => x.id === detail.group_id);
+    const rawTitle = (typeof detail.title === 'string' && detail.title.trim()) ? detail.title.trim() : (g && g.title ? g.title : '');
+    const memberIds = Array.isArray(detail.bots) && detail.bots.length ? detail.bots : (g?.bots || []);
+    const names = memberIds.map(id => getBot(id)?.name || id).filter(Boolean);
+    if (rawTitle && names.length) { el.textContent = `${rawTitle} · ${names.join(', ')}`; return; }
+    if (rawTitle) { el.textContent = rawTitle; return; }
+    if (names.length) { el.textContent = `Hội thoại chung · ${names.join(', ')}`; return; }
+    el.textContent = 'Hôm nay, một khởi đầu mới';
+    return;
+  }
   const b = detail && detail.kind !== 'group' ? getBot(detail.bot_id || selectedBot) : null;
   const desc = b && typeof b.description === 'string' ? b.description.trim() : '';
   el.textContent = desc || 'Hôm nay, một khởi đầu mới';
 }
 
+let loadedConversation = '';
 async function loadConversation(id, botId) {
   const parts = convParts(id);
   if (!parts) return;
@@ -520,10 +760,35 @@ async function loadConversation(id, botId) {
       ? '?g=' + encodeURIComponent(parts.group_id)
       : '?bot=' + encodeURIComponent(parts.bot_id), hash: '' });
   }
-  stopLab(); setGroupActivity(null); saveHistory();
-  currentConversation = id; if (botId) selectedBot = botId;
+  if (currentConversation === id && (runs.has(id) || loadedConversation === id)) {
+    updateComposer();
+    bots.forEach(updateCard);
+    if (typeof syncGroupAvatars === 'function') syncGroupAvatars();
+    if (typeof renderHeaderBots === 'function') renderHeaderBots();
+    closeMobile();
+    return;
+  }
+  const prevOpen = typeof openGroupForView === 'function' ? openGroupForView() : null;
+  const prevOpenIds = prevOpen && (parts.kind !== 'group' || prevOpen.id !== parts.group_id) ? [...prevOpen.bots] : [];
+  stopLab();
+  if (typeof activeGroup !== 'undefined' && activeGroup && !runs.has(groupKey(activeGroup.id))) {
+    setGroupActivity(null);
+  }
+  saveHistory();
+  currentConversation = id;
+  loadedConversation = '';
+  if (botId && getBot(botId)) selectedBot = botId;
+  else if (parts.kind === 'group') {
+    const g = groups.find(x => x.id === parts.group_id);
+    const primary = g && typeof primaryGroupBotId === 'function' ? primaryGroupBotId(g) : g?.bots?.[0];
+    if (primary && getBot(primary)) selectedBot = primary;
+  }
+  if (prevOpenIds.length && typeof markReturningBots === 'function') markReturningBots(prevOpenIds);
   const nav = nextChatNav();
   updateComposer();
+  bots.forEach(updateCard);
+  if (typeof syncGroupAvatars === 'function') syncGroupAvatars();
+  if (typeof renderHeaderBots === 'function') renderHeaderBots();
   $('#chat-title').textContent = '…';
   try {
     const detail = await getJson(convDetailUrl(id));
@@ -534,7 +799,12 @@ async function loadConversation(id, botId) {
     $('#conversation-eyebrow').textContent = group ? groupTitle : 'Sổ trò chuyện · ' + ((getBot(detail.bot_id || selectedBot) || {}).name || 'Thyca');
     setDayDivider(detail);
     if (detail.bot_id && getBot(detail.bot_id)) selectedBot = detail.bot_id;
+    else if (group && Array.isArray(detail.bots) && detail.bots.length) {
+      const activeMember = detail.bots.find(bid => { const m = getBot(bid); return m && m.state !== 'offline'; }) || detail.bots[0];
+      if (activeMember && getBot(activeMember)) selectedBot = activeMember;
+    }
     $('#message-list').innerHTML = renderTranscript(detail);
+    loadedConversation = id;
     void renderExchangeGroups(detail);
     void hydrateKeyBoxStates(detail);
     if (detail.running) followRunningTurn(id);
@@ -545,6 +815,8 @@ async function loadConversation(id, botId) {
   updateComposer();
   if (nav !== chatNavCurrent()) return;
   bots.forEach(updateCard);
+  if (typeof syncGroupAvatars === 'function') syncGroupAvatars();
+  if (typeof renderHeaderBots === 'function') renderHeaderBots();
   if (typeof refreshOpenPocketsOnWindowChange === 'function') refreshOpenPocketsOnWindowChange();
   closeMobile(); busy(runs.has(id)); toBottom(true);
 }
@@ -552,13 +824,19 @@ async function loadConversation(id, botId) {
 async function selectBot(id) {
   const b = getBot(id); if (!b) return;
   if (window.ThycaRouter?.currentPage() === 'chat') ThycaRouter.updateCurrent({ search: '?bot=' + encodeURIComponent(id), hash: '' });
-  if (selectedBot === id && currentConversation === dmKey(id)) return;
+  if (selectedBot === id && currentConversation === dmKey(id)) {
+    closeMobile();
+    return;
+  }
   const nav = nextChatNav();
   try {
     const detail = await getJson(`/api/bots/${encodeURIComponent(id)}/dm`);
     if (nav !== chatNavCurrent()) return;
+    const prevOpen = typeof openGroupForView === 'function' ? openGroupForView() : null;
+    const prevOpenIds = prevOpen ? [...prevOpen.bots] : [];
     const key = dmKey(detail.bot_id || id);
-    saveHistory(); currentConversation = key; selectedBot = id;
+    saveHistory(); currentConversation = key; selectedBot = id; loadedConversation = key;
+    if (prevOpenIds.length && typeof markReturningBots === 'function') markReturningBots(prevOpenIds);
     updateComposer();
     if (nav !== chatNavCurrent()) return;
     $('#chat-title').textContent = b.name;
@@ -569,8 +847,10 @@ async function selectBot(id) {
     void hydrateKeyBoxStates(detail);
     if (detail.running) followRunningTurn(key);
     bots.forEach(updateCard);
+    if (typeof syncGroupAvatars === 'function') syncGroupAvatars();
+    if (typeof renderHeaderBots === 'function') renderHeaderBots();
     if (typeof refreshOpenPocketsOnWindowChange === 'function') refreshOpenPocketsOnWindowChange();
-    busy(runs.has(key)); toBottom(true);
+    closeMobile(); busy(runs.has(key)); toBottom(true);
   } catch (err) {
     if (nav !== chatNavCurrent()) return;
     toast('Không mở được phiên với ' + b.name + ': ' + err.message);
@@ -583,21 +863,47 @@ function busy(value) { $('#send-message').hidden = value; $('#stop-button').hidd
 
 async function sendTurn(text, botId = selectedBot, { retry = false } = {}) {
   if (runs.has(currentConversation) || !currentConversation) return false;
-  const b = getBot(botId) || bots[0]; if (!b) return false;
-  if (b.state === 'offline') { toast(b.name + ' đang offline. Khôi phục kết nối trước khi gửi.'); return false; }
+  const parts = convParts(currentConversation);
+  const isGroup = parts?.kind === 'group';
+  const resolvedId = resolveTurnRecipient(currentConversation, text, botId);
+  const b = isGroup
+    ? (getBot(resolvedId) || conversationBots(currentConversation)[0] || getBot(botId) || bots[0])
+    : (getBot(botId) || getBot(resolvedId) || bots[0]);
+  if (!b) return false;
+  if (isGroup) {
+    const members = conversationBots(currentConversation);
+    if (members.length && members.every(m => m.state === 'offline')) {
+      toast('Tất cả bot trong nhóm đang offline. Khôi phục kết nối trước khi gửi.');
+      return false;
+    }
+    if (!members.length && b.state === 'offline') {
+      toast(b.name + ' đang offline. Khôi phục kết nối trước khi gửi.');
+      return false;
+    }
+  } else if (b.state === 'offline') {
+    toast(b.name + ' đang offline. Khôi phục kết nối trước khi gửi.');
+    return false;
+  }
   stopLab();
   const now = fmtTime();
   const list = $('#message-list');
   list.querySelector('.conversation-empty')?.remove();
   if (text && !retry) list.insertAdjacentHTML('beforeend', userMessage(text, now));
-  const node = document.createElement('article'); node.className = 'message-assistant running-response'; paint(node, b);
+  const node = document.createElement('article'); node.className = 'message-assistant running-response'; node.dataset.bot = b.id; paint(node, b);
   node.innerHTML = `<header class="message-byline"><span>${escapeHTML(b.name)}</span><time>đang lắng nghe</time></header><div class="live-copy"><p class="live-message">${dots}<span>Mình đang đọc lời nhắn của bạn…</span></p></div>`;
   list.append(node);
-  const token = { botId: b.id, conversationId: currentConversation, start: Date.now(), node, text: text || '', phase: 'waiting', timers: [], tools: [] };
+  const token = { botId: b.id, conversationId: currentConversation, start: Date.now(), node, text: text || '', phase: 'waiting', timers: [], tools: [], participants: new Set([b.id]), rootAdopted: false };
   runs.set(token.conversationId, token); run = token; busy(true); toBottom(true);
   clearLiveCalls(b, token.conversationId); updateCard(b);
   setState(b.id, 'waiting', 'Mình đang đọc yêu cầu\nvà ghi nhận những điều bạn cần.', 0);
-  token.interval = setInterval(() => { if (runs.get(token.conversationId) !== token) { clearInterval(token.interval); return; } b.elapsed = Math.floor((Date.now() - token.start) / 1000); const e = $('.elapsed', $('#bot-' + b.id)); if (e) e.textContent = formatElapsed(b.elapsed); }, 1000);
+  token.interval = setInterval(() => {
+    if (runs.get(token.conversationId) !== token) { clearInterval(token.interval); return; }
+    const cur = getBot(token.botId);
+    if (!cur) return;
+    cur.elapsed = Math.floor((Date.now() - token.start) / 1000);
+    const e = $('.elapsed', $('#bot-' + cur.id));
+    if (e) e.textContent = formatElapsed(cur.elapsed);
+  }, 1000);
 
   const body = { text, retry };
   try {
@@ -629,9 +935,34 @@ async function readNdjson(stream, onEvent) {
   const s = buf.trim(); if (s) { try { onEvent(JSON.parse(s)); } catch {} }
 }
 
+function adoptTokenResponder(token, nextBotId) {
+  if (!nextBotId || token.rootAdopted) return;
+  token.rootAdopted = true;
+  const prevId = token.botId;
+  if (nextBotId === prevId) return;
+  token.botId = nextBotId;
+  if (token.participants) token.participants.add(nextBotId);
+  const prevBot = getBot(prevId);
+  const nextBot = getBot(nextBotId);
+  if (prevBot && !botHasRun(prevId)) {
+    clearLiveCalls(prevBot, token.conversationId);
+    setState(prevId, 'idle');
+  }
+  if (nextBot && token.node) {
+    token.node.dataset.bot = nextBot.id;
+    paint(token.node, nextBot);
+    const byline = $('.message-byline span', token.node);
+    if (byline) byline.textContent = nextBot.name;
+  }
+}
+
 function handleStreamEvent(token, ev) {
   if (!token || token.superseded) return;
-  const type = ev.type, botId = ev.bot_id || token.botId;
+  const type = ev.type;
+  if (type === 'turn.accepted' && ev.bot_id) adoptTokenResponder(token, ev.bot_id);
+  const botId = ev.bot_id || token.botId;
+  const participants = token.participants || (token.participants = new Set([token.botId].filter(Boolean)));
+  if (botId) participants.add(botId);
   const fb = getBot(botId);
   const liveCopy = $('.live-copy', token.node);
   const own = botId === token.botId;
@@ -713,18 +1044,63 @@ function handleStreamEvent(token, ev) {
     case 'llm.retry': toast(`Đang thử lại (${ev.attempt}/${ev.max_attempts})…`); break;
   }
   const group = groups.find(g => groupKey(g.id) === token.conversationId);
-  if (group) {
-    if (ev.type === 'llm.content' && ev.bot_id) setGroupActivity(group.id, ev.bot_id);
-    else if (['turn.started', 'llm.started', 'llm.thinking', 'tool.started', 'skill.started'].includes(ev.type)) setGroupActivity(group.id, null);
-  } else if (ev.bot_id && ev.bot_id !== token.botId && getBot(ev.bot_id) && typeof setPeerExchange === 'function') {
+  if (group && !['turn.completed', 'turn.cancelled', 'turn.failed'].includes(ev.type)) {
+    const wantSpeaker = ev.type === 'llm.content' && ev.bot_id && group.bots.includes(ev.bot_id) ? ev.bot_id : null;
+    const shouldHuddle = ['turn.accepted', 'turn.started', 'llm.started', 'llm.thinking', 'tool.started', 'skill.started'].includes(ev.type);
+    if (wantSpeaker) {
+      if (typeof activeGroup === 'undefined' || activeGroup?.id !== group.id || activeGroup?.speaker !== wantSpeaker) setGroupActivity(group.id, wantSpeaker);
+    } else if (shouldHuddle) {
+      if (typeof activeGroup === 'undefined' || activeGroup?.id !== group.id || activeGroup?.speaker !== null) setGroupActivity(group.id, null);
+    }
+  } else if (!group && ev.bot_id && ev.bot_id !== token.botId && getBot(ev.bot_id) && typeof setPeerExchange === 'function') {
     setPeerExchange({ a: token.botId, b: ev.bot_id, sender: ev.bot_id });
     mentionBot(token.botId);
   }
 }
 
+function cleanupTurnParticipants(token) {
+  const ids = new Set([token.botId, ...(token.participants || [])].filter(Boolean));
+  ids.forEach(id => {
+    if (typeof clearStreamBox === 'function') clearStreamBox(id);
+    const b = getBot(id);
+    if (!b) return;
+    clearLiveCalls(b, token.conversationId);
+    if (id !== token.botId && !botHasRun(id) && !['offline', 'error', 'idle', 'done'].includes(b.state)) {
+      setState(id, 'idle');
+    } else {
+      updateCard(b);
+    }
+    if (typeof refreshOpenPocket === 'function') refreshOpenPocket(b);
+  });
+}
+
+function reconcileSidebarAfterRefresh(prevGroupKey) {
+  const nextGroupKey = groups.map(g => g.id).join(',');
+  if (nextGroupKey !== prevGroupKey && typeof renderTeam === 'function') {
+    renderTeam();
+    bots.forEach(updateCard);
+    if (typeof syncGroupAvatars === 'function') syncGroupAvatars();
+    if (typeof renderHeaderBots === 'function') renderHeaderBots();
+    return;
+  }
+  bots.forEach(updateCard);
+  if (typeof syncGroupAvatars === 'function') syncGroupAvatars();
+  if (typeof renderHeaderBots === 'function') renderHeaderBots();
+  if (typeof orderSidebarNodes === 'function') orderSidebarNodes();
+}
+
 async function finishTurn(token, detail) {
-  clearInterval(token.interval); clearMusic(token.botId); setGroupActivity(null); if (typeof setPeerExchange === 'function') setPeerExchange(null);
-  runs.delete(token.conversationId); if (run === token) run = [...runs.values()].at(-1) || null; busy(runs.has(currentConversation));
+  clearInterval(token.interval);
+  runs.delete(token.conversationId);
+  if (run === token) run = [...runs.values()].at(-1) || null;
+  cleanupTurnParticipants(token);
+  const parts = convParts(token.conversationId);
+  if (parts?.kind === 'group' && typeof activeGroup !== 'undefined' && activeGroup?.id === parts.group_id) {
+    setGroupActivity(null);
+  } else if (!parts || parts.kind !== 'group') {
+    if (typeof setPeerExchange === 'function') setPeerExchange(null);
+  }
+  busy(runs.has(currentConversation));
   let needsClarify = false;
   if (currentConversation === token.conversationId) {
     try {
@@ -737,18 +1113,29 @@ async function finishTurn(token, detail) {
     } catch {  }
   }
   setState(token.botId, needsClarify ? 'confused' : 'done', needsClarify ? 'Cần bạn chọn hướng hoặc trả lời câu hỏi.' : 'Đã hoàn tất.\nPhản hồi đã được gửi vào hội thoại.');
-  refreshConversations().then(() => bots.forEach(updateCard)).catch(() => {});
+  const prevGroupKey = groups.map(g => g.id).join(',');
+  refreshConversations().then(() => reconcileSidebarAfterRefresh(prevGroupKey)).catch(() => {});
   announce(getBot(token.botId)?.name + ' đã hoàn tất.');
 }
 
 function cancelTurn(token, message, byline) {
-  clearInterval(token.interval); clearMusic(token.botId); setGroupActivity(null); if (typeof setPeerExchange === 'function') setPeerExchange(null);
-  runs.delete(token.conversationId); if (run === token) run = [...runs.values()].at(-1) || null; busy(runs.has(currentConversation));
+  clearInterval(token.interval);
+  runs.delete(token.conversationId);
+  if (run === token) run = [...runs.values()].at(-1) || null;
+  cleanupTurnParticipants(token);
+  const parts = convParts(token.conversationId);
+  if (parts?.kind === 'group' && typeof activeGroup !== 'undefined' && activeGroup?.id === parts.group_id) {
+    setGroupActivity(null);
+  } else if (!parts || parts.kind !== 'group') {
+    if (typeof setPeerExchange === 'function') setPeerExchange(null);
+  }
+  busy(runs.has(currentConversation));
   const t = $('.message-byline time', token.node); if (t) t.textContent = byline;
   $('.streaming-caret', token.node)?.remove();
   const copy = $('.live-copy', token.node);
   if (copy) { const note = document.createElement('p'); note.className = 'stream-interruption'; note.textContent = message; copy.append(note); }
-  refreshConversations().then(() => bots.forEach(updateCard)).catch(() => {});
+  const prevGroupKey = groups.map(g => g.id).join(',');
+  refreshConversations().then(() => reconcileSidebarAfterRefresh(prevGroupKey)).catch(() => {});
 }
 
 async function stopRun() {
@@ -775,12 +1162,23 @@ function followRunningTurn(conversationId) {
     return;
   }
   const node = document.createElement('article'); node.className = 'message-assistant running-response';
-  const b = getBot(selectedBot) || bots[0]; if (b) paint(node, b);
+  const parts = convParts(conversationId);
+  const b = parts?.kind === 'dm'
+    ? (getBot(parts.bot_id) || getBot(selectedBot) || bots[0])
+    : (getBot(resolveTurnRecipient(conversationId, '', selectedBot)) || getBot(selectedBot) || bots[0]);
+  if (b) { node.dataset.bot = b.id; paint(node, b); }
   node.innerHTML = `<header class="message-byline"><span>${b ? escapeHTML(b.name) : 'Thyca'}</span><time>đang chạy</time></header><div class="live-copy"><p class="live-message">${dots}<span>Đang theo lượt trả lời hiện tại…</span></p></div>`;
   $('#message-list').append(node);
-  const token = { botId: b?.id || '', conversationId, start: Date.now(), node, phase: 'following', timers: [], tools: [] };
+  const token = { botId: b?.id || '', conversationId, start: Date.now(), node, phase: 'following', timers: [], tools: [], participants: new Set(b ? [b.id] : []), rootAdopted: false };
   runs.set(conversationId, token); run = token; busy(true);
-  if (b) token.interval = setInterval(() => { if (runs.get(conversationId) !== token) { clearInterval(token.interval); return; } b.elapsed = Math.floor((Date.now() - token.start) / 1000); const e = $('.elapsed', $('#bot-' + b.id)); if (e) e.textContent = formatElapsed(b.elapsed); }, 1000);
+  token.interval = setInterval(() => {
+    if (runs.get(conversationId) !== token) { clearInterval(token.interval); return; }
+    const cur = getBot(token.botId);
+    if (!cur) return;
+    cur.elapsed = Math.floor((Date.now() - token.start) / 1000);
+    const e = $('.elapsed', $('#bot-' + cur.id));
+    if (e) e.textContent = formatElapsed(cur.elapsed);
+  }, 1000);
   fetch(convDoorUrl(conversationId, 'turn/stream'))
     .then(res => res.ok ? readNdjson(res.body, ev => handleStreamEvent(token, ev)) : Promise.reject(new Error('HTTP ' + res.status)))
     .then(() => { if (runs.get(conversationId) === token && token.phase !== 'settled') finishTurn(token); })

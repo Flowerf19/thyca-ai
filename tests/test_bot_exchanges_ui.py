@@ -180,6 +180,25 @@ result.modal = {
 };
 dialog?.close();
 result.modalClosed = !dialog?.open;
+
+globalThis.fetch = async (url, opts = {}) => {
+  if (String(url).includes('/exchanges/')) {
+    return { ok: true, json: async () => ({ messages: [
+      { sender: 'thyca', partner: 'helper', author: 'thyca', kind: 'message', content: 'tin 1', ts: '2026-10-26T10:00:00Z' },
+      { sender: 'thyca', partner: 'helper', author: 'helper', kind: 'result', content: 'tin 2', ts: '2026-10-26T10:01:00Z' },
+      { sender: 'thyca', partner: 'helper', author: 'thyca', kind: 'message', content: 'tin 3', ts: '2026-10-26T10:02:00Z' },
+      { sender: 'thyca', partner: 'helper', author: 'helper', kind: 'result', content: 'tin 4', ts: '2026-10-26T10:03:00Z' },
+      { sender: 'thyca', partner: 'helper', author: 'thyca', kind: 'message', content: 'tin 5', ts: '2026-10-26T10:04:00Z' },
+    ] }) };
+  }
+  throw new Error('unexpected fetch ' + url);
+};
+await ui.openExchangeModal('thyca', 'helper');
+result.modalCapped = {
+  rows: [...(dialog?.querySelectorAll('.exchange-row .exchange-bubble') ?? [])].map(el => el.textContent.trim()),
+  note: dialog?.querySelector('.exchange-hidden-note')?.textContent ?? null,
+};
+dialog?.close();
 console.log(JSON.stringify(result));
 """
 
@@ -263,3 +282,11 @@ def test_modal_shows_both_sides_and_closes(exchange_ui: dict) -> None:
     assert modal["dialogScrollTop"] == 900
     assert modal["bodyScrollTop"] == 900
     assert exchange_ui["modalClosed"] is True
+
+
+def test_modal_caps_ui_to_three_latest_a2a_messages(exchange_ui: dict) -> None:
+    capped = exchange_ui["modalCapped"]
+    assert capped["rows"] == ["tin 3", "tin 4", "tin 5"]
+    assert capped["note"] is not None
+    assert "3 tin gần nhất" in capped["note"]
+    assert "ẩn 2 tin cũ hơn" in capped["note"]

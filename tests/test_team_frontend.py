@@ -33,6 +33,20 @@ UTIL_JS = SHARE / "util.js"
 DATA_JS = SHARE / "data.js"
 CHAT_DATA_JS = CHAT_DIR / "js" / "data.js"
 SHELL_JS = SHARE / "shell.js"
+SOLAR_DIR = SHARE / "avatars" / "solar"
+SOLAR_MODULES = (
+    SOLAR_DIR / "base-svgs.js",
+    SOLAR_DIR / "shared-expressions.js",
+    SOLAR_DIR / "orbits.js",
+    SOLAR_DIR / "rings.js",
+    SOLAR_DIR / "packs-inner.js",
+    SOLAR_DIR / "packs-outer.js",
+    SOLAR_DIR / "composer.js",
+    SOLAR_DIR / "motion-presets.js",
+    SOLAR_DIR / "motion.js",
+    SOLAR_DIR / "interactions-catalog.js",
+    SOLAR_DIR / "interactions.js",
+)
 AVATARS_JS = SHARE / "avatars" / "avatars.js"
 IDLE_JS = SHARE / "avatars" / "idle.js"
 SIDEBAR_JS = SHARE / "sidebar.js"
@@ -377,6 +391,8 @@ globalThis.confirm = () => true;
 globalThis.MutationObserver = class { constructor(cb) { this.cb = cb; } observe() {} disconnect() {} };
 const __setInterval = setInterval;
 globalThis.setInterval = (...a) => { const t = __setInterval(...a); if (t && t.unref) t.unref(); return t; };
+globalThis.requestAnimationFrame = (cb) => { const t = setTimeout(() => cb(Date.now()), 16); if (t && t.unref) t.unref(); return t; };
+globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const streamOf = (events) => {
   const enc = new TextEncoder();
@@ -443,14 +459,14 @@ globalThis.paint ??= () => {};
 """
 
 _BUNDLES = {
-    "side": (UTIL_JS, DATA_JS, AVATARS_JS, IDLE_JS, SIDEBAR_JS),
-    "shell": (UTIL_JS, DATA_JS, SHELL_JS, AVATARS_JS, IDLE_JS, SIDEBAR_JS, STUDIO_JS, SHELL_APP_JS),
-    "chat": (UTIL_JS, DATA_JS, CHAT_DATA_JS, AVATARS_JS, IDLE_JS, SIDEBAR_JS, STUDIO_JS, SHELL_APP_JS, CHAT_JS),
-    "app": (UTIL_JS, DATA_JS, CHAT_DATA_JS, AVATARS_JS, IDLE_JS, SIDEBAR_JS, STUDIO_JS, SHELL_APP_JS, CHAT_JS, APP_JS),
-    "provider": (UTIL_JS, DATA_JS, SHELL_JS, AVATARS_JS, IDLE_JS, SIDEBAR_JS, STUDIO_JS, SHELL_APP_JS, PROVIDER_JS),
-    "memories": (UTIL_JS, DATA_JS, SHELL_JS, AVATARS_JS, IDLE_JS, SIDEBAR_JS, STUDIO_JS, SHELL_APP_JS, MEMORIES_JS),
-    "dashboard": (UTIL_JS, DATA_JS, SHELL_JS, AVATARS_JS, IDLE_JS, SIDEBAR_JS, STUDIO_JS, SHELL_APP_JS, TRACE_JS, DASHBOARD_JS),
-    "profile": (UTIL_JS, DATA_JS, SHELL_JS, AVATARS_JS, IDLE_JS, SIDEBAR_JS, STUDIO_JS, SHELL_APP_JS, PROFILE_JS),
+    "side": (UTIL_JS, DATA_JS, *SOLAR_MODULES, AVATARS_JS, IDLE_JS, SIDEBAR_JS),
+    "shell": (UTIL_JS, DATA_JS, SHELL_JS, *SOLAR_MODULES, AVATARS_JS, IDLE_JS, SIDEBAR_JS, STUDIO_JS, SHELL_APP_JS),
+    "chat": (UTIL_JS, DATA_JS, CHAT_DATA_JS, *SOLAR_MODULES, AVATARS_JS, IDLE_JS, SIDEBAR_JS, STUDIO_JS, SHELL_APP_JS, CHAT_JS),
+    "app": (UTIL_JS, DATA_JS, CHAT_DATA_JS, *SOLAR_MODULES, AVATARS_JS, IDLE_JS, SIDEBAR_JS, STUDIO_JS, SHELL_APP_JS, CHAT_JS, APP_JS),
+    "provider": (UTIL_JS, DATA_JS, SHELL_JS, *SOLAR_MODULES, AVATARS_JS, IDLE_JS, SIDEBAR_JS, STUDIO_JS, SHELL_APP_JS, PROVIDER_JS),
+    "memories": (UTIL_JS, DATA_JS, SHELL_JS, *SOLAR_MODULES, AVATARS_JS, IDLE_JS, SIDEBAR_JS, STUDIO_JS, SHELL_APP_JS, MEMORIES_JS),
+    "dashboard": (UTIL_JS, DATA_JS, SHELL_JS, *SOLAR_MODULES, AVATARS_JS, IDLE_JS, SIDEBAR_JS, STUDIO_JS, SHELL_APP_JS, TRACE_JS, DASHBOARD_JS),
+    "profile": (UTIL_JS, DATA_JS, SHELL_JS, *SOLAR_MODULES, AVATARS_JS, IDLE_JS, SIDEBAR_JS, STUDIO_JS, SHELL_APP_JS, PROFILE_JS),
 }
 
 
@@ -561,28 +577,27 @@ def node() -> str:
 
 
 def test_bot_color_resolves_tint_hex_and_storage_override(node: str) -> None:
-    """TINT_HEX maps card.tint; unknown tints fall back to TINT_ORDER by index;
-    a saved localStorage hex wins over both — stable for the immutable id."""
+    """Default bot colors derive from the bot's Solar planet accent (stable by
+    immutable id); a saved localStorage hex override wins over the planet default."""
     out = _run(node, """
         localStorage.clear();
-        const a = normalizeBot({ id: 'x', tint: 'botanical' }, 3);
-        const b = normalizeBot({ id: 'y', tint: 'mystery' }, 6);
-        const c = normalizeBot({ id: 'z', tint: 'mystery' }, 6);
+        const a = normalizeBot({ id: 'thyca', system: true, tint: 'accent' }, 0);
+        const b = normalizeBot({ id: 'coder', tint: 'botanical' }, 3);
+        const c = normalizeBot({ id: 'researcher', tint: 'mystery' }, 6);
         localStorage.setItem('thyca.tint.saved', '#123456');
         const saved = normalizeBot({ id: 'saved', tint: 'botanical' }, 0);
         return {
-            a: a.color, aTint: a.tint,
-            b: b.color, bTint: b.tint, cEqual: b.color === c.color,
-            orderFallback: TINT_HEX[TINT_ORDER[6 % TINT_ORDER.length]],
-            saved: saved.color,
-            sameIdStable: normalizeBot({ id: 'x', tint: 'botanical' }, 9).color === a.color,
+            aPlanet: a.planet, aColor: a.color,
+            bPlanet: b.planet, bColor: b.color,
+            cPlanet: c.planet, cColor: c.color,
+            saved: saved.color, savedCustom: saved.customColor,
+            sameIdStable: normalizeBot({ id: 'coder', tint: 'ink' }, 9).color === b.color,
         };
     """)
-    assert out["a"] == "#6f7f57"
-    assert out["aTint"] == "botanical"
-    assert out["b"] == out["orderFallback"]
-    assert out["cEqual"] is True
-    assert out["saved"] == "#123456"
+    assert out["aPlanet"] == "sun" and out["aColor"] == "#d07a14"
+    assert out["bPlanet"] == "earth" and out["bColor"] == "#287a8c"
+    assert out["cPlanet"] == "saturn" and out["cColor"] == "#9f7634"
+    assert out["saved"] == "#123456" and out["savedCustom"] is True
     assert out["sameIdStable"] is True
 
 
@@ -763,8 +778,8 @@ def test_sync_roster_keeps_live_state_when_bot_has_run(node: str) -> None:
 
 
 def test_avatar_markup_contract(node: str) -> None:
-    """avatar(b) emits the medallion avatar span with bot palette vars,
-    state/expression attrs, cream well backdrop, character rig, and rings."""
+    """avatar(b) emits the Solar planet host span with bot palette vars,
+    planet/ring/moons/state attrs, and flat matte 2D hand-drawn SVG markup."""
     out = _run(node, r"""
         bots.length = 0;
         bots.push(...roster([{ id: 'coder', name: 'Coder' }]));
@@ -774,77 +789,71 @@ def test_avatar_markup_contract(node: str) -> None:
         return { html };
     """)
     html = out["html"]
-    assert 'class="crew-avatar variant-circle' in html
+    assert 'class="solar-host variant-circle' in html
     assert 'data-bot-avatar="coder"' in html
-    assert 'data-crew-shape="puff"' in html
-    assert 'data-theme-family="bauhaus"' in html
-    assert 'data-accessory="none"' in html
+    assert 'data-planet="earth"' in html
+    assert 'data-ring-pref="off"' in html
+    assert 'data-moons-pref="on"' in html
     assert 'data-state="idle"' in html
     assert 'data-expression="idle"' in html
     assert 'data-selected="true"' in html
     assert "--bot-color:" in html and "--bot-ink:" in html
-    assert 'class="crew-svg base"' in html
-    assert 'circle-well-bg' in html and "drop-well" not in html
-    assert 'class="char-box"' in html and 'class="char-root"' in html
-    assert 'class="char-body-shape crew-body"' in html
-    assert 'class="char-face"' in html and 'class="eye-pupil-group"' in html
-    assert "seal-face" not in html and "seal-avatar" not in html
-    assert 'class="frame-ring"' in html and "drop-edge" not in html
-    assert 'class="orbit-arc"' in html and "drop-orbit" not in html
+    assert 'class="solar-avatar planet-earth"' in html
+    assert 'viewBox="0 0 200 200"' in html
+    assert 'planet-outline' in html
+    assert 'earth-companion-moon' in html
+    assert "crew-avatar" not in html and "seal-face" not in html and "drop-well" not in html
     assert 'aria-hidden="true"' in html
 
 
 def test_avatar_ink_drop_material_face_and_hands(node: str) -> None:
-    """Crew avatar layers: themed well backdrop, Risograph scene, character
-    body + eye lids/lashes + expression mouths, state orbit arc and unique ids."""
+    """Solar avatar SVG layers: planet body, cat-eared outline, face ink,
+    planetary rings, permanent moons, unique scoped gradient/clip IDs, and CSS."""
     out = _run(node, r"""
         bots.length = 0;
-        bots.push(...roster([{ id: 'coder', name: 'Coder' }]));
+        bots.push(...roster([{ id: 'coder', name: 'Coder' }, { id: 'researcher', name: 'Researcher' }]));
         const html = avatar(bots[0]);
         const html2 = avatar(bots[0]);
-        return { html, html2 };
+        const saturn = avatar(bots[1]);
+        return { html, html2, saturn };
     """)
     html = out["html"]
-    for cls in ("well-bg", "circle-well-bg", "theme-scene-art", "char-box", "char-root",
-                "char-body-shape", "crew-body", "char-face-shake", "char-face",
-                "eye-unit", "eye-sclera", "eye-pupil-group", "eye-lid", "eye-lash",
-                "eye-error", "eye-happy", "mouth-normal", "mouth-think",
-                "mouth-surprised", "mouth-sad", "mouth-confused",
-                "state-spark", "state-question", "state-think-dots", "frame-ring", "orbit-arc"):
+    saturn = out["saturn"]
+    for cls in ("solar-avatar", "planet-outline", "face-ink", "earth-companion-moon"):
         assert cls in html, cls
-    for dead in ("drop-well", "seal-face", "drop-edge", "drop-orbit", "seal-avatar",
-                 "seal-done-star", "seal-eye-open", "seal-eye-happy",
-                 "seal-eye-error", "seal-eye-rest"):
-        assert dead not in html, dead
-    ids = re.findall(r'id="(cr\d+-clip)"', html)
-    assert len(ids) == len(set(ids)) and len(ids) == 1, ids
-    ids2 = re.findall(r'id="(cr\d+-clip)"', out["html2"])
+    for cls in ("solar-avatar", "planet-ring", "permanent-moon"):
+        assert cls in saturn, cls
+    for dead in ("crew-svg", "drop-well", "seal-face", "drop-edge", "drop-orbit", "seal-avatar"):
+        assert dead not in html and dead not in saturn, dead
+    ids = re.findall(r'id="([^"]+-u\d+)"', html)
+    assert ids and len(ids) == len(set(ids)), ids
+    ids2 = re.findall(r'id="([^"]+-u\d+)"', out["html2"])
     assert not set(ids) & set(ids2)
     css = AVATARS_CSS.read_text()
-    for sel in (".crew-avatar .char-body-shape,.crew-body{", ".well-bg,.circle-well-bg{",
-                ".frame-ring{", ".crew-avatar .orbit-arc{", ".crew-avatar .char-root{",
-                ".crew-avatar[data-state=done]", ".crew-avatar[data-state=working]"):
-        assert sel in css or sel.rstrip("{") in css, sel
+    for sel in (".solar-host{", ".solar-avatar .char-outline{", ".solar-avatar .planet-ring{",
+                ".group-lineup{", ".away-orbit-svg{", ".solar-comic-callout{"):
+        assert sel in css, sel
 
 
 def test_avatar_body_is_id_stable_and_expression_follows_mention(node: str) -> None:
-    """The crew shape is picked deterministically from the immutable id;
-    coder and researcher keep distinct crew shapes; a mentioned bot renders
+    """The Solar planet is picked deterministically from the immutable id;
+    thyca/coder/researcher keep distinct bodies; a mentioned bot renders
     data-expression=mention without changing state."""
     out = _run(node, r"""
         bots.length = 0;
-        bots.push(...roster([{ id: 'coder' }, { id: 'researcher' }]));
-        const a1 = avatar(bots[0]);
-        const a2 = avatar(bots[0]);
-        const other = avatar(bots[1]);
-        const listening = avatar(bots[0], 'listening');
-        bots[0].mentioned = true;
-        const mentioned = avatar(bots[0]);
-        const clipOf = (h) => (h.match(/clip-path="url\(#(cr\d+-clip)\)"/) || [])[1];
+        bots.push(...roster([{ id: 'thyca', system: true }, { id: 'coder' }, { id: 'researcher' }]));
+        const a1 = avatar(bots[1]);
+        const a2 = avatar(bots[1]);
+        const sun = avatar(bots[0]);
+        const sat = avatar(bots[2]);
+        const listening = avatar(bots[1], 'listening');
+        bots[1].mentioned = true;
+        const mentioned = avatar(bots[1]);
+        const idOf = (h) => (h.match(/id="([^"]+-u\d+)"/) || [])[1];
         return {
-            stable: a1.includes('data-crew-shape="puff"') && a2.includes('data-crew-shape="puff"'),
-            distinct: a1.includes('data-crew-shape="puff"') && other.includes('data-crew-shape="orb"'),
-            unique: new Set([clipOf(a1), clipOf(a2), clipOf(other)]).size === 3,
+            stable: a1.includes('data-planet="earth"') && a2.includes('data-planet="earth"'),
+            distinct: sun.includes('data-planet="sun"') && a1.includes('data-planet="earth"') && sat.includes('data-planet="saturn"'),
+            unique: new Set([idOf(a1), idOf(a2), idOf(sat)]).size === 3,
             listening,
             mentioned,
         };
@@ -917,15 +926,15 @@ def test_set_state_error_cancels_run_and_announces(node: str) -> None:
 
 
 def test_mention_overlay_and_notify_text_drive_seal_attrs(node: str) -> None:
-    """mentionBot flags the bot for 500ms; notifyText drives character reading
-    gaze on every writing seal (only while the bot is writing)."""
+    """mentionBot flags the bot for 500ms; notifyText advances stream reading
+    gaze only while the bot is in writing state."""
     out = _run(node, r"""
         bots.length = 0;
         bots.push(...roster([{ id: 'a', name: 'A' }]));
         const b = bots[0];
-        const seal = document.createElement('span');
-        seal.className = 'crew-avatar'; seal.dataset.botAvatar = 'a';
-        document.body.appendChild(seal);
+        const host = document.createElement('span');
+        host.className = 'solar-host'; host.dataset.botAvatar = 'a';
+        document.body.appendChild(host);
         mentionBot('a');
         const during = { mentioned: b.mentioned, expr: expressionFor(b) };
         await tick(600);
@@ -933,92 +942,83 @@ def test_mention_overlay_and_notify_text_drive_seal_attrs(node: str) -> None:
         const early = notifyText('a', 'x');
         setState('a', 'writing');
         const ok = notifyText('a', 'hello world');
+        const box = streamBoxes.get('a');
         return {
             during, after, early, ok,
-            streaming: seal.dataset.streaming,
-            gaze: seal.style.getPropertyValue('--writing-gaze'),
+            step: box ? box.step : 0,
+            hasGaze: box ? typeof box.gazeX === 'number' : false,
         };
     """)
     assert out["during"] == {"mentioned": True, "expr": "mention"}
     assert out["after"]["mentioned"] is False
     assert out["early"] is False
     assert out["ok"] is True
-    assert out["streaming"] == "true"
-    assert out["gaze"].endswith("px")
+    assert out["step"] == 11 and out["hasGaze"] is True
 
 
 def test_notify_text_damper_beats_and_rests(node: str) -> None:
-    """notifyText beats immediately on the first chunk; bursts inside a beat
-    only add energy, and the loop rests after ~2 quiet beats via clearMusic."""
+    """notifyText advances reading gaze across chunks, settles back to 0 after
+    quiet time, and clears when leaving writing state."""
     out = _run(node, r"""
         bots.length = 0;
         bots.push(...roster([{ id: 'a', name: 'A' }]));
-        const seal = document.createElement('span');
-        seal.className = 'crew-avatar'; seal.dataset.botAvatar = 'a';
-        document.body.appendChild(seal);
         setState('a', 'writing');
-        const vars = () => ({
-            streaming: seal.dataset.streaming,
-            gaze: seal.style.getPropertyValue('--writing-gaze'),
-        });
         const first = notifyText('a', 'hello');
-        const beat1 = vars();
-        const second = notifyText('a', 'WORLD');
-        const beat2 = vars();
-        await tick(300);
-        const beat3 = vars();
-        await tick(1200);
-        const rest = vars();
-        return { first, second, beat1, beat2, beat3, rest };
+        const g1 = streamBoxes.get('a').gazeX;
+        const second = notifyText('a', 'WORLD12345');
+        const g2 = streamBoxes.get('a').gazeX;
+        await tick(620);
+        const settled = streamBoxes.get('a').gazeX;
+        setState('a', 'idle');
+        const cleared = !streamBoxes.has('a');
+        return { first, second, g1, g2, settled, cleared };
     """)
     assert out["first"] is True and out["second"] is True
-    assert out["beat1"]["streaming"] == "true"
-    assert out["beat1"]["gaze"].endswith("px")
-    assert out["beat2"] == out["beat1"]
-    assert out["beat3"]["streaming"] == "true"
-    assert out["beat3"]["gaze"] != out["beat1"]["gaze"]
-    assert out["rest"].get("streaming") is None
-    assert out["rest"]["gaze"] == ""
+    assert out["g1"] != out["g2"]
+    assert out["settled"] == 0
+    assert out["cleared"] is True
 
 
 def test_seal_parallax_vars_follow_pointer_and_reset(node: str) -> None:
-    """stateGazeOverride computes shy, peer-facing, thinking, waiting, and
-    hover-yielding eye gaze targets cleanly without polling."""
+    """SolarComposer maps Thyca states to distinct expressions and setAvatarShy
+    / setAvatarReveal toggle shy classes cleanly on .solar-host."""
     out = _run(node, r"""
         bots.length = 0;
         bots.push(...roster([{ id: 'a', name: 'A' }]));
         const host = document.createElement('span');
-        host.className = 'crew-avatar';
+        host.className = 'solar-host';
         host.dataset.botAvatar = 'a';
+        host.dataset.planet = 'earth';
         host.dataset.state = 'idle';
-        const rig = { host, memberId: 'a', box: { dataset: {} } };
-        const idleDefault = stateGazeOverride(rig, 0);
-        host.dataset.state = 'thinking';
-        const thinking = stateGazeOverride(rig, 0);
-        host.dataset.state = 'waiting';
-        const waiting = stateGazeOverride(rig, 0);
-        host.dataset.state = 'idle';
-        host.dataset.peerFace = 'left';
-        const peerLeft = stateGazeOverride(rig, 0);
-        host.dataset.peerFace = 'right';
-        const peerRight = stateGazeOverride(rig, 0);
-        delete host.dataset.peerFace;
+        document.body.appendChild(host);
         setAvatarShy(true);
-        const shy = stateGazeOverride(rig, 0);
+        const shy = { flag: Boolean(window.ThycaIsShy), cls: host.className };
+        setAvatarReveal(true);
+        const reveal = { flag: Boolean(window.ThycaIsShy), cls: host.className };
         setAvatarShy(false);
-        return { idleDefault, thinking, waiting, peerLeft, peerRight, shy };
+        const reset = { flag: Boolean(window.ThycaIsShy), cls: host.className };
+        const map = {
+            thinking: SolarAvatarComposer.resolveExpressionId('thinking', 'earth'),
+            working: SolarAvatarComposer.resolveExpressionId('working', 'earth'),
+            done: SolarAvatarComposer.resolveExpressionId('done', 'earth'),
+            error: SolarAvatarComposer.resolveExpressionId('error', 'earth'),
+            offline: SolarAvatarComposer.resolveExpressionId('offline', 'earth'),
+            mention: SolarAvatarComposer.resolveExpressionId('mention', 'earth'),
+        };
+        return { shy, reveal, reset, map };
     """)
-    assert out["idleDefault"] is None
-    assert out["thinking"] == {"face": [-2.4, -3.2], "eye": [-3.2, -3.6]}
-    assert out["waiting"] == {"face": [0, 3.0], "eye": [0, 3.6]}
-    assert out["peerLeft"] == {"face": [3.8, 0.2], "eye": [4.6, 0.2]}
-    assert out["peerRight"] == {"face": [-3.8, 0.2], "eye": [-4.6, 0.2]}
-    assert out["shy"] == {"face": [-7.2, 0], "eye": [-4.6, 0]}
+    assert out["shy"]["flag"] is True and "is-shy" in out["shy"]["cls"]
+    assert "is-reveal" in out["reveal"]["cls"]
+    assert out["reset"]["flag"] is False and "is-shy" not in out["reset"]["cls"]
+    assert out["map"]["thinking"] == "thinking"
+    assert out["map"]["error"] == "error"
+    assert out["map"]["offline"] == "sleep"
+    assert out["map"]["mention"] == "alert"
 
 
 def test_idle_layer_gestures_never_change_work_state(node: str) -> None:
-    """beginIdle marks idle.active + a card comment; eligibility excludes
-    mentioned/grouped/busy bots; clearIdle resets without touching b.state."""
+    """beginIdle marks idle.active without mutating b.state; eligibility excludes
+    mentioned/grouped/busy bots; setIdleOptions syncs Solar idle toggles."""
     out = _run(node, r"""
         bots.length = 0;
         bots.push(...roster([{ id: 'a' }, { id: 'b' }]));
@@ -1029,22 +1029,36 @@ def test_idle_layer_gestures_never_change_work_state(node: str) -> None:
         const after = { active: a.idle.active, comment: a.idle.comment };
         b.mentioned = true;
         const blocked = beginIdle('b', 'wink', true);
-        setIdleOptions({ enabled: false });
-        const opts = { ...idleOptions, toggles: [$('#idle-auto-toggle').checked, $('#idle-comments-toggle').checked] };
+        setIdleOptions({ enabled: false, autoComic: false, captions: false });
+        const opts = {
+            ...idleOptions,
+            toggles: [
+                $('#idle-auto-toggle').checked,
+                $('#rare-idle-toggle').checked,
+                $('#comic-auto-toggle').checked,
+                $('#comic-captions-toggle').checked,
+            ],
+        };
         return { during, after, blocked, opts, eligA: idleEligible(a), eligB: idleEligible(b) };
     """)
     assert out["during"]["key"] == "look" and out["during"]["active"] == "look"
     assert out["during"]["state"] == "idle"
     assert out["after"]["active"] is None and out["after"]["comment"] == ""
     assert out["blocked"] is False
-    assert out["opts"] == {"enabled": False, "comments": True, "toggles": [False, True]}
+    assert out["opts"] == {
+        "enabled": False,
+        "comments": False,
+        "rareIdle": True,
+        "autoComic": False,
+        "captions": False,
+        "toggles": [False, True, False, False],
+    }
     assert out["eligA"] is True and out["eligB"] is False
 
 
 def test_card_markup_anatomy(node: str) -> None:
-    """card(b) -> bot-card/team-cluster/team-envelope with select/favorite/
-    info actions (info icon replaces the old expand chevron), status label,
-    compact preview and the inert pocket."""
+    """card(b) -> frameless Solar bot-card with planet data-planet, select/favorite/
+    info actions, status label, compact preview and the inert pocket."""
     out = _run(node, r"""
         bots.length = 0;
         bots.push(...roster([{ id: 'coder', name: 'Coder', role: 'Dev',
@@ -1056,14 +1070,15 @@ def test_card_markup_anatomy(node: str) -> None:
     html = out["html"]
     assert 'class="bot-card team-cluster team-envelope"' in html
     assert 'id="bot-coder"' in html and 'data-bot-id="coder"' in html
+    assert 'data-planet="earth"' in html
     assert 'data-state="thinking"' in html
     assert 'data-selected="true"' in html
     assert "--bot-color:" in html
     assert 'class="bot-select team-bot-item"' in html
     assert 'data-action="select"' in html
     assert 'aria-label="Trò chuyện với Coder · Đang suy nghĩ"' in html
-    assert 'class="crew-avatar variant-stage' in html
-    assert 'class="card-stage-shell"' in html and 'data-bot-theme="bauhaus"' in html
+    assert 'class="solar-host variant-stage' in html
+    assert 'class="card-stage-shell"' in html and 'data-bot-theme=' not in html
     assert 'class="bot-name conversation-name"' in html and ">Coder<" in html
     assert 'class="bot-role"' in html and ">Dev<" in html
     assert 'class="header-status"' in html and "Đang suy nghĩ" in html
@@ -1084,7 +1099,7 @@ def test_card_markup_anatomy(node: str) -> None:
 
 def test_render_team_and_group_rows_markup(node: str) -> None:
     """renderTeam fills #team-bot-list in roster order; renderGroups emits a
-    .group-card with a 2-tier 188x78 stage banner alongside title/subtitle
+    .group-card with an ecliptic horizontal .group-lineup alongside title/subtitle
     and builds the rail .group-cluster with mini avatars."""
     out = _run(node, r"""
         bots.length = 0;
@@ -1101,7 +1116,7 @@ def test_render_team_and_group_rows_markup(node: str) -> None:
     assert 0 <= out["thycaIdx"] < out["coderIdx"]
     assert team.count('class="bot-card') == 2
     assert 'class="bot-card group-card chat-only"' in group and 'data-group="g1"' in group
-    assert 'data-bot-theme="group-stage"' in group
+    assert 'class="group-lineup"' in group
     assert 'data-group-stage="g1"' in group
     assert 'data-member-id="thyca"' in group and 'data-member-id="coder"' in group
     assert 'class="group-cluster"' in rail
@@ -1736,7 +1751,7 @@ def test_set_group_activity_syncs_member_seals_and_meta(node: str) -> None:
         bots.length = 0;
         bots.push(...roster([{ id: 'thyca', name: 'Thyca' }, { id: 'coder', name: 'Coder' }]));
         groups.push({ id: 'g1', title: 'Nhóm', bots: ['thyca', 'coder'], subtitle: '2 người bạn' });
-        const seal = (id) => { const s = document.createElement('span'); s.className = 'crew-avatar'; s.dataset.botAvatar = id; document.body.appendChild(s); return s; };
+        const seal = (id) => { const s = document.createElement('span'); s.className = 'solar-host'; s.dataset.botAvatar = id; document.body.appendChild(s); return s; };
         const sa = seal('thyca'), sb = seal('coder');
         const row = document.createElement('div'); row.className = 'bot-card group-card'; row.dataset.group = 'g1';
         const meta = document.createElement('span'); meta.className = 'group-meta'; row.appendChild(meta);
@@ -1795,41 +1810,35 @@ def test_team_list_click_delegates_card_actions(node: str) -> None:
 
 
 def test_bot_shape_preference_normalizes_and_overrides(node: str) -> None:
-    """localStorage `thyca.shape.<id>` carries a valid CREW_IDS value onto
-    normalizeBot; invalid or legacy values fall back to null so crewShapeFor
-    keeps its deterministic silhouette."""
+    """localStorage `thyca.planet.<id>`, `thyca.ring.<id>`, and `thyca.moons.<id>`
+    override Solar planet defaults; invalid values fall back deterministically."""
     out = _run(node, """
         localStorage.clear();
-        localStorage.setItem('thyca.shape.coder', 'orb');
-        localStorage.setItem('thyca.shape.thyca', 'cone');
-        localStorage.setItem('thyca.shape.legacy', 'squat');
-        localStorage.setItem('thyca.shape.bogus', 'blob');
+        localStorage.setItem('thyca.planet.coder', 'saturn');
+        localStorage.setItem('thyca.planet.thyca', 'jupiter');
+        localStorage.setItem('thyca.ring.thyca', 'on');
+        localStorage.setItem('thyca.moons.coder', 'off');
+        localStorage.setItem('thyca.planet.bogus', 'krypton');
         bots.length = 0;
-        bots.push(...roster([{ id: 'thyca' }, { id: 'coder' }, { id: 'legacy' }, { id: 'bogus' }]));
-        const [t, c, l, x] = bots;
-        return { thyca: t.shape, coder: c.shape, legacy: l.shape, bogus: x.shape,
-                 thycaShape: crewShapeFor(t).id,
-                 coderShape: crewShapeFor(c).id,
-                 legacyShape: crewShapeFor(l).id,
-                 bogusShape: crewShapeFor(x).id,
-                 coderD: avatar(c).includes('data-crew-shape="orb"') };
+        bots.push(...roster([{ id: 'thyca', system: true }, { id: 'coder' }, { id: 'bogus' }]));
+        const [t, c, x] = bots;
+        return {
+            thyca: t.planet, thycaRing: t.ringEnabled,
+            coder: c.planet, coderRing: c.ringEnabled, coderMoons: c.moonsEnabled,
+            bogus: x.planet,
+            coderHtml: avatar(c),
+        };
     """)
-    assert out["thyca"] == "cone"
-    assert out["coder"] == "orb"
-    assert out["legacy"] is None
-    assert out["bogus"] is None
-    assert out["thycaShape"] == "cone"
-    assert out["coderShape"] == "orb"
-    crew_ids = ("pillar", "dome", "cloud", "puff", "orb", "arch", "drop", "squircle", "pup", "cone", "star", "capsule")
-    assert out["legacyShape"] in crew_ids
-    assert out["bogusShape"] in crew_ids
-    assert out["coderD"] is True
+    assert out["thyca"] == "jupiter" and out["thycaRing"] is True
+    assert out["coder"] == "saturn" and out["coderRing"] is True and out["coderMoons"] is False
+    assert out["bogus"] in ("sun", "mercury", "venus", "earth", "mars", "jupiter", "saturn", "uranus", "neptune", "pluto")
+    assert 'data-planet="saturn"' in out["coderHtml"]
+    assert 'data-moons-pref="off"' in out["coderHtml"]
 
 
 def test_set_bot_shape_patches_avatars_in_place(node: str) -> None:
-    """setBotShape validates, persists locally and patches every existing
-    avatar instance (data-crew-shape + crew SVG markup) without clobbering
-    classes or state; bad input is rejected with no side effects."""
+    """setBotPlanet/setBotRing/setBotMoons validate, persist locally and patch
+    every existing .solar-host instance without clobbering classes or state."""
     out = _run(node, r"""
         localStorage.clear();
         bots.length = 0;
@@ -1838,41 +1847,51 @@ def test_set_bot_shape_patches_avatars_in_place(node: str) -> None:
         document.body.innerHTML = '';
         const mkAv = () => {
             const root = document.createElement('span');
-            root.className = 'crew-avatar variant-circle';
-            root.dataset.botAvatar = 'coder'; root.dataset.crewShape = 'puff';
+            root.className = 'solar-host variant-circle';
+            root.dataset.botAvatar = 'coder'; root.dataset.planet = 'earth';
             root.dataset.state = 'idle';
             document.body.appendChild(root); return root;
         };
         const av1 = mkAv(), av2 = mkAv();
-        const badShape = window.ThycaShell.setBotShape('coder', 'blob');
-        const badBot = window.ThycaShell.setBotShape('ghost', 'cone');
-        const badType = window.ThycaShell.setBotShape('coder', '');
-        const storedBefore = localStorage.getItem('thyca.shape.coder');
-        const ok = window.ThycaShell.setBotShape('coder', 'cone');
+        const badPlanet = window.ThycaShell.setBotPlanet('coder', 'deathstar');
+        const badBot = window.ThycaShell.setBotPlanet('ghost', 'mars');
+        const badEmpty = window.ThycaShell.setBotPlanet('coder', '');
+        const storedBefore = localStorage.getItem('thyca.planet.coder');
+        const okPlanet = window.ThycaShell.setBotPlanet('coder', 'saturn');
+        const okRing = window.ThycaShell.setBotRing('coder', false);
+        const okMoons = window.ThycaShell.setBotMoons('coder', false);
         const after = [av1, av2].map(el => ({
-            shape: el.getAttribute('data-crew-shape'),
+            planet: el.getAttribute('data-planet'),
+            ring: el.getAttribute('data-ring-pref'),
+            moons: el.getAttribute('data-moons-pref'),
             cls: el.className,
             state: el.getAttribute('data-state'),
-            hasCrewBody: el.innerHTML.includes('crew-body'),
+            hasSolarSvg: el.innerHTML.includes('solar-avatar'),
         }));
-        return { badShape, badBot, badType, storedBefore, ok,
-                 stored: localStorage.getItem('thyca.shape.coder'),
-                 botShape: b.shape, after };
+        return {
+            badPlanet, badBot, badEmpty, storedBefore, okPlanet, okRing, okMoons,
+            storedPlanet: localStorage.getItem('thyca.planet.coder'),
+            storedRing: localStorage.getItem('thyca.ring.coder'),
+            storedMoons: localStorage.getItem('thyca.moons.coder'),
+            botPlanet: b.planet,
+            after,
+        };
     """, via="shell")
-    assert out["badShape"] is False and out["badBot"] is False and out["badType"] is False
+    assert out["badPlanet"] is False and out["badBot"] is False and out["badEmpty"] is False
     assert out["storedBefore"] is None
-    assert out["ok"] is True
-    assert out["stored"] == "cone" and out["botShape"] == "cone"
+    assert out["okPlanet"] is True and out["okRing"] is True and out["okMoons"] is True
+    assert out["storedPlanet"] == "saturn" and out["storedRing"] == "off" and out["storedMoons"] == "off"
+    assert out["botPlanet"] == "saturn"
     assert len(out["after"]) == 2
     for entry in out["after"]:
-        assert entry["shape"] == "cone"
-        assert "crew-avatar" in entry["cls"] and entry["state"] == "idle"
-        assert entry["hasCrewBody"] is True
+        assert entry["planet"] == "saturn" and entry["ring"] == "off" and entry["moons"] == "off"
+        assert "solar-host" in entry["cls"] and entry["state"] == "idle"
+        assert entry["hasSolarSvg"] is True
 
 
 def test_expression_studio_shape_picker(node: str) -> None:
-    """The Studio dialog-controls gain a 12-shape crew picker with live
-    previews; clicking one persists the shape and flips only its aria-pressed."""
+    """Solar Studio renders a 10-planet picker, 2 astronomy signatures for the
+    active body, and 17 Stage 4 comic events; picking Saturn persists it."""
     out = _run(node, r"""
         localStorage.clear();
         bots.length = 0;
@@ -1881,43 +1900,51 @@ def test_expression_studio_shape_picker(node: str) -> None:
         $('#expression-bot').innerHTML = '<option value="coder">Coder</option>';
         $('#expression-bot').value = 'coder';
         buildExpressions();
-        const html = $('#shape-picker').innerHTML;
-        const shapes = [...html.matchAll(/data-shape="(\w+)"/g)].map(m => m[1]);
-        const pressed = (h) => [...h.matchAll(/data-shape="(\w+)"[^>]*aria-pressed="(\w+)"/g)].map(m => [m[1], m[2]]);
-        const previews = [...html.matchAll(/data-crew-shape="(\w+)"/g)].map(m => m[1]);
-        const coneBtn = document.createElement('button'); coneBtn.dataset.shape = 'cone';
-        $('#shape-picker')._handlers.click.forEach(h => h({ target: coneBtn, preventDefault() {} }));
-        const htmlAfter = $('#shape-picker').innerHTML;
-        return { count: shapes.length, shapes, previews, before: pressed(html),
-                 after: pressed(htmlAfter), stored: localStorage.getItem('thyca.shape.coder'),
-                 botShape: getBot('coder').shape,
-                 hasCone: html.includes('Cone'),
-                 hasPillar: html.includes('Pillar') };
+        const html = $('#planet-picker').innerHTML;
+        const planets = [...html.matchAll(/data-planet-choice="(\w+)"/g)].map(m => m[1]);
+        const sigsBefore = [...$('#signature-expression-grid').innerHTML.matchAll(/data-signature-choice="([^"]+)"/g)].map(m => m[1]);
+        const comics = [...$('#comic-event-grid').innerHTML.matchAll(/data-comic-trigger="([^"]+)"/g)].map(m => m[1]);
+        const satBtn = document.createElement('button'); satBtn.dataset.planetChoice = 'saturn';
+        $('#planet-picker')._handlers.click.forEach(h => h({ target: satBtn, preventDefault() {} }));
+        const sigsAfter = [...$('#signature-expression-grid').innerHTML.matchAll(/data-signature-choice="([^"]+)"/g)].map(m => m[1]);
+        return {
+            count: planets.length,
+            planets,
+            sigsBefore,
+            sigsAfter,
+            comicCount: comics.length,
+            stored: localStorage.getItem('thyca.planet.coder'),
+            botPlanet: getBot('coder').planet,
+            ringChecked: $('#studio-ring-toggle').checked,
+            ringDisabled: $('#studio-ring-toggle').disabled,
+            moonsChecked: $('#studio-moons-toggle').checked,
+        };
     """, via="shell")
-    assert out["count"] == 12
-    assert "cone" in out["shapes"] and "pillar" in out["shapes"] and "puff" in out["shapes"]
-    assert len(set(out["previews"])) == 12
-    assert out["stored"] == "cone" and out["botShape"] == "cone"
-    assert out["hasCone"] is True and out["hasPillar"] is True
+    assert out["count"] == 10
+    assert out["planets"] == ["sun", "mercury", "venus", "earth", "mars", "jupiter", "saturn", "uranus", "neptune", "pluto"]
+    assert len(out["sigsBefore"]) == 2 and all(s.startswith("earth/") for s in out["sigsBefore"])
+    assert len(out["sigsAfter"]) == 2 and all(s.startswith("saturn/") for s in out["sigsAfter"])
+    assert out["comicCount"] == 17
+    assert out["stored"] == "saturn" and out["botPlanet"] == "saturn"
+    assert out["ringChecked"] is True and out["ringDisabled"] is False and out["moonsChecked"] is True
 
 
 def test_expression_dialog_shape_markup_consistent(node: str) -> None:
-    """Both dialog markups (chat index.html + shared shell.js) ship the
-    shape, accessory, theme, and vibrant/paper swatch pickers consistently."""
+    """Both dialog markups (chat index.html + shared shell.js) ship the Solar
+    Studio planet picker, ring/moons toggles, astronomy signature & comic grids."""
     html = INDEX_HTML.read_text(encoding="utf-8")
     shell = SHELL_JS.read_text(encoding="utf-8")
     for text in (html, shell):
-        assert 'id="shape-picker"' in text
-        assert 'id="accessory-picker"' in text
-        assert 'id="theme-picker"' in text
-        assert 'id="swatches-vibrant"' in text and 'id="swatches-paper"' in text
-        assert "Hình dạng" in text
-    assert html.count('id="shape-picker"') == 1
-    assert shell.count('id="shape-picker"') == 1
-    assert "màu, hình dạng" in html and "màu, hình dạng" in shell
+        assert 'id="planet-picker"' in text
+        assert 'id="studio-ring-toggle"' in text
+        assert 'id="studio-moons-toggle"' in text
+        assert 'id="sig-tab"' in text and 'id="signature-expression-grid"' in text
+        assert 'id="comic-event-grid"' in text and 'id="studio-a2a-demo"' in text
+        assert "Thiên thể (Hệ Mặt Trời)" in text
+    assert html.count('id="planet-picker"') == 1
+    assert shell.count('id="planet-picker"') == 1
     studio = STUDIO_CSS.read_text(encoding="utf-8")
-    assert ".shape-row,.acc-row,.theme-row{" in studio
-    assert "margin:12px 0 18px" in studio
+    assert ".planet-picker{" in studio and ".comic-event-grid{" in studio
 
 
 def test_system_bot_star_is_permanent(node: str) -> None:
@@ -2159,20 +2186,20 @@ def test_drawer_conversation_button_routes_to_conversation(node: str) -> None:
 
 
 def test_shell_markup_header_sidebar_and_dialogs(node: str) -> None:
-    """shell.js emits the shared chrome: header nav (is-current + aria-current),
-    the sidebar skeleton (with chat-only group section for SPA persistence)
-    and the dialogs + toast/announcer. The group section is present in the
-    shared sidebar as chat-only so SPA chat↔other-page navigation can toggle
-    it via CSS instead of swapping sidebar elements."""
+    """shell.js emits the minimal header (no top wordmark, no top studio button;
+    right-aligned collapsible Menu popover), frameless left/right wings with
+    symmetrical .sidebar-footer (brand/version left + #theme-toggle docking right
+    when 2 wings open), and dialogs."""
     out = _run(node, """
-        return { header: thycaHeader('memories'), nav: thycaNavSidebar('memories'), side: thycaSidebarMarkup('memories'), dlg: thycaDialogs(),
+        return { header: thycaHeader('memories'), nav: thycaNavSidebar('memories'), side: thycaSidebarMarkup('memories'), right: thycaRightSidebarMarkup(), dlg: thycaDialogs(),
                  pages: SHELL_PAGES.map(p => p[0]) };
     """, via="shell")
-    header, nav, side, dlg = out["header"], out["nav"], out["side"], out["dlg"]
-    assert 'class="site-header"' in header and 'class="wordmark"' in header
-    assert 'id="nav-toggle"' in header and 'href="#i-sidebar-left"' in header and 'href="#i-menu"' in header
+    header, nav, side, right, dlg = out["header"], out["nav"], out["side"], out["right"], out["dlg"]
+    assert 'class="site-header"' in header and 'class="wordmark"' not in header
+    assert 'id="studio-open"' not in header and 'id="theme-toggle"' not in header
+    assert 'id="nav-toggle"' in header and 'href="#i-menu"' in header and 'class="nav-menu-anchor"' in header
     assert 'class="icon-button menu-button" id="sidebar-toggle"' in header
-    assert 'href="#i-sidebar-right"' in header
+    assert 'href="#i-sidebar-left"' in header
     assert 'id="header-rail-wrap"' in header and 'id="rail-avatar-list"' in header
     assert 'aria-controls="nav-sidebar"' in header and 'aria-controls="chat-sidebar"' in header
     assert 'prototype-badge' not in header and 'id="page-menu-toggle"' not in header
@@ -2183,17 +2210,21 @@ def test_shell_markup_header_sidebar_and_dialogs(node: str) -> None:
     assert 'class="sessions-heading"' in side and '>Đội<' in side
     assert 'class="bot-count"' in side
     assert 'class="session-list" id="team-bot-list"' in side
-    assert 'class="sidebar-footer"' in side and 'id="theme-toggle"' in side
+    assert 'class="sidebar-footer"' in side and 'id="left-wing-footer"' in side
+    assert 'class="version-brand"' in side and 'class="version-tag"' in side and 'id="theme-toggle"' in side
+    assert 'id="chat-sidebar-right"' in right and 'id="team-bot-list-right"' in right and 'id="right-wing-footer"' in right
     assert 'id="open-settings"' not in side
     assert 'id="settings-dialog"' not in dlg
     assert 'id="open-customize"' not in side and 'id="motion-toggle"' not in side
     assert 'class="splitter"' not in side
     assert 'class="rail-scroll"' not in side
-    assert 'id="team-shared-create"' not in side
+    assert 'id="team-shared-create"' in side
+    assert 'class="new-session chat-only" id="team-shared-create"' in side
     assert 'class="section-label chat-only"' not in side
     assert 'id="group-list"' not in side
     chat_html = INDEX_HTML.read_text(encoding="utf-8")
-    assert 'id="team-shared-create"' not in chat_html
+    assert 'id="team-shared-create"' in chat_html
+    assert 'class="new-session chat-only" id="team-shared-create"' in chat_html
     assert 'id="group-list"' not in chat_html
     for did in ("mobile-overlay", "expressions-dialog", "bot-drawer", "group-dialog",
                 "group-form", "group-options", "toast", "announcer", "bot-drawer-body"):
@@ -3002,7 +3033,7 @@ def test_dashboard_cost_rows_and_bot_fallbacks(node: str) -> None:
     usage = out["usageLegend"]
     cost = out["costLegend"]
     assert 0 <= out["order"][0] < out["order"][1] < out["order"][2]
-    assert "background:#6f7f57" in usage and "background:#a08f68" in usage
+    assert "background:#287a8c" in usage and "background:#a08f68" in usage
     assert "86%" in usage and "12%" in usage and "1,2%" in usage
     assert "$0.5000" in cost and "$0.000420" in cost and "<strong>—</strong>" in cost
     assert 'class="legend-item legend-bot-btn" data-action="select-bot" data-bot-id="coder"' in usage
@@ -3037,23 +3068,24 @@ def test_usage_turn_renderer_preserves_trace_labels_and_turn_intent(node: str) -
 
 
 def test_base_css_tokens_hidden_rule_and_shell_grid() -> None:
-    """base.css owns the shared tokens, the [hidden] rule, notebook shell and
-    the global reduced-motion reset."""
+    """base.css owns the shared tokens, the [hidden] rule, notebook shell,
+    3-column progressive wing grid, and global reduced-motion reset."""
     css = BASE_CSS.read_text()
     for token in ("--paper:", "--ink:", "--muted:", "--line:", "--forest:", "--rust:",
-                  "--sidebar-width:", "--serif:", "--sans:", "--shadow:"):
+                  "--wing-full:", "--left-wing-w:", "--right-wing-w:", "--sidebar-width:",
+                  "--serif:", "--sans:", "--shadow:"):
         assert token in css
     assert "[hidden]{display:none!important}" in css
     assert ".notebook-shell{" in css and ".main-grid{" in css
-    assert "grid-template-columns:var(--nav-width) minmax(0,1fr) var(--sidebar-width)" in css
+    assert "grid-template-columns:var(--left-wing-w) minmax(0,1fr) var(--right-wing-w)" in css
     assert ".motion-paused *" in css
     assert css.count("prefers-reduced-motion") == 1
     assert "animation:none!important" in css
 
 
 def test_sidebar_css_card_pocket_and_group_contract() -> None:
-    """sidebar.css styles the new card anatomy: palette-var border/paper,
-    0fr→1fr pocket reveal, keyed feed rows and the group cluster (64px)."""
+    """sidebar.css styles frameless floating planet cards, 0fr→1fr pocket reveal,
+    keyed feed rows, bottom version stamp, and progressive right wing."""
     css = SIDEBAR_CSS.read_text()
     for sel in (".bot-card{", ".bot-card[data-selected=true]", ".bot-header{",
                 ".bot-select{", ".bot-name{", ".bot-role{", ".compact-preview",
@@ -3063,7 +3095,8 @@ def test_sidebar_css_card_pocket_and_group_contract() -> None:
                 ".group-mini-member{", ".group-mini-more{", ".group-meta{", ".info-lockup{", ".info-session{",
                 ".capabilities{", ".tool-chip{", ".ctx-meter{", ".ctx-bar{",
                 ".header-status{", ".favorite{", ".check-row{",
-                ".check-avatar{", ".status-dot{", ".live-more{"):
+                ".check-avatar{", ".status-dot{", ".live-more{",
+                ".sidebar-right{", ".version-brand{", ".version-tag{"):
         assert sel in css, sel
     assert "grid-template-rows:0fr" in css and ".bot-card[data-open=true] .pocket{grid-template-rows:1fr}" in css
     assert "transition:grid-template-rows" in css
@@ -3076,11 +3109,10 @@ def test_sidebar_css_card_pocket_and_group_contract() -> None:
     assert ".bot-card .icon-button:focus-visible" in css
     assert ".bot-card .paper-footer button:focus-visible" in css
     assert ".reply-action{" in css
-    assert ".thinking-paper{margin:0 7px 7px;border:0;" in css
-    assert "height:30px" in css
+    assert ".thinking-paper{margin:4px 4px 6px;" in css
     assert ".bot-card[data-selected=false] .header-status-label" not in css
     assert ".header-status-label{display:none}" not in css
-    assert "var(--bot-border)" in css and "var(--bot-paper)" in css
+    assert "var(--bot-color,var(--forest))" in css
     assert "text-overflow:ellipsis" in css
     assert ".li-enter" in css and ".li-exit" in css
     assert ".live-more:focus-visible" in css
@@ -3133,44 +3165,43 @@ def test_chat_css_transcript_composer_and_title_head() -> None:
 
 
 def test_avatars_css_states_and_bot_vars() -> None:
-    """avatars.css resolves bot colors through --bot-* vars and implements the
-    state selectors the JS writes (data-state/expression/group/idle/streaming)."""
+    """avatars.css implements Solar avatar token hooks, ecliptic group lineup,
+    away orbit placeholder, Stage 3 astronomy animations, and Stage 4 callouts."""
     css = AVATARS_CSS.read_text()
-    assert ".char-body-shape,.crew-body{" in css
-    for sel in ("[data-state=idle]", "[data-state=waiting]", "[data-state=thinking]",
-                "[data-state=writing]", "[data-state=working]", "[data-state=done]",
-                "[data-state=error]", "[data-state=offline]", "[data-state=confused]",
-                "[data-expression=mention]", "[data-group-active=true]",
-                "[data-streaming=true]", "[data-idle=look]", "[data-idle=wink]",
-                "[data-idle=sleepy]", ".stream-interruption{"):
+    for sel in (".solar-host{", ".solar-avatar .char-outline{", ".solar-avatar .planet-ring{",
+                ".group-lineup{", ".group-slot-empty{", ".group-slot-more{",
+                ".away-orbit-svg{", ".solar-comic-callout{", ".solar-fx-stage{",
+                '[data-thyca-state="done"]', '[data-thyca-state="confused"]',
+                '[data-thyca-state="mention"]', '[data-thyca-state="offline"]',
+                '[data-impact="hot"]', '[data-impact="frozen"]', ".stream-interruption{"):
         assert sel in css, sel
-    assert "crew-avatar" in css and "char-root" in css
-    assert "seal-avatar" not in css and "seal-face" not in css
+    assert "crew-avatar" not in css and "seal-avatar" not in css and "seal-face" not in css
     assert css.count("prefers-reduced-motion") == 1
-    assert "is-group-stage" in css and "is-shy" in css
-    assert "var(--note-a-y" not in css
-    assert ".crew-avatar.is-shy" in css
+    assert "is-group-stage" in css
 
 
 def test_index_html_scripts_defs_and_static_markup() -> None:
-    """ui/chat/index.html ships the svg defs once, the static shell markup and
-    the classic script order the modules rely on."""
+    """ui/chat/index.html ships the svg defs once, the 3-zone top-tab shell +
+    progressive wings markup, Solar Studio dialog, and classic script order."""
     html = INDEX_HTML.read_text()
-    for did in ("i-send", "i-stop", "i-copy"):
+    for did in ("i-send", "i-stop", "i-copy", "i-spark"):
         assert html.count(f'id="{did}"') == 1, did
     assert 'id="dropHl"' not in html and 'id="dropShade"' not in html
     assert 'class="splitter"' not in html and 'id="i-sidebar"' not in html
-    assert 'id="page-menu-toggle"' not in html
+    assert 'id="page-menu-toggle"' not in html and 'class="wordmark"' not in html
     assert 'id="wax' not in html
     assert 'id="g-' not in html
     assert 'id="composer-model"' not in html and 'id="thinking-effort"' not in html
     assert 'id="open-settings"' not in html and 'id="settings-dialog"' not in html
+    assert 'id="studio-open"' not in html
     assert 'settings-dialog.js"' not in html
     for sel in ('class="notebook-shell chat-shell"', 'class="site-header"',
-                'id="team-nav-title"', 'id="team-bot-list"', 'id="rail-avatar-list"',
-                'id="mobile-overlay"',
+                'class="shell-constellation"', 'id="theme-toggle"',
+                'id="team-nav-title"', 'id="team-bot-list"', 'id="team-bot-list-right"',
+                'id="chat-sidebar-right"', 'id="right-wing-count"', 'id="rail-avatar-list"',
+                'id="mobile-overlay"', 'class="version-brand"', 'class="version-tag"',
                 'id="nav-toggle"', 'id="nav-sidebar"', 'id="sidebar-toggle"',
-                'href="#i-sidebar-left"', 'href="#i-sidebar-right"', 'href="#i-menu"',
+                'href="#i-sidebar-left"', 'href="#i-menu"',
                 'class="sidebar-footer"',
                 'id="chat-title"', 'id="conversation-eyebrow"',
                 'id="conversation-scroll"', 'id="message-list"', 'id="to-bottom"',
@@ -3181,15 +3212,30 @@ def test_index_html_scripts_defs_and_static_markup() -> None:
                 'id="run-demo"', 'id="toast"', 'id="announcer"',
                 'id="bot-drawer"', 'id="bot-drawer-body"', 'id="group-dialog"',
                 'id="group-form"', 'id="group-options"', 'id="expressions-dialog"',
-                'id="expression-bot"', 'id="bot-color"', 'id="shape-picker"', 'id="expression-grid"',
-                'id="expression-extras"', 'id="idle-expression-grid"',
+                'id="expression-bot"', 'id="planet-picker"', 'id="studio-ring-toggle"',
+                'id="studio-moons-toggle"', 'id="expression-grid"',
+                'id="expression-extras"', 'id="signature-expression-grid"',
+                'id="comic-event-grid"', 'id="studio-a2a-demo"', 'id="idle-expression-grid"',
                 'id="group-preview-members"', 'id="idle-auto-toggle"',
-                'id="idle-comments-toggle"', 'id="idle-random"', 'id="lab-portrait"',
+                'id="rare-idle-toggle"', 'id="comic-auto-toggle"', 'id="comic-captions-toggle"',
+                'id="idle-random"', 'id="lab-portrait"',
                 'class="composer-team-hint"', 'class="mention-popup"'):
         assert sel in html, sel
     order = [
         'src="../share/util.js"', 'src="../share/markdown.js"', 'src="../share/data.js"',
-        'src="js/data.js"', 'src="../share/avatars/avatars.js"', 'src="../share/avatars/idle.js"',
+        'src="js/data.js"',
+        'src="../share/avatars/solar/base-svgs.js"',
+        'src="../share/avatars/solar/shared-expressions.js"',
+        'src="../share/avatars/solar/orbits.js"',
+        'src="../share/avatars/solar/rings.js"',
+        'src="../share/avatars/solar/packs-inner.js"',
+        'src="../share/avatars/solar/packs-outer.js"',
+        'src="../share/avatars/solar/composer.js"',
+        'src="../share/avatars/solar/motion-presets.js"',
+        'src="../share/avatars/solar/motion.js"',
+        'src="../share/avatars/solar/interactions-catalog.js"',
+        'src="../share/avatars/solar/interactions.js"',
+        'src="../share/avatars/avatars.js"', 'src="../share/avatars/idle.js"',
         'src="../share/sidebar.js"', 'src="../share/avatars/studio.js"',
         'src="../share/shell-app.js"',
         'src="js/chat.js"', 'src="js/app.js"',
@@ -3203,15 +3249,14 @@ def test_index_html_scripts_defs_and_static_markup() -> None:
 
 
 def test_avatar_display_copy_uses_ink_drop() -> None:
-    """User-visible studio/settings copy names the medallion and character:
-    header removed from expressions dialog, so title/subtitle are gone but
-    aria-label and shared avatar wording remain."""
+    """User-visible studio copy names Xưởng Hành Tinh cleanly with zero legacy
+    medallion / ink-drop / wax-seal phrasing."""
     html = INDEX_HTML.read_text()
     shell = SHELL_JS.read_text()
     assert "Một huy chương, nhiều tâm trạng." not in html
     assert "Một huy chương, nhiều tâm trạng." not in shell
-    assert 'aria-label="Xưởng biểu cảm"' in html
-    assert 'aria-label="Xưởng biểu cảm"' in shell
+    assert 'aria-label="Xưởng Hành Tinh"' in html
+    assert 'aria-label="Xưởng Hành Tinh"' in shell
     assert "giọt mực" not in html and "giọt mực" not in shell
     for text in (html, shell):
         assert "con dấu" not in text and "vành dấu" not in text
@@ -3232,14 +3277,11 @@ def test_profile_and_shell_use_shared_avatar_and_local_prefs() -> None:
 
 
 def test_current_rows_use_bot_palette_and_connected_timeline() -> None:
-    """Every running row uses bot-brown (var(--bot-ink)); thinking is an
-    ordinary timeline step again, with its marker and connector intact
-    instead of an 18px mark-less pseudo-heading. The node harness has
-    no cascade engine, so this pins rule structure instead of computed
-    styles."""
+    """Running rows use crisp ink contrast and keep their step marker and
+    timeline connector intact."""
     css = (WEBUI / "ui" / "share" / "sidebar.css").read_text(encoding="utf-8")
-    base = css.index(".progress-list li.current{color:var(--bot-ink)}")
-    think = css.index(".progress-list li.li-think.current{color:var(--bot-ink)}")
+    base = css.index(".progress-list li.current{color:var(--ink)}")
+    think = css.index(".progress-list li.li-think.current{color:var(--ink)}")
     assert think > base
     assert ".progress-list li.li-think{" not in css
     assert ".progress-list li.li-think .step-mark{display:none}" not in css
@@ -3618,16 +3660,14 @@ def test_header_bot_strip_active_first_and_selection(node: str) -> None:
 
 
 def test_wordmark_is_static_and_team_title_clears(node: str) -> None:
-    """Wordmark is static (no arrow, not clickable): desktop sidebar collapsed
-    only via resize band (medium 851..1150 default collapsed, wide default open)
-    or via header .menu-button toggle; narrow uses mobile drawer via .menu-button.
-    Clicking #team-nav-title clears selection on dashboard/memories/profile.
-    Setup lock still respects rail inert."""
+    """Header omits the old .wordmark (brand/version moved into .sidebar-footer);
+    desktop wings collapse via resize band or .menu-button; narrow uses mobile
+    drawer; clicking #team-nav-title clears selection on dashboard/memories/profile."""
     out = _run(node, r"""
         let width = 1280;
         globalThis.innerWidth = 1280;
         globalThis.matchMedia = (q) => ({
-            matches: (q.includes('850px') && width <= 850) || (q.includes('1024px') && width <= 1024) || (q.includes('1240px') && width <= 1240),
+            matches: (q.includes('850px') && width <= 850) || (q.includes('1024px') && width <= 1024) || (q.includes('1279px') && width <= 1279),
             media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {},
         });
         const shell = $('.notebook-shell');
@@ -3639,13 +3679,11 @@ def test_wordmark_is_static_and_team_title_clears(node: str) -> None:
             mobileOpen: sidebar.classList.contains('mobile-open'),
         });
         const hdr = thycaHeader('chat');
-        const wordmarkTag = hdr.includes('<span class="wordmark"') ? 'SPAN' : hdr.includes('<button class="wordmark"') ? 'BUTTON' : null;
-        const wordmarkHasAriaExpanded = hdr.includes('class="wordmark"') && hdr.includes('aria-expanded="true"');
-        const wordmark = $('.wordmark');
+        const sideHtml = thycaSidebarMarkup('chat');
+        const rightHtml = thycaRightSidebarMarkup();
+        const hasHeaderWordmark = hdr.includes('wordmark');
+        const hasFooterVersion = sideHtml.includes('class="version-brand"') && sideHtml.includes('class="version-tag"') && sideHtml.includes('id="theme-toggle"') && rightHtml.includes('id="right-wing-footer"');
         const wideInit = snap();
-        // Wordmark is static: clicking does nothing; sidebar collapse is via band/resize only.
-        if (wordmark && typeof wordmark.click === 'function') wordmark.click();
-        const afterWordmarkClick = snap();
         width = 1000; globalThis.innerWidth = 1000;
         dispatchEvent({ type: 'resize' });
         const medInit = snap();
@@ -3699,12 +3737,11 @@ def test_wordmark_is_static_and_team_title_clears(node: str) -> None:
         title.click();
         title.dispatch('keydown', { key: 'Enter' });
         const dashDispatches = [...globalThis.__spaDispatches];
-        return { wideInit, afterWordmarkClick, wordmarkTag, wordmarkHasAriaExpanded, medInit, narrowInit, narrowOpened, narrowClosed, lockState, unlockedState, expandedRailInert, nonChatMenuFocus, chatDispatches, dashDispatches };
+        return { wideInit, hasHeaderWordmark, hasFooterVersion, medInit, narrowInit, narrowOpened, narrowClosed, lockState, unlockedState, expandedRailInert, nonChatMenuFocus, chatDispatches, dashDispatches };
     """, via="shell")
-    assert out["wordmarkTag"] == "SPAN"
-    assert out["wordmarkHasAriaExpanded"] is False
+    assert out["hasHeaderWordmark"] is False
+    assert out["hasFooterVersion"] is True
     assert out["wideInit"] == {"collapsed": "false", "inert": False, "mobileOpen": False}
-    assert out["afterWordmarkClick"] == out["wideInit"]
     assert out["medInit"] == {"collapsed": "true", "inert": True, "mobileOpen": False}
     assert out["narrowInit"]["mobileOpen"] is False and out["narrowInit"]["inert"] is True
     assert out["narrowOpened"]["mobileOpen"] is True and out["narrowOpened"]["inert"] is False
@@ -3716,7 +3753,7 @@ def test_wordmark_is_static_and_team_title_clears(node: str) -> None:
     assert out["chatDispatches"] == []
     assert [call[:2] for call in out["dashDispatches"]] == [["selectBot", ""], ["selectBot", ""]]
     base_css = (SHARE / "base.css").read_text(encoding="utf-8")
-    assert ".wordmark::after" not in base_css
+    assert ".wordmark" not in base_css
     assert "thyca</button>" not in (SHARE / "shell.js").read_text(encoding="utf-8")
 
 
@@ -3967,10 +4004,10 @@ def test_sidebar_collapse_toggle_fixed_modes(node: str) -> None:
             hasDragMove: typeof toggle.onpointermove,
         };
     """, via="shell")
-    assert out["init"] == {"w": "var(--sidebar-full)", "collapsed": "false", "expanded": "true", "label": "Thu gọn thanh bot", "railInert": True, "sidebarInert": False}
+    assert out["init"] == {"w": "var(--wing-full)", "collapsed": "false", "expanded": "true", "label": "Thu gọn thanh bot", "railInert": True, "sidebarInert": False}
     assert out["collapsedSnap"] == {"w": "0px", "collapsed": "true", "expanded": "false", "label": "Mở rộng thanh bot", "railInert": False, "sidebarInert": True}
-    assert out["full"] == {"w": "var(--sidebar-full)", "collapsed": "false", "expanded": "true", "label": "Thu gọn thanh bot", "railInert": True, "sidebarInert": False}
-    assert out["lockedSnap"] == {"w": "var(--sidebar-full)", "collapsed": "false", "expanded": "false", "label": "Thu gọn thanh bot", "railInert": True, "sidebarInert": True}
+    assert out["full"] == {"w": "var(--wing-full)", "collapsed": "false", "expanded": "true", "label": "Thu gọn thanh bot", "railInert": True, "sidebarInert": False}
+    assert out["lockedSnap"] == {"w": "var(--wing-full)", "collapsed": "false", "expanded": "false", "label": "Thu gọn thanh bot", "railInert": True, "sidebarInert": True}
     assert out["lockedDisabled"] is True
     assert out["splitterCount"] == 0
     assert out["hasDrag"] == "undefined" and out["hasDragMove"] == "undefined"
@@ -3979,7 +4016,7 @@ def test_sidebar_collapse_toggle_fixed_modes(node: str) -> None:
     for text in (html, shell_js):
         assert 'id="nav-toggle"' in text
         assert 'id="sidebar-toggle"' in text
-        assert 'href="#i-sidebar-left"' in text and 'href="#i-sidebar-right"' in text
+        assert 'href="#i-sidebar-left"' in text and 'href="#i-menu"' in text
         assert 'id="header-rail-wrap"' in text and 'id="rail-avatar-list"' in text
         assert 'class="sidebar-footer"' in text
         assert 'class="splitter"' not in text
@@ -4021,7 +4058,6 @@ def test_small_screen_menu_opens_full_drawer(node: str) -> None:
         dispatchEvent({ type: 'resize' });
         const med = {
             collapsed: shell.dataset.sidebarCollapsed,
-            navCollapsed: shell.dataset.navCollapsed,
             w: document.documentElement.style.getPropertyValue('--sidebar-width'),
             label: menuBtn.getAttribute('aria-label'),
             railInert: rail.inert,
@@ -4083,7 +4119,7 @@ def test_small_screen_menu_opens_full_drawer(node: str) -> None:
         "railInert": False,
         "splitterCount": 0,
     }
-    assert out["med"] == {"collapsed": "true", "navCollapsed": "true", "w": "0px", "label": "Mở rộng thanh bot", "railInert": False}
+    assert out["med"] == {"collapsed": "true", "w": "0px", "label": "Mở rộng thanh bot", "railInert": False}
     assert out["backToNarrow"] == {"collapsed": "false", "w": "", "inert": True, "navInert": True, "railInert": False}
     assert out["openedLeftNav"] == {
         "navOpen": True,
@@ -4119,37 +4155,35 @@ def test_small_screen_menu_opens_full_drawer(node: str) -> None:
 
 
 def test_left_nav_sidebar_icon_rail_and_bands(node: str) -> None:
-    """#nav-toggle switches #nav-sidebar between var(--nav-full) and 52px
-    icon rail var(--nav-rail), responds to compact/medium/narrow bands,
-    respects setupLocked, and confirms old #page-menu-toggle is gone."""
+    """Collapsible #nav-sidebar starts hidden behind the far-right #nav-toggle
+    button on desktop and mobile, toggles open/closed on click, medium collapses
+    bot wings, setupLocked locks header triggers + wings, and old #page-menu-toggle
+    is gone."""
     out = _run(node, r"""
         let width = 1280;
         globalThis.innerWidth = 1280;
         globalThis.matchMedia = (q) => ({
-            matches: (q.includes('850px') && width <= 850) || (q.includes('1024px') && width <= 1024) || (q.includes('1240px') && width <= 1240),
+            matches: (q.includes('850px') && width <= 850) || (q.includes('1024px') && width <= 1024) || (q.includes('1279px') && width <= 1279),
             media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {},
         });
         const shell = $('.notebook-shell');
         const navBtn = $('#nav-toggle');
         const navSide = $('#nav-sidebar');
         const snap = () => ({
-            navW: document.documentElement.style.getPropertyValue('--nav-width'),
-            navCollapsed: shell.dataset.navCollapsed,
             sidebarCollapsed: shell.dataset.sidebarCollapsed,
-            expanded: navBtn.getAttribute('aria-expanded'),
             disabled: navBtn.disabled,
             navInert: navSide.inert,
+            navOpen: navSide.classList.contains('mobile-open'),
+            expanded: navBtn.getAttribute('aria-expanded'),
             label: navBtn.getAttribute('aria-label'),
         });
         const wideInit = snap();
         navBtn.click();
-        const iconRail = snap();
+        const wideOpened = snap();
+        closeMobile();
+        const wideStaysOpenOnTabSwitch = snap();
         navBtn.click();
-        const wideFull = snap();
-
-        width = 1150; globalThis.innerWidth = 1150;
-        dispatchEvent({ type: 'resize' });
-        const compactBand = snap();
+        const wideClosed = snap();
 
         width = 1000; globalThis.innerWidth = 1000;
         dispatchEvent({ type: 'resize' });
@@ -4167,15 +4201,15 @@ def test_left_nav_sidebar_icon_rail_and_bands(node: str) -> None:
         navBtn.click();
         const lockedBand = snap();
 
-        return { wideInit, iconRail, wideFull, compactBand, mediumBand, narrowBand, lockedBand };
+        return { wideInit, wideOpened, wideStaysOpenOnTabSwitch, wideClosed, mediumBand, narrowBand, lockedBand };
     """, via="shell")
-    assert out["wideInit"] == {"navW": "var(--nav-full)", "navCollapsed": "false", "sidebarCollapsed": "false", "expanded": "true", "disabled": False, "navInert": False, "label": "Thu gọn điều hướng"}
-    assert out["iconRail"] == {"navW": "var(--nav-rail)", "navCollapsed": "true", "sidebarCollapsed": "false", "expanded": "false", "disabled": False, "navInert": False, "label": "Mở rộng điều hướng"}
-    assert out["wideFull"] == out["wideInit"]
-    assert out["compactBand"]["navCollapsed"] == "true" and out["compactBand"]["sidebarCollapsed"] == "false"
-    assert out["mediumBand"]["navCollapsed"] == "true" and out["mediumBand"]["sidebarCollapsed"] == "true"
-    assert out["narrowBand"]["navW"] == "" and out["narrowBand"]["disabled"] is False and out["narrowBand"]["navInert"] is True and out["narrowBand"]["label"] == "Mở điều hướng"
-    assert out["lockedBand"]["disabled"] is True and out["lockedBand"]["navInert"] is True and out["lockedBand"]["navCollapsed"] == "false"
+    assert out["wideInit"] == {"sidebarCollapsed": "false", "disabled": False, "navInert": True, "navOpen": False, "expanded": "false", "label": "Mở điều hướng"}
+    assert out["wideOpened"] == {"sidebarCollapsed": "false", "disabled": False, "navInert": False, "navOpen": True, "expanded": "true", "label": "Đóng điều hướng"}
+    assert out["wideStaysOpenOnTabSwitch"] == out["wideOpened"]
+    assert out["wideClosed"] == out["wideInit"]
+    assert out["mediumBand"]["sidebarCollapsed"] == "true" and out["mediumBand"]["navInert"] is True
+    assert out["narrowBand"]["disabled"] is False and out["narrowBand"]["navInert"] is True and out["narrowBand"]["label"] == "Mở điều hướng"
+    assert out["lockedBand"]["disabled"] is True and out["lockedBand"]["navInert"] is True and out["lockedBand"]["navOpen"] is False
 
     for path in (INDEX_HTML, SHELL_JS, BASE_CSS, SHARE / "router.css", SHARE / "router.js", SHARE / "shell-app.js"):
         text = path.read_text(encoding="utf-8")
@@ -4221,68 +4255,80 @@ def test_group_dialog_has_optional_name_input() -> None:
 
 
 def test_crew_shapes_accessories_themes_and_stage_rendering(node: str) -> None:
-    """12 crew shapes x 6 accessories x 7 theme families render clean SVGs in
-    both stage (188x78) and circle modes, and setBotTheme/setBotAccessory
-    validate + persist locally."""
+    """All 10 Solar planets x stage/circle modes + all 20 Stage 3 astronomy
+    signatures + 17 Stage 4 interactions compose clean 240x240 SVGs, away mode
+    emits away-orbit-svg, and 7-member groups render ecliptic max-5 + +2."""
     out = _run(node, r"""
         localStorage.clear();
         bots.length = 0;
-        bots.push(...roster([{ id: 'thyca', name: 'Thyca' }, { id: 'coder', name: 'Coder' }]));
+        bots.push(...roster([
+            { id: 'thyca', name: 'Thyca', system: true },
+            { id: 'coder', name: 'Coder' },
+            { id: 'researcher', name: 'Researcher' },
+            { id: 'debugger', name: 'Debugger' },
+            { id: 'architect', name: 'Architect' },
+            { id: 'ops', name: 'Ops' },
+            { id: 'scribe', name: 'Scribe' },
+        ]));
         const b = bots[0];
         let stageCount = 0;
         let circleCount = 0;
+        let sigCount = 0;
         let badSvg = 0;
-        for (const c of CREW) {
-            for (const a of ACCESSORIES) {
-                for (const t of THEME_FAMILIES) {
-                    const st = avatar(b, 'idle', '', { variant: 'stage', crew: c.id, accessory: a.id, theme: t.id });
-                    const ci = avatar(b, 'idle', '', { variant: 'circle', crew: c.id, accessory: a.id, theme: t.id });
-                    stageCount++; circleCount++;
-                    if (!st.includes('viewBox="0 0 188 78"') || st.includes('NaN') || st.includes('undefined')) badSvg++;
-                    if (!ci.includes('viewBox="0 0 120 120"') || ci.includes('NaN') || ci.includes('undefined')) badSvg++;
-                }
+        for (const p of SOLAR_PLANETS) {
+            const st = avatar(b, 'idle', '', { variant: 'stage', planet: p.id });
+            const ci = avatar(b, 'idle', '', { variant: 'circle', planet: p.id });
+            stageCount++; circleCount++;
+            if (!st.includes('viewBox="0 0 200 200"') || st.includes('NaN') || st.includes('undefined')) badSvg++;
+            if (!ci.includes('viewBox="0 0 200 200"') || ci.includes('NaN') || ci.includes('undefined')) badSvg++;
+            const pack = SolarPlanetPacks[p.id];
+            for (const expr of Object.values(pack.expressions)) {
+                const sig = avatar(b, 'idle', '', { variant: 'stage', planet: p.id, signature: expr.id });
+                sigCount++;
+                if (!sig.includes('viewBox="0 0 200 200"') || sig.includes('NaN') || sig.includes('undefined')) badSvg++;
             }
         }
         const awayHtml = avatar(b, 'group', '', { variant: 'stage', away: true });
-        const badTheme = window.ThycaShell.setBotTheme('thyca', 'space');
-        const okTheme = window.ThycaShell.setBotTheme('thyca', 'atelier');
-        const badAcc = window.ThycaShell.setBotAccessory('thyca', 'cape');
-        const okAcc = window.ThycaShell.setBotAccessory('thyca', 'shades');
-        const sevenGroup = renderGroupStageAvatar([b, bots[1], b, bots[1], b, bots[1], b], { groupId: 'g7', coordinating: true });
+        const badPlanet = window.ThycaShell.setBotPlanet('thyca', 'krypton');
+        const okPlanet = window.ThycaShell.setBotPlanet('thyca', 'saturn');
+        const okRing = window.ThycaShell.setBotRing('thyca', false);
+        const okMoons = window.ThycaShell.setBotMoons('thyca', false);
+        const sevenGroup = renderGroupStageAvatar(bots, { groupId: 'g7', coordinating: true });
         return {
-            crewCount: CREW.length, accCount: ACCESSORIES.length, themeCount: THEME_FAMILIES.length,
-            crewIds: CREW.map(c => c.id), accIds: ACCESSORIES.map(a => a.id), themeIds: THEME_FAMILIES.map(f => f.id),
-            stageCount, circleCount, badSvg,
-            awaySilhouette: awayHtml.includes('away-silhouette-shape') && awayHtml.includes('data-away="group"'),
-            twoTierOverflow: sevenGroup.includes('group-tier-back') && sevenGroup.includes('group-tier-front') && sevenGroup.includes('>+1<'),
-            badTheme, okTheme, badAcc, okAcc,
-            storedTheme: localStorage.getItem('thyca.theme.thyca'),
-            storedAcc: localStorage.getItem('thyca.acc.thyca'),
+            planetCount: SOLAR_PLANETS.length,
+            planetIds: SOLAR_PLANET_IDS,
+            stageCount, circleCount, sigCount, badSvg,
+            comicCount: SolarInteractions.INTERACTION_IDS.length,
+            hasRadioPong: Boolean(SolarInteractions.PROJECTILE_SVGS['radio-pong']),
+            awayOrbit: awayHtml.includes('away-orbit-svg') && awayHtml.includes('data-away="group"'),
+            eclipticOverflow: sevenGroup.includes('class="group-lineup"') && sevenGroup.includes('>+2<') && (sevenGroup.match(/class="group-slot(?=[" ])/g) || []).length === 5,
+            badPlanet, okPlanet, okRing, okMoons,
+            storedPlanet: localStorage.getItem('thyca.planet.thyca'),
+            storedRing: localStorage.getItem('thyca.ring.thyca'),
+            storedMoons: localStorage.getItem('thyca.moons.thyca'),
         };
     """, via="shell")
-    assert (out["crewCount"], out["accCount"], out["themeCount"]) == (12, 6, 7)
-    assert out["crewIds"] == ["pillar", "dome", "cloud", "puff", "orb", "arch", "drop", "squircle", "pup", "cone", "star", "capsule"]
-    assert out["accIds"] == ["none", "glasses", "shades", "flower", "blush", "bandaid"]
-    assert out["themeIds"] == ["starlight", "sunrise", "atelier", "bauhaus", "horizon", "recital", "classic"]
-    assert out["stageCount"] == 504 and out["circleCount"] == 504 and out["badSvg"] == 0
-    assert out["awaySilhouette"] is True and out["twoTierOverflow"] is True
-    assert out["badTheme"] is False and out["okTheme"] is True
-    assert out["badAcc"] is False and out["okAcc"] is True
-    assert out["storedTheme"] == "atelier" and out["storedAcc"] == "shades"
+    assert out["planetCount"] == 10
+    assert out["planetIds"] == ["sun", "mercury", "venus", "earth", "mars", "jupiter", "saturn", "uranus", "neptune", "pluto"]
+    assert out["stageCount"] == 10 and out["circleCount"] == 10 and out["sigCount"] == 20 and out["badSvg"] == 0
+    assert out["comicCount"] == 17 and out["hasRadioPong"] is True
+    assert out["awayOrbit"] is True and out["eclipticOverflow"] is True
+    assert out["badPlanet"] is False and out["okPlanet"] is True and out["okRing"] is True and out["okMoons"] is True
+    assert out["storedPlanet"] == "saturn" and out["storedRing"] == "off" and out["storedMoons"] == "off"
 
 
 def test_dark_mode_wcag_palette_and_theme_toggle(node: str) -> None:
-    """All 12 swatches pass WCAG AAA/AA floors (ink>=7.0, muted>=4.7) in both
-    light and dark modes, and setTheme toggles dataset.theme + palettes."""
+    """All 10 Solar planet accents pass WCAG AAA/AA floors (ink>=7.0, muted>=4.7)
+    in both Cozy Observatory Light and Deep Space Dark, and setTheme toggles cleanly."""
     out = _run(node, r"""
         localStorage.clear();
         bots.length = 0;
-        bots.push(...roster([{ id: 'thyca', name: 'Thyca' }]));
+        bots.push(...roster([{ id: 'thyca', name: 'Thyca', system: true }]));
         const lightMin = { ink: 99, muted: 99 };
         const darkMin = { ink: 99, muted: 99 };
-        for (const hex of SWATCHES) {
-            const lp = derivePalette(hex, false);
-            const dp = derivePalette(hex, true);
+        for (const p of SOLAR_PLANETS) {
+            const lp = derivePalette(p.accentLight, false);
+            const dp = derivePalette(p.accentDark, true);
             lightMin.ink = Math.min(lightMin.ink, lp.inkContrast);
             lightMin.muted = Math.min(lightMin.muted, lp.mutedContrast);
             darkMin.ink = Math.min(darkMin.ink, dp.inkContrast);
@@ -4339,7 +4385,7 @@ def test_away_in_group_pill_two_phase_and_return_animation(node: str) -> None:
             huddleWorking: huddleGroup.includes('Đang cùng làm việc') && huddleGroup.includes('data-working-together="true"'),
             huddleMuted: huddleGroup.includes('data-speaking="false"'),
             hasAwayPill: thycaAway.includes('class="away-pill"') && thycaAway.includes('Đội Sáng Tạo ↗'),
-            hasSilhouette: thycaAway.includes('away-silhouette-shape'),
+            hasSilhouette: thycaAway.includes('away-orbit-svg'),
             speakerMuted: speakerGroup.includes('data-speaking="false"') && speakerGroup.includes('data-speaking="true"'),
             speakerMeta: speakerGroup.includes('Coder đang nói'),
             returned: returnedCard.includes('just-returned') && !returnedCard.includes('class="away-pill"'),
@@ -4382,8 +4428,9 @@ def test_provider_pv_key_shy_and_reveal_lifecycle(node: str) -> None:
     controller.onLeave()."""
     out = _run(node, r"""
         const av = document.createElement('span');
-        av.className = 'crew-avatar variant-circle';
+        av.className = 'solar-host variant-circle';
         av.dataset.botAvatar = 'thyca';
+        av.dataset.planet = 'sun';
         av.dataset.state = 'idle';
         document.body.appendChild(av);
         installFetch((url) => url === '/api/config' ? { values: { providers: {}, models: {}, limits: {} }, meta: { providers: {} }, schema: { sections: [] } } : {});
@@ -4422,9 +4469,8 @@ def test_provider_pv_key_shy_and_reveal_lifecycle(node: str) -> None:
 
 
 def test_idle_update_card_preserves_eye_rigs_dom_order_and_group_stage(node: str) -> None:
-    """Updating a bot's idle expression must not reset liveRigs face/pupil
-    coordinates to (0, 0), detach/re-insert already ordered sidebar cards,
-    or rebuild an unchanged group stage SVG."""
+    """Updating a bot's idle expression must not detach/re-insert already
+    ordered sidebar cards or rebuild an unchanged ecliptic group lineup."""
     out = _run(node, r"""
         bots.length = 0;
         bots.push(...roster([{ id: 'thyca', system: true }, { id: 'coder' }, { id: 'researcher' }]));
@@ -4432,39 +4478,18 @@ def test_idle_update_card_preserves_eye_rigs_dom_order_and_group_stage(node: str
         const grp = { id: 'group-11111111111111111111111111111111', title: 'Nhóm chung', subtitle: '2 người bạn', bots: ['thyca', 'coder'], updatedAtMs: 100 };
         groups.push(grp);
 
-        const mkAvatarRig = (botId, extraCls = '') => {
+        const mkAvatarHost = (botId) => {
             const host = document.createElement('span');
-            host.className = ('crew-avatar variant-stage is-stage ' + extraCls).trim();
-            if (botId) {
-                const b = getBot(botId);
-                host.dataset.botAvatar = botId;
-                host.dataset.crewShape = crewShapeFor(b).id;
-                host.dataset.themeFamily = themeFor(b);
-                host.dataset.accessory = accessoryFor(b);
-                host.dataset.away = 'false';
-                host.dataset.state = b.state;
-            }
+            host.className = 'solar-host variant-stage is-stage';
+            const b = getBot(botId);
+            host.dataset.botAvatar = botId;
+            host.dataset.planet = planetFor(b);
+            host.dataset.ringPref = ringEnabledFor(b) ? 'on' : 'off';
+            host.dataset.moonsPref = moonsEnabledFor(b) ? 'on' : 'off';
+            host.dataset.away = 'false';
+            host.dataset.state = b.state;
             const svg = document.createElement('svg');
-            svg.className = 'crew-svg';
-            host._html = '<svg class="crew-svg"></svg>';
-            const box = document.createElement('g');
-            box.className = 'char-box';
-            if (botId) box.dataset.memberId = botId;
-            const face = document.createElement('g');
-            face.className = 'char-face';
-            face.dataset.faceCx = '60';
-            face.dataset.faceCy = '60';
-            const eye = document.createElement('g');
-            eye.className = 'eye-unit';
-            eye.dataset.eyeCx = '52';
-            eye.dataset.eyeCy = '60';
-            eye.dataset.eyeR = '10';
-            const pupil = document.createElement('g');
-            pupil.className = 'eye-pupil-group';
-            eye.appendChild(pupil);
-            face.appendChild(eye);
-            box.appendChild(face);
-            svg.appendChild(box);
+            svg.className = 'solar-avatar';
             host.appendChild(svg);
             return host;
         };
@@ -4477,7 +4502,7 @@ def test_idle_update_card_preserves_eye_rigs_dom_order_and_group_stage(node: str
                 cardEl.className = 'bot-card';
                 cardEl.id = 'bot-' + e.bot.id;
                 cardEl.dataset.botId = e.bot.id;
-                cardEl.appendChild(mkAvatarRig(e.bot.id));
+                cardEl.appendChild(mkAvatarHost(e.bot.id));
                 for (const cls of ['bot-role', 'header-status-label', 'bot-select', 'thinking-summary', 'compact-preview', 'preview-text', 'reply-action', 'elapsed', 'thinking-title', 'info-label', 'pocket', 'progress-list']) {
                     const n = document.createElement('span');
                     n.className = cls;
@@ -4491,20 +4516,18 @@ def test_idle_update_card_preserves_eye_rigs_dom_order_and_group_stage(node: str
                 const stage = document.createElement('div');
                 stage.className = 'card-stage';
                 stage.dataset.stageKey = groupStageKey(e.group, groupStageMembers(e.group), false, null);
-                stage.appendChild(mkAvatarRig('thyca', 'is-group-stage'));
+                const host = document.createElement('span');
+                host.className = 'solar-host variant-stage is-group-stage';
+                const lineup = document.createElement('span');
+                lineup.className = 'group-lineup';
+                host.appendChild(lineup);
+                stage.appendChild(host);
                 row.appendChild(stage);
                 const meta = document.createElement('span');
                 meta.className = 'group-meta';
                 row.appendChild(meta);
                 list.appendChild(row);
             }
-        }
-
-        registerLiveRigs();
-        for (const rig of liveRigs) {
-            rig.fx = -3.5;
-            rig.fy = 1.25;
-            rig.eyes.forEach(e => { e.x = -2.8; e.y = 0.9; });
         }
 
         let moves = 0;
@@ -4515,23 +4538,7 @@ def test_idle_update_card_preserves_eye_rigs_dom_order_and_group_stage(node: str
 
         bots[0].idle.active = 'wink';
         updateCard(bots[0]);
-        const afterIdleUpdate = liveRigs.map(r => ({
-            id: r.memberId,
-            fx: r.fx,
-            fy: r.fy,
-            ex: r.eyes[0]?.x ?? null,
-            ey: r.eyes[0]?.y ?? null,
-        }));
         const sameGroupNode = groupStage.firstElementChild === initialGroupAvatar;
-
-        registerLiveRigs();
-        const afterExplicitReRegister = liveRigs.map(r => ({
-            id: r.memberId,
-            fx: r.fx,
-            fy: r.fy,
-            ex: r.eyes[0]?.x ?? null,
-            ey: r.eyes[0]?.y ?? null,
-        }));
 
         const movesDuringIdle = moves;
         bots[2].favorite = true;
@@ -4539,19 +4546,108 @@ def test_idle_update_card_preserves_eye_rigs_dom_order_and_group_stage(node: str
         const orderAfterPin = [...list.children].map(el => el.dataset.botId || el.dataset.group);
 
         return {
-            rigCount: liveRigs.length,
             movesDuringIdle,
             movesAfterPin: moves,
             sameGroupNode,
-            afterIdleUpdate,
-            afterExplicitReRegister,
             orderAfterPin,
         };
     """, via="shell")
-    assert out["rigCount"] == 4
     assert out["movesDuringIdle"] == 0
     assert out["movesAfterPin"] > 0
     assert out["sameGroupNode"] is True
-    assert all(r["fx"] == -3.5 and r["fy"] == 1.25 and r["ex"] == -2.8 and r["ey"] == 0.9 for r in out["afterIdleUpdate"]), out["afterIdleUpdate"]
-    assert out["afterExplicitReRegister"] == out["afterIdleUpdate"]
     assert out["orderAfterPin"][:2] == ["thyca", "researcher"]
+
+
+def test_mid_turn_reclick_preserves_active_group_and_dm_room_id_is_working(node: str) -> None:
+    """Re-clicking the currently open running group preserves activeGroup and
+    live messages; botStateFrom maps DM running room_id to 'working' and only
+    group-* room_id to 'group'; syncRoster refreshes groups into DOM."""
+    out = _run(node, _CHAT_SEED + r"""
+        bots.length = 0;
+        bots.push(...roster([{ id: 'thyca', name: 'Thyca' }, { id: 'coder', name: 'Coder' }]));
+        groups.length = 0;
+        const G1 = 'group-dddddddddddddddddddddddddddddddd';
+        const G2 = 'group-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
+        groups.push({ id: G1, title: 'Nhóm 1', bots: ['thyca', 'coder'], subtitle: '2 người bạn' });
+        currentConversation = groupKey(G1); selectedBot = 'thyca';
+        renderTeam();
+        setGroupActivity(G1, 'thyca');
+        runs.set(groupKey(G1), { botId: 'thyca', conversationId: groupKey(G1), node: document.createElement('article'), timers: [], tools: [] });
+        $('#message-list').innerHTML = '<article class="running-response">live</article>';
+        await loadConversation(groupKey(G1), 'thyca');
+        const reclickKept = {
+            activeId: activeGroup?.id || null,
+            htmlKept: $('#message-list').innerHTML.includes('live'),
+        };
+        runs.delete(groupKey(G1));
+        setGroupActivity(null);
+
+        const dmRunning = botStateFrom({ id: 'thyca', status: 'active', agent_status: { state: 'running', room_id: 'thyca' } });
+        const grpRunning = botStateFrom({ id: 'thyca', status: 'active', agent_status: { state: 'running', room_id: G1 } });
+
+        installFetch((url) => {
+            if (url === '/api/bots') return { bots: [{ id: 'thyca', name: 'Thyca' }, { id: 'coder', name: 'Coder' }] };
+            if (url === '/api/conversations') {
+                return {
+                    conversations: [
+                        { kind: 'group', group_id: G1, title: 'Nhóm 1', bots: ['thyca', 'coder'], turns: 3 },
+                        { kind: 'group', group_id: G2, title: 'Nhóm mới', bots: ['thyca', 'coder'], turns: 1 },
+                    ],
+                };
+            }
+            return {};
+        });
+        await syncRoster();
+        return {
+            reclickKept,
+            dmRunning,
+            grpRunning,
+            groupCount: groups.length,
+            g2InDom: Boolean($(`[data-group="${G2}"]`)),
+        };
+    """, via="chat")
+    assert out == {
+        "reclickKept": {"activeId": "group-dddddddddddddddddddddddddddddddd", "htmlKept": True},
+        "dmRunning": "working",
+        "grpRunning": "group",
+        "groupCount": 2,
+        "g2InDom": True,
+    }
+
+
+def test_cross_page_group_navigation_and_studio_group_preview(node: str) -> None:
+    """Non-chat pages route group:* loadConversation calls to chat?g=..., and
+    Studio group preview finds a group containing the selected bot (or falls
+    back cleanly without failing)."""
+    for rel in (
+        "dashboard/js/dashboard.js",
+        "memories/js/memories.js",
+        "profile/js/profile.js",
+        "provider/js/provider.js",
+    ):
+        src = (UI / rel).read_text(encoding="utf-8")
+        assert "parts?.kind === 'group'" in src
+        assert "ctx.navigate('chat', { search: '?g=' + encodeURIComponent(parts.group_id), hash: '' })" in src
+
+    out = _run(node, _CHAT_SEED + r"""
+        bots.length = 0;
+        bots.push(...roster([
+            { id: 'thyca', name: 'Thyca' },
+            { id: 'march7th', name: 'March 7th' },
+            { id: 'searcher', name: 'Searcher' },
+        ]));
+        groups.length = 0;
+        groups.push({ id: 'group-ffffffffffffffffffffffffffffffff', title: 'News', bots: ['march7th', 'searcher'], subtitle: '2 người bạn' });
+        renderTeam();
+        openExpressionStudio('thyca');
+        chooseExpression('group');
+        const forNonMember = { activeId: activeGroup?.id || null, speaker: window.ThycaGroupSpeaker };
+        stopLab();
+        openExpressionStudio('searcher');
+        chooseExpression('group');
+        const forMember = { activeId: activeGroup?.id || null, speaker: window.ThycaGroupSpeaker };
+        stopLab();
+        return { forNonMember, forMember };
+    """, via="chat")
+    assert out["forNonMember"] == {"activeId": "__studio__", "speaker": "thyca"}
+    assert out["forMember"] == {"activeId": "group-ffffffffffffffffffffffffffffffff", "speaker": "searcher"}

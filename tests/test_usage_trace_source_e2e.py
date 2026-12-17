@@ -11,6 +11,7 @@ from urllib.request import Request, urlopen
 
 import pytest
 from conftest import chromium_binary as _chromium_binary
+from conftest import chromium_skip_reason
 from test_webui_setup_gate_source_e2e import (
     _browser_e2e,
     _free_port,
@@ -411,7 +412,7 @@ def _source_cli(chrome: str, tmp_path: Path, mode: str, *, width: int = 1280, he
 def test_source_usage_detail_and_overview_are_canonical_read_only(tmp_path: Path) -> None:
     chrome = _chromium_binary()
     if not chrome:
-        pytest.skip("Chromium is not installed; source-backed Usage E2E is required in the review environment")
+        pytest.skip(chromium_skip_reason("Source-backed Usage E2E requires Chrome/Chromium"))
     result = _source_cli(chrome, tmp_path, "source-flow")
     mobile = _source_cli(chrome, tmp_path / "mobile", "source-flow-mobile", width=375, mobile=True)
     Path("/tmp/thyca-usage-bots-mobile-scope.json").write_text(json.dumps(mobile, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -442,7 +443,7 @@ def test_source_usage_detail_and_overview_are_canonical_read_only(tmp_path: Path
 def test_source_usage_overview_and_detail_responsive_screenshots(tmp_path: Path) -> None:
     chrome = _chromium_binary()
     if not chrome:
-        pytest.skip("Chromium is not installed; source-backed Usage E2E is required in the review environment")
+        pytest.skip(chromium_skip_reason("Source-backed Usage E2E requires Chrome/Chromium"))
     artifacts = []
     for mode, width, height, mobile in (("source-overview", 1280, 900, False),
                                         ("source-detail", 1280, 900, False),

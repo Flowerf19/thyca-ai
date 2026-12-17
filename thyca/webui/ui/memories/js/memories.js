@@ -482,7 +482,14 @@ function selectBot(id) {
   routeKey = q;
   loadStats();
 }
-function loadConversation(id, botId) { selectBot(botId || ''); }
+function loadConversation(id, botId) {
+  const parts = typeof convParts === 'function' ? convParts(id) : null;
+  if (parts?.kind === 'group') {
+    void ctx.navigate('chat', { search: '?g=' + encodeURIComponent(parts.group_id), hash: '' });
+    return;
+  }
+  selectBot(botId || '');
+}
 
 function buildPage() {
   const workspace = $('.workspace');

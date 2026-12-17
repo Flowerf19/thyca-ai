@@ -16,7 +16,7 @@ from urllib.parse import quote, unquote, urlsplit
 from urllib.request import Request, urlopen
 
 import pytest
-from conftest import chromium_binary, chromium_env, cleanup_chromium_profile
+from conftest import chromium_binary, chromium_env, chromium_skip_reason, cleanup_chromium_profile
 
 from thyca.serve.static import content_type, safe_file
 
@@ -317,7 +317,7 @@ def _cdp_browser_result(
 
 @pytest.mark.skipif(
     not chromium_binary(),
-    reason="Chromium/Chrome is required for the real-browser SPA lifecycle test",
+    reason=chromium_skip_reason("Chromium/Chrome is required for the real-browser SPA lifecycle test"),
 )
 def test_root_spa_retains_all_workspaces_and_restores_history(
     tmp_path: Path, request: pytest.FixtureRequest
@@ -532,10 +532,12 @@ def test_root_spa_retains_all_workspaces_and_restores_history(
       const alphaOf = color => { const match = String(color).match(/rgba?\(([^)]+)\)/); if (!match) return 1; const parts = match[1].split(',').map(part => part.trim()); return parts.length === 4 ? parseFloat(parts[3]) : 1; };
       const auditBackground = () => {
         const shell = document.querySelector('.notebook-shell');
+        const constel = document.querySelector('.shell-constellation');
         const view = document.querySelector('[data-page-workspace]:not([hidden])');
         const side = getComputedStyle(document.querySelector('.sidebar'));
         const pane = view ? getComputedStyle(view) : null;
         return {
+          constellationDisplay: constel ? getComputedStyle(constel).display : 'missing',
           art: getComputedStyle(shell, '::before').backgroundImage,
           hook: document.documentElement.dataset.ornaments || null,
           paneOrnaments: [...document.querySelectorAll('.workspace')].reduce((count, pane) => count + pane.querySelectorAll('.ornament,.staff').length, 0),
@@ -564,7 +566,7 @@ def test_root_spa_retains_all_workspaces_and_restores_history(
       if (!sessionStorage.getItem('thyca-bg-phase')) {
         const onPages = await auditAllPages();
         await setOrnaments(false);
-        await wait(() => getComputedStyle(document.querySelector('.notebook-shell'), '::before').backgroundImage === 'none', 'artwork hid');
+        await wait(() => getComputedStyle(document.querySelector('.shell-constellation')).display === 'none', 'constellation hid');
         const offSettings = auditBackground();
         await ThycaRouter.navigate('chat');
         await wait(() => ThycaRouter.currentPage() === 'chat' && !!document.querySelector('[data-page-workspace="chat"]:not([hidden])'), 'background audit returned to chat');
@@ -579,7 +581,7 @@ def test_root_spa_retains_all_workspaces_and_restores_history(
       const reloadedPages = await auditAllPages();
       const offBoxUnchecked = readPrefs().ornaments === false;
       await setOrnaments(true);
-      await wait(() => getComputedStyle(document.querySelector('.notebook-shell'), '::before').backgroundImage.includes('thyca-bg-paper.png'), 'artwork restored');
+      await wait(() => getComputedStyle(document.querySelector('.shell-constellation')).display !== 'none', 'constellation restored');
       await openDrawer();  // final screenshot shows the paper-backed drawer where narrow
       sessionStorage.removeItem('thyca-bg-phase'); sessionStorage.removeItem('thyca-bg-reload');
       finish({ backgroundAudit: true, route: ThycaRouter.currentRoute(), href: location.href,
@@ -705,8 +707,8 @@ def test_root_spa_retains_all_workspaces_and_restores_history(
       const styles = activeStyles();
       if (page === 'chat' ? (!styles.includes('chat') || styles.includes('app-shell')) : (!styles.includes('app-shell') || !styles.includes(page) || styles.includes('chat'))) throw new Error(`wrong active CSS for ${page}: ${styles}`);
       const workspace = active[0];
-      const shellArt = getComputedStyle(document.querySelector('.notebook-shell'), '::before').backgroundImage;
-      if (!shellArt.includes('thyca-bg-paper.png')) throw new Error(`shared shell artwork missing on ${page}: ${shellArt}`);
+      const constel = document.querySelector('.shell-constellation');
+      if (!constel || getComputedStyle(constel).display === 'none') throw new Error(`shell constellation missing on ${page}`);
       if (workspace.querySelectorAll('.ornament,.staff').length) throw new Error(`stale per-pane ornament in ${page}`);
       if (page === 'profile') {
         if (document.querySelectorAll('#team-bot-list .bot-card[data-selected="true"]').length) throw new Error('unknown Profile bot kept a Chat selection');
@@ -1588,23 +1590,24 @@ def test_root_spa_retains_all_workspaces_and_restores_history(
         )
         assert set(background_result["onPages"]) == set(PAGES), background_result["onPages"].keys()
         for page, audit in background_result["onPages"].items():
-            assert "thyca-bg-paper.png" in audit["art"], (page, audit["art"])
+            assert audit["constellationDisplay"] != "none", (page, audit)
+            assert audit["art"] == "none", (page, audit["art"])
             assert audit["hook"] == "on", (page, audit)
             assert audit["paneOrnaments"] == 0, (page, audit)
             if width < 850:
                 assert audit["drawerOpen"] is True, (page, audit)
-                assert "thyca-bg-paper.png" in audit["sidebarArt"], (page, audit)
+                assert audit["sidebarArt"] == "none", (page, audit)
                 assert audit["sidebarAlpha"] == 1, (page, audit)
             else:
                 assert audit["sidebarArt"] == "none", (
                     page,
                     audit,
                 )
-                assert 0.5 <= audit["sidebarAlpha"] < 1, (
+                assert audit["sidebarAlpha"] == 1, (
                     page,
                     audit,
                 )
-            assert 0.5 <= audit["workspaceAlpha"] < 1, (page, audit)
+            assert audit["workspaceAlpha"] == 1, (page, audit)
             assert audit["documentWidth"] <= width and audit["bodyWidth"] <= width, (page, audit)
         off_states = [
             ("offSettings", background_result["offSettings"]),
@@ -1616,15 +1619,15 @@ def test_root_spa_retains_all_workspaces_and_restores_history(
         )
         for label, audit in off_states:
             assert audit["hook"] == "off", (label, audit)
+            assert audit["constellationDisplay"] == "none", (label, audit)
             assert audit["art"] == "none", (label, audit)
             assert audit["sidebarArt"] == "none", (label, audit)
             assert audit["paneOrnaments"] == 0, (label, audit)
             assert audit["documentWidth"] <= width and audit["bodyWidth"] <= width, (label, audit)
         assert background_result["offBoxUnchecked"] is True, background_result
         restored = background_result["restoredSettings"]
-        assert restored["hook"] == "on" and "thyca-bg-paper.png" in restored["art"], restored
-        if width < 850:
-            assert "thyca-bg-paper.png" in restored["sidebarArt"], restored
+        assert restored["hook"] == "on" and restored["constellationDisplay"] != "none", restored
+        assert restored["sidebarArt"] == "none", restored
         assert (
             background_result["phase1Errors"] == [] and background_result["phase1Rejections"] == []
         ), background_result
@@ -1635,7 +1638,8 @@ def test_root_spa_retains_all_workspaces_and_restores_history(
 
 
 @pytest.mark.skipif(
-    not chromium_binary(), reason="Chromium/Chrome is required for the setup-gate browser test"
+    not chromium_binary(),
+    reason=chromium_skip_reason("Chromium/Chrome is required for the setup-gate browser test"),
 )
 def test_first_run_setup_gate_in_real_spa(tmp_path: Path) -> None:
     class Handler(BaseHTTPRequestHandler):
@@ -2212,7 +2216,7 @@ SETTINGS_DIALOG_AUDIT_SCRIPT = r"""
 
 @pytest.mark.skipif(
     not chromium_binary(),
-    reason="Chromium/Chrome is required for the Settings dialog browser audit",
+    reason=chromium_skip_reason("Chromium/Chrome is required for the Settings dialog browser audit"),
 )
 def test_settings_dialog_modal_feedback_scale_and_merge(tmp_path: Path) -> None:
     """Real browser: compacted Settings modal, text-scale zoom within the

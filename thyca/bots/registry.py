@@ -46,12 +46,21 @@ from thyca.skills.sharing import SharingCorrupt, load_shared_names
 from thyca.skills.store import _NAME_RE, NAME_MAX, SkillMeta, SkillStore
 
 SYSTEM_BOT_ID = "thyca"
+MAX_CHILD_BOTS = 9
+MAX_TOTAL_BOTS = MAX_CHILD_BOTS + 1
 _LIMITS_UNSET = object()
 
 _PACKAGED_BOTS = Path(__file__).resolve().parents[1] / "seeds" / "bots"
 _PACKAGED_TEAM_SKILLS = Path(__file__).resolve().parents[1] / "seeds" / "skills-team"
 
-__all__ = ["CARD_FILENAME", "SYSTEM_BOT_ID", "BotRegistry", "RegistryError"]
+__all__ = [
+    "CARD_FILENAME",
+    "MAX_CHILD_BOTS",
+    "MAX_TOTAL_BOTS",
+    "SYSTEM_BOT_ID",
+    "BotRegistry",
+    "RegistryError",
+]
 
 
 class RegistryError(RuntimeError):
@@ -147,6 +156,31 @@ class BotRegistry:
         for the bot's lifetime (even across delete).
         """
         return FileLock(str(lock_path_for(self.thyca_dir, bot_id)), timeout=5)
+
+    def _registry_lock(self) -> FileLock:
+        """Cross-instance lock serializing bot creation and team-cap checks."""
+        self.thyca_dir.mkdir(parents=True, exist_ok=True)
+        return FileLock(str(self.thyca_dir / "bots.lock"), timeout=5)
+
+    def child_bot_count(self) -> int:
+        """Count registered non-system bots (active and paused) under ``bots/``."""
+        if not self.root.is_dir():
+            return 0
+        count = 0
+        for entry in self.root.iterdir():
+            name = entry.name
+            if name == SYSTEM_BOT_ID or len(name) > NAME_MAX or not _NAME_RE.fullmatch(name):
+                continue
+            try:
+                if entry.is_symlink() or not entry.is_dir():
+                    continue
+                card_path = self.existing_card_path(name)
+                if card_path is None or card_path.is_symlink():
+                    continue
+            except OSError:
+                continue
+            count += 1
+        return count
 
     def _persist_settings_first(self, bot_id: str, card: BotCard) -> BotModel:
         """Persist a card's model and limits to ``settings.json`` before any TWIN write.
@@ -269,11 +303,11 @@ class BotRegistry:
         return min(TEAM_TINTS, key=lambda tint: counts[tint])
 
     def suggest_avatar(self) -> str:
-        """Least-used child avatar variant among existing cards.
+        """Least-used Solar System planet among existing child cards.
 
         Mirrors :meth:`suggest_tint`: creation without an explicit
-        avatar persists the suggestion, so twins stay distinguishable
-        instead of every new bot rendering the same note shape."""
+        avatar persists the suggestion so up to 9 child bots spread
+        cleanly across all 9 planets without collision."""
         counts = dict.fromkeys(CHILD_AVATAR_VARIANTS, 0)
         for doc in self.list():
             if doc.card is not None and not doc.card.system:
@@ -285,23 +319,35 @@ class BotRegistry:
     def create(self, card: BotCard) -> BotCard:
         """Write a new bot directory from a validated card.
 
-        Settings persist first, then the canonical TWIN (without the
-        model key); the returned card is hydrated from settings."""
+        Enforces at most ``MAX_CHILD_BOTS`` (9) child bots (+ ``thyca`` =
+        ``MAX_TOTAL_BOTS`` = 10 total, matching the Solar System). Settings
+        persist first, then the canonical TWIN (without the model key);
+        the returned card is hydrated from settings."""
         doc = parse_bot_card(render_bot_card(card), card.bot_id)
         if not doc.ok or doc.card is None:
             raise RegistryError(f"invalid card: {doc.error}")
-        if self.exists(card.bot_id):
-            raise RegistryError(f"bot already exists: {card.bot_id}")
-        dest = self.bot_dir(card.bot_id)
-        dest.mkdir(parents=True, exist_ok=True)
-        dest.chmod(0o700)
-        with self._bot_lock(card.bot_id):
-            self._persist_settings_first(
-                card.bot_id, replace(doc.card, limits=card.limits)
-            )
-            self._write_card(card.bot_id, doc.card)
-            (dest / "skills").mkdir(exist_ok=True)
-            (dest / "sessions").mkdir(exist_ok=True)
+        with self._registry_lock():
+            if self.exists(card.bot_id):
+                raise RegistryError(f"bot already exists: {card.bot_id}")
+            if (
+                card.bot_id != SYSTEM_BOT_ID
+                and not card.system
+                and self.child_bot_count() >= MAX_CHILD_BOTS
+            ):
+                raise RegistryError(
+                    f"bot limit reached: maximum {MAX_CHILD_BOTS} child bots "
+                    f"(+ {SYSTEM_BOT_ID} = {MAX_TOTAL_BOTS} total)"
+                )
+            dest = self.bot_dir(card.bot_id)
+            dest.mkdir(parents=True, exist_ok=True)
+            dest.chmod(0o700)
+            with self._bot_lock(card.bot_id):
+                self._persist_settings_first(
+                    card.bot_id, replace(doc.card, limits=card.limits)
+                )
+                self._write_card(card.bot_id, doc.card)
+                (dest / "skills").mkdir(exist_ok=True)
+                (dest / "sessions").mkdir(exist_ok=True)
         return self.require(card.bot_id)
 
     def update_card(

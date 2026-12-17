@@ -1023,7 +1023,7 @@ def _make_handler(state: DemoState):
                 self._json(
                     {
                         "ready": True,
-                        "version": "0.88.0.dev4",
+                        "version": "0.90.0.dev0",
                         "vault": state.vault_status_payload(),
                     }
                 )

@@ -83,7 +83,7 @@ def vault_unlock_post(handler: Any, vault: VaultService) -> None:
     def run(payload: dict) -> None:
         passphrase = payload.get("passphrase")
         try:
-            status = vault.unlock(passphrase)
+            status = vault.unlock(passphrase, wait_listeners=False)
         except VaultError as exc:
             _send_vault_error(handler, exc)
             return

@@ -1,4 +1,4 @@
-"""CLI — REPL, one-shot -p, conversation flags. TASK-317."""
+"""CLI — subcommands (serve, stop, update, seed, version, help), REPL, and one-shot -p."""
 
 from __future__ import annotations
 
@@ -6,10 +6,13 @@ import argparse
 import asyncio
 import getpass
 import os
+import shutil
+import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from typing import TextIO
 
 from thyca import __version__
 from thyca.agents.think import LLMPort
@@ -22,22 +25,162 @@ from thyca.llms.llm_base import LLMError
 from thyca.memories.facade import MemoryFacade
 from thyca.vault import VaultAuthError, VaultError, VaultService
 
+_COMMANDS = ("serve", "stop", "update", "seed", "version", "help")
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="thyca", description="Thyca — personal terminal harness")
-    parser.add_argument("--version", action="store_true", help="show version and exit")
-    parser.add_argument("--seed", action="store_true", help="seed ~/.thyca defaults (copy-if-missing) and exit")
-    parser.add_argument("-p", "--print", dest="print_mode", action="store_true", help="one-shot print mode")
-    parser.add_argument("--bot", type=str, default=None, help="bot id for its DM (default thyca)")
-    parser.add_argument("--group", type=str, default=None, help="group id (group-<hex32>)")
-    parser.add_argument("--model", type=str, default=None, help="override model for this request")
-    parser.add_argument("--debug", action="store_true", help="print prompt/conversation diagnostics on stderr")
-    parser.add_argument("--serve", action="store_true", help="serve webui + memory stats on 127.0.0.1")
-    parser.add_argument("--daemon", action="store_true", help="detach --serve from the terminal")
-    parser.add_argument("--stop", action="store_true", help="stop a background --serve")
-    parser.add_argument("--port", type=int, default=19502, help="port for --serve (default 19502)")
-    parser.add_argument("prompt", nargs="*", help="prompt for -p mode")
-    return parser
+_ROOT_EPILOG = """\
+commands:
+  serve         start WebUI server in the background (127.0.0.1:19502)
+  stop          stop the background WebUI server
+  update        upgrade thyca-ai via uv
+  seed          create default ~/.thyca files if missing
+  version       show version and exit
+  help [cmd]    show help for thyca or a specific command
+
+examples:
+  thyca serve                   start WebUI in the background
+  thyca serve --foreground      run WebUI attached to terminal
+  thyca stop                    stop background WebUI
+  thyca update                  upgrade thyca-ai to latest version
+  thyca -p "your question"      one-shot chat with default bot
+  thyca                         interactive chat (REPL)"""
+
+
+class _CliParser(argparse.ArgumentParser):
+    def __init__(
+        self,
+        *args,
+        stdout: TextIO | None = None,
+        stderr: TextIO | None = None,
+        **kwargs,
+    ) -> None:
+        self._out = stdout
+        self._err = stderr
+        super().__init__(*args, **kwargs)
+
+    def _print_message(self, message: str, file=None) -> None:
+        if not message:
+            return
+        if file is sys.stderr and self._err is not None:
+            target = self._err
+        elif file is sys.stdout and self._out is not None:
+            target = self._out
+        elif file is None and self._err is not None:
+            target = self._err
+        else:
+            target = file or sys.stderr
+        target.write(message)
+
+
+def _find_uv() -> str | None:
+    found = shutil.which("uv")
+    if found:
+        return found
+    candidate = Path.home() / ".local" / "bin" / "uv"
+    if candidate.is_file() and os.access(candidate, os.X_OK):
+        return str(candidate)
+    return None
+
+
+def _has_fileno(stream: object) -> bool:
+    fileno = getattr(stream, "fileno", None)
+    if not callable(fileno):
+        return False
+    try:
+        fileno()
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+def build_parser(
+    command: str | None = None,
+    *,
+    stdout: TextIO | None = None,
+    stderr: TextIO | None = None,
+) -> argparse.ArgumentParser:
+    if command is None:
+        parser = _CliParser(
+            prog="thyca",
+            usage="%(prog)s [command] [options]",
+            description="Thyca — personal terminal & WebUI harness",
+            epilog=_ROOT_EPILOG,
+            formatter_class=argparse.RawDescriptionHelpFormatter,
+            stdout=stdout,
+            stderr=stderr,
+        )
+        parser.add_argument("-V", "--version", action="store_true", help="show version and exit")
+        parser.add_argument(
+            "-p", "--print", dest="print_mode", action="store_true", help="one-shot print mode"
+        )
+        parser.add_argument("--bot", type=str, default=None, help="bot id for its DM (default thyca)")
+        parser.add_argument("--group", type=str, default=None, help="group id (group-<hex32>)")
+        parser.add_argument("--model", type=str, default=None, help="override model for this request")
+        parser.add_argument(
+            "--debug", action="store_true", help="print prompt/conversation diagnostics on stderr"
+        )
+        parser.add_argument("prompt", nargs="*", help="prompt for -p mode")
+        return parser
+    if command == "serve":
+        parser = _CliParser(
+            prog="thyca serve",
+            description="Start the loopback WebUI server (background by default).",
+            stdout=stdout,
+            stderr=stderr,
+        )
+        parser.add_argument(
+            "--port", type=int, default=19502, help="port on 127.0.0.1 (default 19502)"
+        )
+        parser.add_argument(
+            "-f",
+            "--foreground",
+            action="store_true",
+            help="run attached to the terminal instead of detaching",
+        )
+        return parser
+    if command == "stop":
+        return _CliParser(
+            prog="thyca stop",
+            description="Stop the background WebUI server.",
+            stdout=stdout,
+            stderr=stderr,
+        )
+    if command == "update":
+        parser = _CliParser(
+            prog="thyca update",
+            description="Upgrade the installed thyca-ai tool via uv.",
+            stdout=stdout,
+            stderr=stderr,
+        )
+        parser.add_argument(
+            "--reinstall",
+            action="store_true",
+            help="reinstall all packages during upgrade",
+        )
+        return parser
+    if command == "seed":
+        return _CliParser(
+            prog="thyca seed",
+            description="Seed ~/.thyca defaults (copy-if-missing) and exit.",
+            stdout=stdout,
+            stderr=stderr,
+        )
+    if command == "version":
+        return _CliParser(
+            prog="thyca version",
+            description="Show thyca version and exit.",
+            stdout=stdout,
+            stderr=stderr,
+        )
+    if command == "help":
+        parser = _CliParser(
+            prog="thyca help",
+            description="Show help for thyca or a specific command.",
+            stdout=stdout,
+            stderr=stderr,
+        )
+        parser.add_argument("command", nargs="?", help=f"command name ({', '.join(_COMMANDS)})")
+        return parser
+    raise ValueError(f"unknown command: {command}")
 
 
 class Cli:
@@ -50,6 +193,7 @@ class Cli:
         stdout=None,
         stderr=None,
         secret_prompt: Callable[[str], str] | None = None,
+        update_runner: Callable[[list[str]], int] | None = None,
     ) -> None:
         self._thyca_dir = thyca_dir
         self._connect = connect
@@ -57,6 +201,7 @@ class Cli:
         self._stdout = stdout if stdout is not None else sys.stdout
         self._stderr = stderr if stderr is not None else sys.stderr
         self._secret_prompt = secret_prompt
+        self._update_runner = update_runner
 
     def _is_interactive(self) -> bool:
         if self._secret_prompt is not None:
@@ -129,37 +274,51 @@ class Cli:
             return {"denied": True}
         return {"value": raw, "storage": "vault", "ttl_mode": "persistent"}
 
-    def main(self, argv: list[str] | None = None) -> int:
-        args = build_parser().parse_args(argv)
-        ui = ChatUi(self._stdout, self._stderr, color=False)
-        if args.version:
+    def _parse(
+        self, command: str | None, argv: list[str]
+    ) -> tuple[argparse.Namespace | None, int | None]:
+        parser = build_parser(command, stdout=self._stdout, stderr=self._stderr)
+        try:
+            return parser.parse_args(argv), None
+        except SystemExit as exc:
+            code = exc.code if isinstance(exc.code, int) else 1
+            return None, code
 
-            print(f"thyca {__version__}", file=self._stdout)
-            return 0
-        if args.seed:
-            return self._seed()
-        if args.bot and args.group:
-            ui.error("--bot and --group are mutually exclusive")
-            return 2
-        if args.serve and (args.print_mode or args.bot or args.group or args.prompt):
-            ui.error("--serve cannot combine with -p/--bot/--group/prompt")
-            return 2
-        if args.daemon and not args.serve:
-            ui.error("--daemon requires --serve")
-            return 2
-        if args.stop and not args.serve:
-            ui.error("--stop requires --serve")
-            return 2
-        if args.daemon and args.stop:
-            ui.error("--daemon and --stop are mutually exclusive")
-            return 2
-        if args.serve:
+    def main(self, argv: list[str] | None = None) -> int:
+        raw_argv = list(sys.argv[1:] if argv is None else argv)
+        ui = ChatUi(self._stdout, self._stderr, color=False)
+        if raw_argv and raw_argv[0] in _COMMANDS:
+            cmd = raw_argv[0]
+            args, exit_code = self._parse(cmd, raw_argv[1:])
+            if exit_code is not None or args is None:
+                return exit_code if exit_code is not None else 2
+            if cmd == "help":
+                return self._help(args.command, ui)
+            if cmd == "version":
+                print(f"thyca {__version__}", file=self._stdout)
+                return 0
+            if cmd == "seed":
+                return self._seed()
+            if cmd == "stop":
+                return self._stop()
+            if cmd == "update":
+                return self._update(reinstall=args.reinstall)
             if args.port < 1 or args.port > 65535:
                 ui.error("--port must be 1..65535")
                 return 2
-            return self._serve(args.port, daemon=args.daemon, stop=args.stop)
+            return self._serve(args.port, daemon=not args.foreground)
+
+        args, exit_code = self._parse(None, raw_argv)
+        if exit_code is not None or args is None:
+            return exit_code if exit_code is not None else 2
+        if args.version:
+            print(f"thyca {__version__}", file=self._stdout)
+            return 0
+        if args.bot and args.group:
+            ui.error("--bot and --group are mutually exclusive")
+            return 2
         if args.prompt and not args.print_mode:
-            ui.error("prompt requires -p")
+            ui.error("prompt requires -p (run 'thyca help' for commands)")
             return 2
         if args.print_mode and not args.prompt:
             ui.error("-p requires a prompt")
@@ -265,7 +424,69 @@ class Cli:
         )
         return 0
 
-    def _serve(self, port: int, *, daemon: bool = False, stop: bool = False) -> int:
+    def _help(self, command: str | None, ui: ChatUi) -> int:
+        if command is not None and command not in _COMMANDS:
+            ui.error(f"unknown command: {command} (available: {', '.join(_COMMANDS)})")
+            return 2
+        parser = build_parser(command, stdout=self._stdout, stderr=self._stderr)
+        parser.print_help(self._stdout)
+        return 0
+
+    def _run_update_cmd(self, cmd: list[str], ui: ChatUi) -> int:
+        if self._update_runner is not None:
+            return self._update_runner(cmd)
+        stdout = self._stdout if _has_fileno(self._stdout) else subprocess.PIPE
+        stderr = self._stderr if _has_fileno(self._stderr) else subprocess.PIPE
+        try:
+            proc = subprocess.run(cmd, check=False, stdout=stdout, stderr=stderr, text=True)
+        except OSError as exc:
+            ui.error(f"update failed: {exc}")
+            return 1
+        if stdout is subprocess.PIPE and proc.stdout:
+            print(proc.stdout, end="", file=self._stdout)
+        if stderr is subprocess.PIPE and proc.stderr:
+            print(proc.stderr, end="", file=self._stderr)
+        return proc.returncode
+
+    def _update(self, *, reinstall: bool = False) -> int:
+        from thyca.serve.daemon import running_pid  # noqa: PLC0415 -- reason: lazy CLI startup
+
+        ui = ChatUi(self._stdout, self._stderr, color=False)
+        uv_bin = _find_uv()
+        if uv_bin is None:
+            ui.error("uv not found on PATH; install uv or re-run install.sh")
+            return 1
+        cmd = [uv_bin, "tool", "upgrade"]
+        if reinstall:
+            cmd.append("--reinstall")
+        cmd.append("thyca-ai")
+        code = self._run_update_cmd(cmd, ui)
+        if code != 0:
+            return code
+        root = self._thyca_dir if self._thyca_dir is not None else Path.home() / ".thyca"
+        pid = running_pid(root)
+        if pid is not None:
+            print(
+                f"server is running (pid {pid}); restart with 'thyca stop && thyca serve'",
+                file=self._stdout,
+            )
+        return 0
+
+    def _stop(self) -> int:
+        from thyca.serve import ServeError  # noqa: PLC0415 -- reason: lazy CLI startup
+        from thyca.serve.daemon import stop_daemon  # noqa: PLC0415 -- reason: lazy CLI startup
+
+        root = self._thyca_dir if self._thyca_dir is not None else Path.home() / ".thyca"
+        ui = ChatUi(self._stdout, self._stderr, color=False)
+        try:
+            pid = stop_daemon(root)
+        except ServeError as exc:
+            ui.error(str(exc))
+            return 1
+        print(f"stopped {pid}", file=self._stdout)
+        return 0
+
+    def _serve(self, port: int, *, daemon: bool = True) -> int:
         from thyca.app.chat_app import ChatApp  # noqa: PLC0415 -- reason: lazy CLI startup
         from thyca.serve import ServeError, default_webui, run  # noqa: PLC0415 -- reason: lazy CLI startup
         from thyca.serve.daemon import (  # noqa: PLC0415 -- reason: lazy CLI startup
@@ -273,19 +494,10 @@ class Cli:
             daemonize,
             log_file,
             running_pid,
-            stop_daemon,
         )
 
         root = self._thyca_dir if self._thyca_dir is not None else Path.home() / ".thyca"
         ui = ChatUi(self._stdout, self._stderr, color=False)
-        if stop:
-            try:
-                pid = stop_daemon(root)
-            except ServeError as exc:
-                ui.error(str(exc))
-                return 1
-            print(f"stopped {pid}", file=self._stdout)
-            return 0
         vault = VaultService(root)
         vault.ensure_initialized()
         try:
@@ -294,10 +506,12 @@ class Cli:
             ui.error(str(exc))
             return 1
         if daemon:
-            print(f"http://127.0.0.1:{port}/", file=self._stdout, flush=True)
-            print(f"log {log_file(root)}", file=self._stdout, flush=True)
+            def announce() -> None:
+                print(f"http://127.0.0.1:{port}/", file=self._stdout, flush=True)
+                print(f"log {log_file(root)}", file=self._stdout, flush=True)
+
             try:
-                daemonize(root)
+                daemonize(root, before_fork=announce)
             except ServeError as exc:
                 ui.error(str(exc))
                 return 1

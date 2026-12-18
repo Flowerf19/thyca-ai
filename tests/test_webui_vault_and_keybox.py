@@ -67,6 +67,10 @@ BROWSER_VAULT_E2E = r"""
         setup: window.ThycaRouter.setupState(),
         gateVisible: !document.querySelector('#vault-unlock-gate').hidden,
         defaultHintVisible: !document.querySelector('#vault-default-hint').hidden,
+        defaultHintText: (document.querySelector('#vault-default-hint')?.textContent || '').trim(),
+        gateWarnBanners: document.querySelectorAll('#vault-unlock-gate .vault-banner-warn').length,
+        hasLegacyWarning: !!document.querySelector('#vault-legacy-warning'),
+        motionPausedWhileLocked: typeof isSolarMotionPaused === 'function' ? isSolarMotionPaused() : null,
         mascotVisible: !!document.querySelector('#vault-gate-mascot svg.solar-avatar'),
         chatHidden: document.querySelector('#chat-workspace').hidden,
         providerHidden: !document.querySelector('[data-page-workspace="provider"]') || document.querySelector('[data-page-workspace="provider"]').hidden,
@@ -78,6 +82,19 @@ BROWSER_VAULT_E2E = r"""
       const themeRestored = document.documentElement.dataset.theme;
       const passEl = document.querySelector('#vault-passphrase');
       const revealBtn = document.querySelector('#vault-passphrase-toggle');
+      const origApply = window.SolarAvatarComposer.applyExpressionToSvg;
+      let mascotApplyDuringTyping = 0;
+      window.SolarAvatarComposer.applyExpressionToSvg = function (...args) {
+        mascotApplyDuringTyping += 1;
+        return origApply.apply(this, args);
+      };
+      for (const ch of ['t', 'h', 'y', 'c', 'a', '1']) {
+        passEl.value += ch;
+        passEl.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      window.SolarAvatarComposer.applyExpressionToSvg = origApply;
+      passEl.value = '';
+      passEl.dispatchEvent(new Event('input', { bubbles: true }));
       revealBtn.click();
       const revealedType = passEl.type;
       revealBtn.click();
@@ -90,6 +107,7 @@ BROWSER_VAULT_E2E = r"""
       passEl.value = 'thyca';
       document.querySelector('#vault-unlock-form').requestSubmit();
       await wait(() => window.ThycaRouter?.setupState() === 'ready' && document.querySelector('#vault-unlock-gate').hidden, 'unlocked_ready');
+      const motionPausedAfterUnlock = typeof isSolarMotionPaused === 'function' ? isSolarMotionPaused() : null;
       const vaultBtnVisible = !document.querySelector('#vault-open-btn').hidden;
 
       await window.ThycaRouter.navigate('chat', { search: '?bot=thyca', hash: '' });
@@ -154,6 +172,8 @@ BROWSER_VAULT_E2E = r"""
       finish({
         passed: true,
         gateInitial,
+        mascotApplyDuringTyping,
+        motionPausedAfterUnlock,
         themeToggle: { before: themeBefore, after: themeAfterToggle, restored: themeRestored },
         revealToggle: { revealedType, maskedType },
         wrongErr,
@@ -354,6 +374,12 @@ def test_webui_vault_gate_keybox_share_profile_and_lock_e2e(tmp_path: Path) -> N
         assert result["gateInitial"]["setup"] == "vault_locked"
         assert result["gateInitial"]["gateVisible"] is True
         assert result["gateInitial"]["defaultHintVisible"] is True
+        assert "thyca" in result["gateInitial"]["defaultHintText"]
+        assert result["gateInitial"]["gateWarnBanners"] == 0
+        assert result["gateInitial"]["hasLegacyWarning"] is False
+        assert result["gateInitial"]["motionPausedWhileLocked"] is True
+        assert result["mascotApplyDuringTyping"] == 1
+        assert result["motionPausedAfterUnlock"] is False
         assert result["gateInitial"]["mascotVisible"] is True
         assert result["gateInitial"]["chatHidden"] is True
         assert result["gateInitial"]["providerHidden"] is True

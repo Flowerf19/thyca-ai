@@ -405,26 +405,39 @@
       return { x: cfg.restGazeX, y: cfg.restGazeY };
     }
 
-    function computeWorldPointOffset(inst, targetX, targetY) {
-      if (!inst.svgEl || typeof inst.svgEl.getBoundingClientRect !== 'function') {
+    function measureCenter(el, rectCache) {
+      if (!el || el.isConnected === false || typeof el.getBoundingClientRect !== 'function') {
         return null;
       }
-      const rect = inst.svgEl.getBoundingClientRect();
+      if (rectCache && rectCache.has(el)) {
+        return rectCache.get(el);
+      }
+      const rect = el.getBoundingClientRect();
       if (!rect || !Number.isFinite(rect.left) || !Number.isFinite(rect.top)) {
+        if (rectCache) rectCache.set(el, null);
         return null;
       }
       const w = finiteOr(rect.width, 0);
       const h = finiteOr(rect.height, 0);
-      if (w <= 0 && h <= 0) return null;
-      const rcx = rect.left + w * 0.5;
-      const rcy = rect.top + h * 0.5;
-      const dx = targetX - rcx;
-      const dy = targetY - rcy;
+      if (w <= 0 && h <= 0) {
+        if (rectCache) rectCache.set(el, null);
+        return null;
+      }
+      const center = { x: rect.left + w * 0.5, y: rect.top + h * 0.5, w: w, h: h };
+      if (rectCache) rectCache.set(el, center);
+      return center;
+    }
+
+    function computeWorldPointOffset(inst, targetX, targetY, rectCache) {
+      const own = measureCenter(inst.svgEl, rectCache);
+      if (!own) return null;
+      const dx = targetX - own.x;
+      const dy = targetY - own.y;
       const dist = Math.hypot(dx, dy);
       if (!Number.isFinite(dist) || dist < 0.001) {
         return { x: 0, y: 0 };
       }
-      const radius = Math.max(120, Math.min(340, Math.max(w, h) * 2.1));
+      const radius = Math.max(120, Math.min(340, Math.max(own.w, own.h) * 2.1));
       const mag = Math.min(1, dist / radius);
       return {
         x: (dx / dist) * mag,
@@ -432,24 +445,45 @@
       };
     }
 
-    function computeOrientedGaze(inst, targetX, targetY) {
-      const world = computeWorldPointOffset(inst, targetX, targetY);
-      if (!world) return null;
+    function orientWorldOffset(inst, wx, wy) {
       const rad = (-inst.orientationDeg * Math.PI) / 180;
       const cosR = Math.cos(rad);
       const sinR = Math.sin(rad);
       return {
-        x: world.x * cosR - world.y * sinR,
-        y: world.x * sinR + world.y * cosR,
+        x: wx * cosR - wy * sinR,
+        y: wx * sinR + wy * cosR,
       };
     }
 
-    function computePointerGaze(inst) {
-      return computeOrientedGaze(inst, pointer.x, pointer.y);
+    function computeOrientedGaze(inst, targetX, targetY, rectCache) {
+      const world = computeWorldPointOffset(inst, targetX, targetY, rectCache);
+      if (!world) return null;
+      return orientWorldOffset(inst, world.x, world.y);
     }
 
-    function computeFocusGaze(inst) {
-      return computeOrientedGaze(inst, focus.x, focus.y);
+    function computeInstanceTargetGaze(inst, rectCache) {
+      const tgt = inst.gazeTarget;
+      if (!tgt) return null;
+      if (tgt.kind === 'dir') {
+        return orientWorldOffset(inst, tgt.dx, tgt.dy);
+      }
+      if (tgt.kind === 'point') {
+        return computeOrientedGaze(inst, tgt.x, tgt.y, rectCache);
+      }
+      if (tgt.kind === 'el') {
+        const pt = measureCenter(tgt.el, rectCache);
+        if (!pt) return null;
+        return computeOrientedGaze(inst, pt.x, pt.y, rectCache);
+      }
+      return null;
+    }
+
+    function computePointerGaze(inst, rectCache) {
+      return computeOrientedGaze(inst, pointer.x, pointer.y, rectCache);
+    }
+
+    function computeFocusGaze(inst, rectCache) {
+      return computeOrientedGaze(inst, focus.x, focus.y, rectCache);
     }
 
     function computeTargetBodyPose(inst, now, activeIdleMode) {
@@ -877,7 +911,7 @@
       };
     }
 
-    function stepInstance(inst, now, dt, pointerActive, focusActive, reduced) {
+    function stepInstance(inst, now, dt, pointerActive, focusActive, reduced, rectCache) {
       if (!inst.timersSeeded) {
         inst.timersSeeded = true;
         inst.orbitOriginAt = now;
@@ -961,6 +995,8 @@
       let idleOverridesGaze = false;
       let currentIdleMode = null;
 
+      const peerGaze = inst.gazeTarget && gazeEnabled && inst.gaze ? computeInstanceTargetGaze(inst, rectCache) : null;
+
       const useFocusGaze =
         focusActive &&
         gazeEnabled &&
@@ -973,14 +1009,17 @@
           inst.activeIdleMode = null;
           applyIdleAttr(inst.svgEl, null);
         }
-        if (useFocusGaze) {
-          const fg = computeFocusGaze(inst);
+        if (peerGaze) {
+          targetGx = peerGaze.x * 3.0;
+          targetGy = peerGaze.y * 3.0;
+        } else if (useFocusGaze) {
+          const fg = computeFocusGaze(inst, rectCache);
           if (fg) {
             targetGx = fg.x * 3.0;
             targetGy = fg.y * 3.0;
           }
         } else if (pointerActive && gazeEnabled && inst.gaze) {
-          const ptr = computePointerGaze(inst);
+          const ptr = computePointerGaze(inst, rectCache);
           if (ptr) {
             targetGx = ptr.x * 3.0;
             targetGy = ptr.y * 3.0;
@@ -1069,15 +1108,18 @@
           rightSy = 0.74;
         }
 
-        if (!idleOverridesGaze && useFocusGaze && cfg.trackWeight > 0) {
-          const fg = computeFocusGaze(inst);
+        if (peerGaze && cfg.trackWeight > 0) {
+          targetGx = peerGaze.x * 3.0;
+          targetGy = peerGaze.y * 3.0;
+        } else if (!idleOverridesGaze && useFocusGaze && cfg.trackWeight > 0) {
+          const fg = computeFocusGaze(inst, rectCache);
           if (fg) {
             const focusWeight = Math.max(cfg.trackWeight, 0.85);
             targetGx = lerp(targetGx, fg.x * 3.0, focusWeight);
             targetGy = lerp(targetGy, fg.y * 3.0, focusWeight);
           }
         } else if (!idleOverridesGaze && pointerActive && gazeEnabled && inst.gaze && cfg.trackWeight > 0) {
-          const ptr = computePointerGaze(inst);
+          const ptr = computePointerGaze(inst, rectCache);
           if (ptr) {
             const ptrX = ptr.x * 3.0;
             const ptrY = ptr.y * 3.0;
@@ -1203,13 +1245,35 @@
         focus.excludeSvg = null;
       }
       const reduced = isReducedMotion();
+      const rectCache = new Map();
+      const liveInstances = [];
       instances.forEach(function (inst) {
         if (inst.svgEl && inst.svgEl.isConnected === false) {
           instances.delete(inst.svgEl);
           return;
         }
-        stepInstance(inst, now, dt, pointerActive, focusActive, reduced);
+        liveInstances.push(inst);
       });
+      if (!reduced && gazeEnabled) {
+        for (let i = 0; i < liveInstances.length; i += 1) {
+          const inst = liveInstances[i];
+          if (!inst.gaze) continue;
+          const tgt = inst.gazeTarget;
+          if (tgt) {
+            if (tgt.kind === 'el') {
+              measureCenter(inst.svgEl, rectCache);
+              measureCenter(tgt.el, rectCache);
+            } else if (tgt.kind === 'point') {
+              measureCenter(inst.svgEl, rectCache);
+            }
+          } else if (focusActive || pointerActive) {
+            measureCenter(inst.svgEl, rectCache);
+          }
+        }
+      }
+      for (let i = 0; i < liveInstances.length; i += 1) {
+        stepInstance(liveInstances[i], now, dt, pointerActive, focusActive, reduced, rectCache);
+      }
       if (instances.size === 0) {
         stopLoop();
       }
@@ -1253,6 +1317,46 @@
       focus.until = -Infinity;
       focus.excludeSvg = null;
       focus.pendingDurationMs = 0;
+    }
+
+    function setGazeTarget(svgEl, target) {
+      const inst = instances.get(svgEl);
+      if (!inst) return false;
+      if (!target) {
+        inst.gazeTarget = null;
+        return true;
+      }
+      if (target.el && target.el !== svgEl && typeof target.el.getBoundingClientRect === 'function') {
+        inst.gazeTarget = { kind: 'el', el: target.el };
+        return true;
+      }
+      if (Number.isFinite(target.x) && Number.isFinite(target.y)) {
+        inst.gazeTarget = { kind: 'point', x: target.x, y: target.y };
+        return true;
+      }
+      if (Number.isFinite(target.dx) && Number.isFinite(target.dy)) {
+        inst.gazeTarget = {
+          kind: 'dir',
+          dx: clamp(target.dx, -1, 1),
+          dy: clamp(target.dy, -1, 1),
+        };
+        return true;
+      }
+      inst.gazeTarget = null;
+      return false;
+    }
+
+    function clearGazeTarget(svgEl) {
+      const inst = instances.get(svgEl);
+      if (!inst) return false;
+      inst.gazeTarget = null;
+      return true;
+    }
+
+    function clearAllGazeTargets() {
+      instances.forEach(function (inst) {
+        inst.gazeTarget = null;
+      });
     }
 
     function setState(svgEl, state) {
@@ -1597,6 +1701,7 @@
         orbitOriginAt: inst.orbitOriginAt,
         enabled: enabled,
         gazeEnabled: gazeEnabled,
+        hasGazeTarget: Boolean(inst.gazeTarget),
         moonMood: inst.moonMood || null,
         bodyPose: {
           tx: inst.bodyPose.tx,
@@ -1667,6 +1772,7 @@
         signatureMode: signatureMode,
         autoIdle: signatureMode ? false : Boolean(cfgOpts.autoIdle),
         gaze: cfgOpts.gaze !== undefined ? Boolean(cfgOpts.gaze) : true,
+        gazeTarget: null,
         orientationDeg: parsed.orientationDeg,
         eyes: parsed.eyes,
         mouthEl: parsed.mouthEl,
@@ -1793,6 +1899,9 @@
       clearPointer: clearPointer,
       setFocusPoint: setFocusPoint,
       clearFocusPoint: clearFocusPoint,
+      setGazeTarget: setGazeTarget,
+      clearGazeTarget: clearGazeTarget,
+      clearAllGazeTargets: clearAllGazeTargets,
       setState: setState,
       refreshExpression: refreshExpression,
       setIdleMode: setIdleMode,

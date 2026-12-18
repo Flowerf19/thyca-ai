@@ -71,7 +71,7 @@ def _free_port() -> int:
 
 
 def _start_source_cli(root: Path, port: int, env: dict[str, str], log_path: Path):
-    source = "from pathlib import Path; import sys; from thyca.app.cli import Cli; raise SystemExit(Cli(thyca_dir=Path(sys.argv[1])).main(['--serve', '--port', sys.argv[2]]))"
+    source = "from pathlib import Path; import sys; from thyca.app.cli import Cli; raise SystemExit(Cli(thyca_dir=Path(sys.argv[1])).main(['serve', '--foreground', '--port', sys.argv[2]]))"
     log = log_path.open("w", encoding="utf-8")
     process = subprocess.Popen(
         [sys.executable, "-c", source, str(root), str(port)],

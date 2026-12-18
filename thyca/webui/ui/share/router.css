@@ -40,7 +40,8 @@ html[data-ornaments="off"] .vault-gate-constellation{display:none}
 .vault-gate-mascot .solar-host{width:92px;height:92px;display:block}
 .vault-mascot-fallback{width:28px;height:28px;color:var(--forest)}
 .vault-gate-copy{margin:0;font-size:var(--fs-sm);line-height:1.55;color:var(--ink-subtle);max-width:34ch}
-.vault-gate-copy code,.vault-banner code,.vault-reset-warn code{font-family:ui-monospace,'SFMono-Regular',Menlo,monospace;font-size:.92em;padding:1px 5px;border-radius:5px;background:var(--surface-code-inline)}
+.vault-default-note{margin:2px 0 0;font-size:var(--fs-xs);line-height:1.45;color:var(--muted)}
+.vault-gate-copy code,.vault-default-note code,.vault-banner code,.vault-reset-warn code{font-family:ui-monospace,'SFMono-Regular',Menlo,monospace;font-size:.92em;padding:1px 5px;border-radius:5px;background:var(--surface-code-inline)}
 .vault-banner{margin:0;padding:9px 12px;border-radius:11px;font-size:var(--fs-xs);line-height:1.5}
 .vault-gate .vault-banner{text-align:center}
 .vault-banner-warn{background:var(--warn-bg);border:1px solid var(--warn-border);color:var(--warn-ink)}

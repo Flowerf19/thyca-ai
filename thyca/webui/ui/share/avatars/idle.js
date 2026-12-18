@@ -139,6 +139,7 @@ function idleInput(id) {
 
 function idleTick() {
   if (typeof document === 'undefined' || document.hidden || motionPaused) return;
+  if (typeof isVaultGateOpen === 'function' && isVaultGateOpen()) return;
   if (typeof isSidebarHidden === 'function' && isSidebarHidden()) return;
   const now = Date.now();
   bots.forEach(b => {

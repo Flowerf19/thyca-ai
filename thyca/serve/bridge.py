@@ -108,7 +108,7 @@ def _stream_end(item: object) -> bool:
 def _log_turn_failure(
     app: ChatApp | None, conversation_id: str, model: str | None, exc: Exception
 ) -> None:
-    """One stderr line per failed turn (lands in serve.log under --daemon).
+    """One stderr line per failed turn (lands in serve.log in background serve).
 
     Never raises: logging must not break the error response itself. The
     message is the public redacted/capped text, never a key or traceback.

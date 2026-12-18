@@ -238,8 +238,8 @@ function initShellApp() {
   if (typeof document !== 'undefined' && document.addEventListener) {
     document.addEventListener('pointermove', ev => {
       window.ThycaPointer = { clientX: ev.clientX, clientY: ev.clientY };
-      if (typeof wakeEyeLoop === 'function') wakeEyeLoop();
-    });
+      if (typeof setAvatarPointer === 'function') setAvatarPointer(ev.clientX, ev.clientY);
+    }, { passive: true });
     ['#team-bot-list', '#team-bot-list-right'].forEach(sel => {
       const list = $(sel);
       if (!list) return;
@@ -295,7 +295,6 @@ function initShellApp() {
     setState, mention: mentionBot, notifyText, handleEvent, setGroupActivity, setPeerExchange,
     playIdle: (id, key = null) => beginIdle(id, key, true), setIdleOptions, getIdleOptions: () => ({ ...idleOptions }),
     triggerComic: (eventId = null, opts = {}) => typeof triggerSolarComic === 'function' ? triggerSolarComic(eventId, opts) : null,
-    triggerA2A: (fromId, toId, opts = {}) => typeof triggerA2APingPong === 'function' ? triggerA2APingPong(fromId, toId, opts) : null,
     setTheme(mode) {
       const next = mode === 'dark' ? 'dark' : 'light';
       if (typeof setPrefs === 'function') setPrefs({ theme: next });
@@ -347,7 +346,11 @@ function initShellApp() {
       if ($('#expressions-dialog')?.open) buildExpressions();
       return true;
     },
-    getPeerExchange() { return window.ThycaPeerExchange ? { ...window.ThycaPeerExchange } : null; },
+    getPeerExchange() {
+      return window.ThycaPeerExchange
+        ? { ...window.ThycaPeerExchange, peers: [...(window.ThycaPeerExchange.peers || [])] }
+        : null;
+    },
     getState() { return bots.map(b => ({ id: b.id, state: b.state, expression: expressionFor(b), color: b.color, planet: planetFor(b), ringEnabled: ringEnabledFor(b), moonsEnabled: moonsEnabledFor(b), open: b.open, elapsed: b.elapsed, idle: { activity: b.idle?.active || null, comment: b.idle?.comment || '' } })); },
     getGroupActivity() { return activeGroup ? { groupId: activeGroup.id, speaker: activeGroup.speaker, startedAt: activeGroup.start } : null; },
   };

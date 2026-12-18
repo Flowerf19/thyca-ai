@@ -1109,50 +1109,6 @@
       return summary;
     }
 
-    function triggerA2APingPong(fromId, toId, runOpts) {
-      if (destroyed || !fromId || !toId || fromId === toId) return null;
-      if (!participants.has(fromId) || !participants.has(toId)) return null;
-      const cfg = runOpts || {};
-      const isPong = Boolean(cfg.isPong);
-      const flightMs = Math.max(260, Number(cfg.flightMs) || 640);
-      const svgKey = isPong ? 'radio-pong' : 'radio-ping';
-      const p1 = getAnchorPoint(toId);
-      const toSvg = getSvgEl(toId);
-      if (motionCtrl && typeof motionCtrl.setFocusPoint === 'function' && p1) {
-        motionCtrl.setFocusPoint(p1.x, p1.y, flightMs + 500, toSvg);
-      }
-      launchProjectile(fromId, toId, svgKey, flightMs, {
-        arcLift: cfg.arcLift !== undefined ? cfg.arcLift : -62,
-        alignDir: true,
-      });
-      if (cfg.showCaption && captionsEnabled) {
-        spawnCallout(fromId, isPong ? 'PONG!' : 'PING!', 'cool', 900);
-      }
-      schedule(function () {
-        const targetSvg = getSvgEl(toId);
-        if (targetSvg && !activeLocks.has(toId)) {
-          setAttr(targetSvg, 'data-impact', 'shielded');
-          schedule(function () {
-            if (!activeLocks.has(toId)) {
-              const cur = getSvgEl(toId);
-              if (cur && cur.getAttribute && cur.getAttribute('data-impact') === 'shielded') {
-                removeAttr(cur, 'data-impact');
-              }
-            }
-          }, 420);
-        }
-      }, flightMs);
-      const summary = {
-        seq: ++seq,
-        id: isPong ? 'a2a/pong' : 'a2a/ping',
-        source: fromId,
-        targets: [toId],
-        text: (isPong ? '📡 PONG: ' : '📡 PING: ') + fromId + ' → ' + toId,
-      };
-      emitLog(summary);
-      return summary;
-    }
-
     function trigger(eventId, runOpts) {
       if (destroyed) return null;
       const def = INTERACTION_CATALOG[eventId];
@@ -1342,7 +1298,6 @@
       unregisterAvatar: unregisterAvatar,
       interruptParticipant: interruptParticipant,
       stopAll: stopAll,
-      triggerA2APingPong: triggerA2APingPong,
       trigger: trigger,
       triggerRandom: triggerRandom,
       setAutoRandom: setAutoRandom,

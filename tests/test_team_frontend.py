@@ -1939,7 +1939,7 @@ def test_expression_dialog_shape_markup_consistent(node: str) -> None:
         assert 'id="studio-ring-toggle"' in text
         assert 'id="studio-moons-toggle"' in text
         assert 'id="sig-tab"' in text and 'id="signature-expression-grid"' in text
-        assert 'id="comic-event-grid"' in text and 'id="studio-a2a-demo"' in text
+        assert 'id="comic-event-grid"' in text and 'id="studio-a2a-demo"' not in text
         assert "Thiên thể (Hệ Mặt Trời)" in text
     assert html.count('id="planet-picker"') == 1
     assert shell.count('id="planet-picker"') == 1
@@ -3221,7 +3221,7 @@ def test_index_html_scripts_defs_and_static_markup() -> None:
                 'id="expression-bot"', 'id="planet-picker"', 'id="studio-ring-toggle"',
                 'id="studio-moons-toggle"', 'id="expression-grid"',
                 'id="expression-extras"', 'id="signature-expression-grid"',
-                'id="comic-event-grid"', 'id="studio-a2a-demo"', 'id="idle-expression-grid"',
+                'id="comic-event-grid"', 'id="idle-expression-grid"',
                 'id="group-preview-members"', 'id="idle-auto-toggle"',
                 'id="rare-idle-toggle"', 'id="comic-auto-toggle"', 'id="comic-captions-toggle"',
                 'id="idle-random"', 'id="lab-portrait"',
@@ -4305,7 +4305,10 @@ def test_crew_shapes_accessories_themes_and_stage_rendering(node: str) -> None:
             planetIds: SOLAR_PLANET_IDS,
             stageCount, circleCount, sigCount, badSvg,
             comicCount: SolarInteractions.INTERACTION_IDS.length,
+            hasRadioPing: Boolean(SolarInteractions.PROJECTILE_SVGS['radio-ping']),
+            hasEarthPing: Boolean(SolarInteractions.INTERACTION_CATALOG['earth/satellite-ping']),
             hasRadioPong: Boolean(SolarInteractions.PROJECTILE_SVGS['radio-pong']),
+            hasTriggerA2A: typeof window.ThycaShell.triggerA2A === 'function',
             awayOrbit: awayHtml.includes('away-orbit-svg') && awayHtml.includes('data-away="group"'),
             eclipticOverflow: sevenGroup.includes('class="group-lineup"') && sevenGroup.includes('>+2<') && (sevenGroup.match(/class="group-slot(?=[" ])/g) || []).length === 5,
             badPlanet, okPlanet, okRing, okMoons,
@@ -4317,7 +4320,8 @@ def test_crew_shapes_accessories_themes_and_stage_rendering(node: str) -> None:
     assert out["planetCount"] == 10
     assert out["planetIds"] == ["sun", "mercury", "venus", "earth", "mars", "jupiter", "saturn", "uranus", "neptune", "pluto"]
     assert out["stageCount"] == 10 and out["circleCount"] == 10 and out["sigCount"] == 20 and out["badSvg"] == 0
-    assert out["comicCount"] == 17 and out["hasRadioPong"] is True
+    assert out["comicCount"] == 17 and out["hasRadioPing"] is True and out["hasEarthPing"] is True
+    assert out["hasRadioPong"] is False and out["hasTriggerA2A"] is False
     assert out["awayOrbit"] is True and out["eclipticOverflow"] is True
     assert out["badPlanet"] is False and out["okPlanet"] is True and out["okRing"] is True and out["okMoons"] is True
     assert out["storedPlanet"] == "saturn" and out["storedRing"] == "off" and out["storedMoons"] == "off"
@@ -4404,26 +4408,44 @@ def test_away_in_group_pill_two_phase_and_return_animation(node: str) -> None:
 
 
 def test_peer_exchange_cards_and_modal_facing(node: str) -> None:
-    """2-bot peer exchange updates both participant cards with directional
-    role/pill metadata, clears cleanly, and openExchangeModal renders
-    inward-facing avatars inside #exchange-modal-title."""
+    """2-bot and multi-bot peer exchange update participant cards without
+    firing A2A projectiles, lock a single default focus peer for multi-bot
+    hubs, clear cleanly, and openExchangeModal renders inward-facing avatars."""
     out = _run(node, r"""
         bots.length = 0;
-        bots.push(...roster([{ id: 'thyca', name: 'Thyca' }, { id: 'coder', name: 'Coder' }]));
+        bots.push(...roster([
+            { id: 'thyca', name: 'Thyca' },
+            { id: 'coder', name: 'Coder' },
+            { id: 'researcher', name: 'Researcher' },
+        ]));
         installFetch(() => ({ messages: [] }));
         window.ThycaShell.setPeerExchange({ a: 'thyca', b: 'coder', sender: 'thyca' });
         const duringThyca = card(getBot('thyca'));
         const duringCoder = card(getBot('coder'));
+        window.ThycaShell.setPeerExchange({ a: 'thyca', b: 'coder', peers: ['coder', 'researcher'], sender: 'coder' });
+        const multiHub = card(getBot('thyca'));
+        const multiPeerA = card(getBot('coder'));
+        const multiPeerB = card(getBot('researcher'));
+        const multiEx = window.ThycaShell.getPeerExchange();
         window.ThycaShell.setPeerExchange(null);
         const afterClear = card(getBot('thyca'));
         await openExchangeModal('thyca', 'coder');
         const modalTitle = $('#exchange-modal-title').innerHTML;
-        return { duringThyca, duringCoder, cleared: !afterClear.includes('peer-pill'), modalTitle };
+        return {
+            duringThyca, duringCoder, multiHub, multiPeerA, multiPeerB, multiEx,
+            cleared: !afterClear.includes('peer-pill'),
+            modalTitle,
+        };
     """, via="chat")
     assert 'class="peer-pill" data-dir="out"' in out["duringThyca"]
     assert "Đang gửi → Coder" in out["duringThyca"]
     assert 'class="peer-pill" data-dir="in"' in out["duringCoder"]
     assert "Đang nhận ← Thyca" in out["duringCoder"]
+    assert out["multiEx"] == {"a": "thyca", "b": "coder", "peers": ["coder", "researcher"], "sender": "coder"}
+    assert "Đang trao đổi · 2 bot" in out["multiHub"]
+    assert 'class="peer-pill" data-dir="in">⇄ 2 bot</span>' in out["multiHub"]
+    assert "Đang gửi → Thyca" in out["multiPeerA"]
+    assert "Đang gửi → Thyca" in out["multiPeerB"]
     assert out["cleared"] is True
     assert 'data-peer-face="left"' in out["modalTitle"] and 'data-peer-face="right"' in out["modalTitle"]
 

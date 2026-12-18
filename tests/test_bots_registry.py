@@ -255,3 +255,61 @@ def test_child_bot_count_ignores_invalid_names_and_symlink_cards(tmp_path: Path)
     (symlink_dir / "TWIN.md").symlink_to(real_file)
 
     assert registry.child_bot_count() == 0
+
+
+def test_registry_reads_outdated_disk_avatar_without_mutating_card(tmp_path: Path) -> None:
+    thyca_dir = tmp_path / "bots" / "thyca"
+    thyca_dir.mkdir(parents=True)
+    thyca_raw = (
+        "---\n"
+        "name: thyca\n"
+        "role: Quản lý đội bot\n"
+        "description: Bot quản lý.\n"
+        "tint: accent\n"
+        "avatar: star\n"
+        "version: 1\n"
+        "bash: ask\n"
+        "memory:\n"
+        "  read: true\n"
+        "  write: true\n"
+        "schedule: null\n"
+        "system: true\n"
+        "---\n\n# Thyca\n"
+    )
+    (thyca_dir / "TWIN.md").write_text(thyca_raw, encoding="utf-8")
+
+    coder_dir = tmp_path / "bots" / "coder"
+    coder_dir.mkdir(parents=True)
+    coder_raw = VALID.replace("tint: accent", "tint: accent\navatar: hollow")
+    (coder_dir / "TWIN.md").write_text(coder_raw, encoding="utf-8")
+
+    bad_dir = tmp_path / "bots" / "broken"
+    bad_dir.mkdir(parents=True)
+    (bad_dir / "TWIN.md").write_text(
+        VALID.replace("name: coder", "name: broken").replace("tint: accent", "tint: accent\navatar: 123"),
+        encoding="utf-8",
+    )
+
+    registry = BotRegistry(tmp_path)
+    card = registry.ensure_thyca()
+    assert card.bot_id == "thyca"
+    assert card.avatar is None
+    assert (thyca_dir / "TWIN.md").read_text(encoding="utf-8") == thyca_raw
+
+    by_id = {row["id"]: row for row in registry.public_list()}
+    assert by_id["thyca"]["avatar"] == "sun"
+    assert by_id["coder"]["avatar"] == "earth"
+    assert not registry.get("broken").ok
+
+    strict_doc = parse_bot_card(coder_raw, "coder")
+    assert not strict_doc.ok and "invalid avatar" in strict_doc.error
+    with pytest.raises(RegistryError, match="invalid avatar"):
+        registry.create(
+            BotCard(
+                bot_id="nova",
+                name="Nova",
+                role="Helper",
+                description="Helps.",
+                avatar="star",
+            )
+        )

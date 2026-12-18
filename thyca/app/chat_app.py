@@ -391,7 +391,7 @@ class ChatApp:
             if not has_more:
                 break
             offset += 200
-        return {"model": self._current_cfg().provider.model, "conversations": summaries}
+        return {"model": self._current_cfg().defaultModel, "conversations": summaries}
 
     def _read_mcp_status(self) -> str:
         fn = getattr(self._mcp, "prompt_summary", None)

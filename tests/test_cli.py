@@ -543,3 +543,16 @@ def test_cli_interactive_unlock_and_keybox_prompt(tmp_path: Path, monkeypatch) -
         "thyca", owner_bot_id=None, key_id="cli_tok", target="tool:web_fetch"
     )
     assert resolved == "cli-secret-token-xyz"
+
+
+def test_serve_reports_registry_error_without_traceback(tmp_path: Path) -> None:
+    thyca_dir = tmp_path / "bots" / "thyca"
+    thyca_dir.mkdir(parents=True)
+    (thyca_dir / "TWIN.md").write_text("---\nname: [broken\n---\n", encoding="utf-8")
+
+    out, err = StringIO(), StringIO()
+    cli = Cli(thyca_dir=tmp_path, stdin=StringIO(""), stdout=out, stderr=err)
+    code = cli.main(["--serve", "--port", "19599"])
+    assert code == 1
+    assert "Thyca system card invalid" in err.getvalue()
+    assert "Traceback" not in err.getvalue()

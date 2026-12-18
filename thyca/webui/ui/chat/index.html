@@ -39,22 +39,34 @@
 </div>
 </main>
 <section class="vault-gate" id="vault-unlock-gate" aria-label="Mở khóa két bảo mật" hidden>
- <div class="vault-gate-card">
-  <div class="vault-gate-head"><span class="vault-gate-icon" aria-hidden="true"><svg class="icon"><use href="#i-lock"/></svg></span><div><div class="eyebrow">Két bảo mật</div><h1 id="vault-gate-title">Mở khóa két để bắt đầu</h1></div></div>
-  <p class="vault-gate-copy">Khóa API nhà cung cấp và chìa khóa của các bot được mã hóa trong <code>secrets.db</code> và chỉ giữ tạm trong RAM khi đã mở khóa.</p>
-  <p class="vault-banner vault-banner-warn" id="vault-default-hint" hidden>Mật khẩu mặc định là <strong>thyca</strong> — bạn nên đổi mật khẩu riêng sau khi mở khóa.</p>
-  <p class="vault-banner vault-banner-warn" id="vault-legacy-warning" hidden>Phát hiện tệp <code>auth.json</code> cũ không còn được hệ thống sử dụng. Hãy lưu lại khóa vào két rồi xóa tệp cũ.</p>
-  <form class="vault-unlock-form" id="vault-unlock-form" novalidate>
-   <label class="vault-field" for="vault-passphrase"><span>Mật khẩu két</span><div class="vault-input-row"><input id="vault-passphrase" name="passphrase" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu két…" required><button type="button" class="quiet-button vault-reveal-btn" id="vault-passphrase-toggle" aria-pressed="false">Hiện</button></div></label>
-   <p class="vault-error" id="vault-unlock-error" role="alert" hidden></p>
-   <div class="vault-gate-actions"><button class="primary-action" id="vault-unlock-submit" type="submit">Mở khóa két</button></div>
-  </form>
-  <details class="vault-reset-box" id="vault-gate-reset">
-   <summary>Quên mật khẩu? Đặt lại két trống</summary>
-   <p class="vault-reset-warn">Đặt lại sẽ xóa toàn bộ khóa đang lưu trong <code>secrets.db</code> và đưa mật khẩu về mặc định <code>thyca</code>. Lịch sử hội thoại và bộ nhớ không bị ảnh hưởng.</p>
-   <div class="vault-reset-row"><input id="vault-gate-reset-input" type="text" autocomplete="off" placeholder="Gõ RESET_VAULT để xác nhận"><button type="button" class="quiet-button vault-danger-btn" id="vault-gate-reset-btn">Đặt lại két</button></div>
-   <p class="vault-error" id="vault-gate-reset-error" role="alert" hidden></p>
-  </details>
+ <div class="vault-gate-constellation" aria-hidden="true"><svg viewBox="0 0 1200 760" preserveAspectRatio="xMidYMid slice"><g fill="none" stroke="var(--ornament-stroke)" stroke-width="1"><circle cx="150" cy="120" r="96" stroke-dasharray="3 6"/><circle cx="1050" cy="630" r="126" stroke-dasharray="4 7"/><path d="M960 96 L1030 138 L1106 112 L1144 176" stroke-dasharray="2 5"/><path d="M84 590 L146 544 L218 572" stroke-dasharray="2 5"/></g><g fill="var(--ornament-stroke)"><circle cx="960" cy="96" r="2.2"/><circle cx="1030" cy="138" r="2.6"/><circle cx="1106" cy="112" r="2"/><circle cx="1144" cy="176" r="2.4"/><circle cx="150" cy="24" r="2.2"/><circle cx="246" cy="120" r="2"/><circle cx="84" cy="590" r="2"/><circle cx="146" cy="544" r="2.4"/><circle cx="218" cy="572" r="2"/></g></svg></div>
+ <div class="vault-gate-topbar">
+  <div class="vault-gate-brand"><span class="version-brand">thyca</span><span class="version-tag">v0.90.0.dev0</span></div>
+  <button type="button" class="theme-toggle-btn vault-gate-theme-btn" id="vault-gate-theme-toggle" aria-pressed="false" aria-label="Chuyển sang giao diện Tối" title="Chuyển sang giao diện Tối"><svg class="icon theme-icon-sun"><use href="#i-sun"/></svg><svg class="icon theme-icon-moon"><use href="#i-moon"/></svg></button>
+ </div>
+ <div class="vault-gate-stage">
+  <div class="vault-gate-card">
+   <div class="vault-gate-hero">
+    <div class="vault-gate-mascot" id="vault-gate-mascot" aria-hidden="true"><svg class="icon vault-mascot-fallback"><use href="#i-lock"/></svg></div>
+    <h1 id="vault-gate-title">Mở khóa két</h1>
+    <p class="vault-gate-copy">Nhập mật khẩu để mở khóa API và chìa khóa của đội bot.</p>
+   </div>
+   <p class="vault-banner vault-banner-warn" id="vault-default-hint" hidden>Mật khẩu mặc định là <strong>thyca</strong> — bạn nên đổi mật khẩu riêng sau khi mở khóa.</p>
+   <p class="vault-banner vault-banner-warn" id="vault-legacy-warning" hidden>Phát hiện tệp <code>auth.json</code> cũ không còn dùng nữa. Hãy lưu khóa vào két rồi xóa tệp cũ.</p>
+   <form class="vault-unlock-form" id="vault-unlock-form" novalidate>
+    <label class="vault-field" for="vault-passphrase"><span>Mật khẩu két</span><div class="vault-input-group"><input id="vault-passphrase" name="passphrase" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu két…" required><button type="button" class="vault-reveal-btn" id="vault-passphrase-toggle" aria-pressed="false">Hiện</button></div></label>
+    <p class="vault-error" id="vault-unlock-error" role="alert" hidden></p>
+    <div class="vault-gate-actions"><button class="primary-action vault-submit-btn" id="vault-unlock-submit" type="submit"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg><span id="vault-unlock-submit-label">Mở khóa két</span></button></div>
+   </form>
+   <details class="vault-reset-box" id="vault-gate-reset">
+    <summary>Quên mật khẩu? Đặt lại két trống</summary>
+    <div class="vault-reset-panel">
+     <p class="vault-reset-warn">Đặt lại sẽ xóa toàn bộ khóa đang lưu và đưa mật khẩu về mặc định <code>thyca</code>. Lịch sử hội thoại và bộ nhớ vẫn giữ nguyên.</p>
+     <div class="vault-reset-row"><input id="vault-gate-reset-input" type="text" autocomplete="off" placeholder="Gõ RESET_VAULT để xác nhận"><button type="button" class="quiet-button vault-danger-btn" id="vault-gate-reset-btn">Đặt lại két</button></div>
+     <p class="vault-error" id="vault-gate-reset-error" role="alert" hidden></p>
+    </div>
+   </details>
+  </div>
  </div>
 </section>
 <dialog class="screen-dialog" id="vault-dialog" aria-labelledby="vault-dialog-title">

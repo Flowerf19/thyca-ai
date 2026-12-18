@@ -263,7 +263,7 @@ def test_inline_fields_use_the_paper_surface() -> None:
     dark = _block(base, 'html[data-theme="dark"]')
     field = _block(app, ".field input,.field select,.field textarea,.inline-field")
     assert "background:var(--surface-input)" in field
-    assert "--surface-input:#ffffff" in root and "--surface-input:#141822" in dark
+    assert "--surface-input:#ffffff" in root and "--surface-input:#151210" in dark
     focus = _block(app, ".field input:focus,.field select:focus,.field textarea:focus,.inline-field:focus")
     assert "outline:2px solid" in focus
     memories = (UI / "memories" / "memoriescss" / "memories.css").read_text(encoding="utf-8")
@@ -281,12 +281,12 @@ def test_trace_code_keeps_the_light_syntax_surface() -> None:
     dark = _block(base, 'html[data-theme="dark"]')
     code = _block(css, ".dashboard-shell .tl-code")
     assert "background:var(--surface-code)" in code
-    assert "--surface-code:#f5f0e6" in root and "--surface-code:#11151e" in dark
+    assert "--surface-code:#f5f0e6" in root and "--surface-code:#14110f" in dark
     assert "ui-monospace" in code
     err = _block(css, ".dashboard-shell .tl-code.tl-code-err")
     assert "background:var(--danger-bg)" in err and "color:var(--danger-ink)" in err
     assert "--danger-bg:#fceee9" in root and "--danger-ink:#a23d28" in root
-    assert "--danger-bg:#361d19" in dark and "--danger-ink:#f59c8b" in dark
+    assert "--danger-bg:#331d19" in dark and "--danger-ink:#f29b8a" in dark
     md = MARKDOWN_CSS.read_text(encoding="utf-8")
     assert ".md-table-wrap" in md
     assert "ui-monospace" in md
@@ -321,9 +321,11 @@ def test_dark_mode_tokens_and_theme_toggle_present() -> None:
     dark = _block(base, 'html[data-theme="dark"]')
     assert dark, "Missing html[data-theme=\"dark\"] block in base.css"
     for token in (
-        "--paper:#161a24", "--ink:#ede4d4", "--bg-shell:#12151c",
-        "--surface-workspace:#161a24", "--surface-code:", "--danger-bg:", "--danger-ink:",
-        "--avatar-outer-ink:#ede4d4", "--callout-bg:#1c212e", "color-scheme:dark",
+        "--paper:#201c19", "--ink:#ede4d4", "--bg-shell:#181513",
+        "--surface-workspace:#201c19", "--surface-card:#27231f", "--surface-card-end:#27231f",
+        "--surface-code:", "--danger-bg:", "--danger-ink:",
+        "--ink-faint:#9a8e7e", "--forest-fill:#345f80", "--forest-fill-ink:#f7f3ea",
+        "--avatar-outer-ink:#ede4d4", "--callout-bg:#27231f", "color-scheme:dark",
     ):
         assert token in dark, token
     html = (UI / "chat" / "index.html").read_text(encoding="utf-8")

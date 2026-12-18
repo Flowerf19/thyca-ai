@@ -22,10 +22,13 @@ from thyca.agents.events import TurnEvent
 from thyca.app.chat_app import ChatApp
 from thyca.bots.card import BotCard
 from thyca.bots.timeline import WorkspaceTimeline
-from thyca.configs import ModelCfg, ProviderEntry, load, save
+from thyca.configs import ModelCfg, ProviderEntry, default_config, load, save
 from thyca.conversations.runtime import ConversationBusy, ConversationManager, ConversationRuntime
 from thyca.conversations.runtime.wire import conversation_detail, conversation_summary
 from thyca.conversations.store.admin import AdminStore
+from thyca.conversations.store.contracts import Conversation
+from thyca.conversations.store.read_adapter import detail_for
+from thyca.core.conversation import ConversationRef
 from thyca.core.protocol import Message, ToolCall
 from thyca.llms.llm_base import ChatReply, LLMError
 from thyca.memories.facade import MemoryFacade
@@ -2942,6 +2945,63 @@ def test_group_title_invalid_and_untitled_unchanged(tmp_path: Path) -> None:
             assert exc.code == 404
         else:
             raise AssertionError("expected 404 for missing group rename")
+    finally:
+        _stop(httpd, thread)
+        app.shutdown()
+
+
+def test_fresh_empty_config_serves_conversations_and_dm_without_config_error(tmp_path: Path) -> None:
+    cfg = default_config()
+    save(cfg, tmp_path / "config.json")
+    app = ChatApp(tmp_path, cfg)
+    app._bots.create(
+        BotCard(
+            bot_id="coder",
+            name="Coder",
+            role="Coder",
+            description="Codes.",
+            persona="You code.",
+        )
+    )
+    coder_dm = app.bot_dm("coder")
+    app._bots.set_paused("coder", True)
+    httpd, thread = _start(tmp_path, app)
+    try:
+        status, listed = _json_result(httpd, "/api/conversations")
+        assert status == 200
+        assert listed["model"] == ""
+        assert listed["conversations"] == []
+
+        status_dm, dm_payload = _json_result(httpd, "/api/bots/thyca/dm")
+        assert status_dm == 200
+        assert dm_payload["model"] == ""
+
+        paused_payload = app.get_payload(coder_dm["conversation_id"])
+        assert paused_payload["model"] == ""
+
+        paused_group = ConversationRuntime(
+            "group-" + "a" * 32,
+            tmp_path / "conversations.db",
+            [],
+            bots=["coder"],
+            dm_bot=None,
+        )
+        assert app._context_usage(paused_group, cfg)["context_tokens"] > 0
+
+        wire_conv = ConversationRuntime(
+            "thyca",
+            tmp_path / "conversations.db",
+            [],
+            bots=["thyca"],
+            dm_bot="thyca",
+        )
+        assert conversation_detail(wire_conv, cfg)["model"] == ""
+        assembled = Conversation(
+            ref=ConversationRef("dm", "thyca"),
+            participants=("thyca",),
+            messages=(),
+        )
+        assert detail_for(assembled, cfg)["model"] == ""
     finally:
         _stop(httpd, thread)
         app.shutdown()

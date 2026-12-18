@@ -66,7 +66,7 @@ $('#message').addEventListener('input', e => {
   if (complete && typedMention !== complete[1].toLowerCase()) { typedMention = complete[1].toLowerCase(); mentionBot(typedMention); }
   if (!complete) typedMention = '';
   const q = el.value.match(/@([\w-]*)$/); const popup = $('#mention-popup'); popup.hidden = !q;
-  if (q) { const matches = mentionableBots().filter(b => b.id.startsWith(q[1].toLowerCase())); popup.innerHTML = matches.map(b => `<button type="button" class="mention-option" role="option" data-mention="${b.id}" style="color:${b.palette.ink}">@${b.name} · ${escapeHTML(b.role)}</button>`).join(''); popup.hidden = !matches.length; }
+  if (q) { const matches = mentionableBots().filter(b => b.id.startsWith(q[1].toLowerCase())); popup.innerHTML = matches.map(b => `<button type="button" class="mention-option" role="option" data-mention="${b.id}">@${b.name} · ${escapeHTML(b.role)}</button>`).join(''); popup.hidden = !matches.length; }
 });
 $('#message').addEventListener('focus', () => { idleInput(selectedBot); window.ThycaChatFocused = true; if (typeof wakeEyeLoop === 'function') wakeEyeLoop(); });
 $('#message').addEventListener('blur', () => { window.ThycaChatFocused = false; if (typeof wakeEyeLoop === 'function') wakeEyeLoop(); });

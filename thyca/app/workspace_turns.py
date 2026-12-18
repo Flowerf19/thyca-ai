@@ -25,6 +25,7 @@ from thyca.app.turn_options import (
     overlay_turn_cfg,
     resolve_bot_cfg,
 )
+from thyca.bots.timeline import WorkspaceTimeline
 from thyca.bots.workspace import WorkspaceRegistry
 from thyca.conversations.runtime import ConversationBusy
 from thyca.conversations.runtime.errors import NoLiveResponder
@@ -51,6 +52,7 @@ class WorkspaceTurnService:
                 window = self._app._webui.window_for(
                     self._app._conversations.store.load(window.window_id)
                 )
+                WorkspaceTimeline(self._app._root, bot_id)
                 self._workspaces.store.bind_window(bot_id, window)
 
             _ev_token = bind_channel_event(event)

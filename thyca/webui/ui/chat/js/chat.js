@@ -53,9 +53,9 @@ function framedConversationFallback(text) {
   return { label: 'Hội thoại ngoài', html: `<p>${escapeHTML(inner).replace(/\n/g, '<br>')}</p>` };
 }
 function assistantMessage(botId, content, time, toolNames = []) {
-  const b = getBot(botId) || { id: botId, name: botId || 'Thyca', palette: derivePalette('#a65a42') };
+  const b = getBot(botId) || { id: botId, name: botId || 'Thyca' };
   const tools = toolNames.length ? `<span class="usage-pill">${icon('leaf')}Đã dùng: ${toolNames.map(escapeHTML).join(', ')}</span>` : '';
-  return `<article class="message-assistant" data-bot="${escapeHTML(b.id || '')}" style="${paletteStyle(b)}"><header class="message-byline"><span>${escapeHTML(b.name)}</span><time>${time}</time></header><div class="live-copy markdown-body">${content}</div><footer class="message-footer">${tools}<button class="again" data-retry="${b.id}">${icon('retry')}Thử lại</button><button data-copy aria-label="Sao chép phản hồi">${icon('copy')}</button></footer></article>`;
+  return `<article class="message-assistant" data-bot="${escapeHTML(b.id || '')}"><header class="message-byline"><span>${escapeHTML(b.name)}</span><time>${time}</time></header><div class="live-copy markdown-body">${content}</div><footer class="message-footer">${tools}<button class="again" data-retry="${b.id}">${icon('retry')}Thử lại</button><button data-copy aria-label="Sao chép phản hồi">${icon('copy')}</button></footer></article>`;
 }
 const contentHtml = text => window.formatMarkdown
   ? window.formatMarkdown(text)
@@ -104,6 +104,35 @@ const decidedConsents = new Set();
 const resolvedKeyRequests = new Map();
 const resolvedShareRequests = new Map();
 const resolvedMcpRequests = new Map();
+const pendingToolWakes = new Map();
+function wakeBotAfterToolAction(botId, text) {
+  const wakeText = String(text || '').trim();
+  if (!botId || !wakeText) return false;
+  const convId = dmKey(botId);
+  if (currentConversation !== convId) return false;
+  const b = getBot(botId);
+  if (!b || b.state === 'offline') return false;
+  if (runs.has(convId)) {
+    const queued = pendingToolWakes.get(convId);
+    if (queued) queued.texts.push(wakeText);
+    else pendingToolWakes.set(convId, { botId, texts: [wakeText] });
+    return true;
+  }
+  void sendTurn(wakeText, botId);
+  return true;
+}
+function drainPendingToolWake(convId) {
+  const queued = pendingToolWakes.get(convId);
+  if (!queued) return false;
+  pendingToolWakes.delete(convId);
+  if (currentConversation !== convId || runs.has(convId)) return false;
+  const b = getBot(queued.botId);
+  if (!b || b.state === 'offline') return false;
+  const combined = queued.texts.filter(Boolean).join('\n').trim();
+  if (!combined) return false;
+  void sendTurn(combined, queued.botId);
+  return true;
+}
 function parseKeyTargets(raw) {
   return String(raw || '').split(/[\s,]+/).map(s => s.trim()).filter(Boolean);
 }
@@ -116,11 +145,11 @@ function renderKeyBoxCard(card, botId) {
   const targets = Array.isArray(card.targets) ? card.targets : [];
   const state = resolvedKeyRequests.get(reqId) || '';
   if (state === 'fulfilled') {
-    return `<section class="user-card card-key-box is-resolved" data-key-request-id="${escapeHTML(reqId)}" data-key-owner="${escapeHTML(owner)}" aria-label="${escapeHTML(label)}"><header class="key-box-head"><h3>${icon('key')}<span>${escapeHTML(label)}</span></h3><code class="key-handle-badge">{{key:${escapeHTML(keyId)}}}</code></header><p class="key-box-resolved is-ok">Đã cấp chìa khóa <code>{{key:${escapeHTML(keyId)}}}</code> — giá trị bí mật đã được xóa khỏi giao diện.</p></section>`;
+    return `<section class="user-card card-key-box is-resolved" data-key-request-id="${escapeHTML(reqId)}" data-key-owner="${escapeHTML(owner)}" aria-label="${escapeHTML(label)}"><div class="key-box-compact"><span class="key-box-compact-label">${icon('key')}<span>${escapeHTML(label)}</span></span><span class="key-box-resolved is-ok">${icon('check')}Đã lưu chìa khóa</span></div></section>`;
   }
   if (state === 'denied' || state === 'cancelled' || state === 'expired') {
-    const msg = state === 'expired' ? 'Yêu cầu chìa khóa này đã hết hạn.' : 'Đã từ chối yêu cầu chìa khóa này.';
-    return `<section class="user-card card-key-box is-resolved" data-key-request-id="${escapeHTML(reqId)}" data-key-owner="${escapeHTML(owner)}" aria-label="${escapeHTML(label)}"><header class="key-box-head"><h3>${icon('key')}<span>${escapeHTML(label)}</span></h3><code class="key-handle-badge">{{key:${escapeHTML(keyId)}}}</code></header><p class="key-box-resolved is-denied">${msg}</p></section>`;
+    const msg = state === 'expired' ? 'Đã hết hạn' : 'Đã từ chối';
+    return `<section class="user-card card-key-box is-resolved" data-key-request-id="${escapeHTML(reqId)}" data-key-owner="${escapeHTML(owner)}" aria-label="${escapeHTML(label)}"><div class="key-box-compact"><span class="key-box-compact-label">${icon('key')}<span>${escapeHTML(label)}</span></span><span class="key-box-resolved is-denied">${msg}</span></div></section>`;
   }
   return `<section class="user-card card-key-box" data-key-request-id="${escapeHTML(reqId)}" data-key-owner="${escapeHTML(owner)}" aria-label="${escapeHTML(label)}">
     <header class="key-box-head"><h3>${icon('key')}<span>${escapeHTML(label)}</span></h3><code class="key-handle-badge">{{key:${escapeHTML(keyId)}}}</code></header>
@@ -147,12 +176,14 @@ function renderKeyShareCard(card, botId) {
   const ttl = Number.isInteger(card.ttl_seconds) ? String(card.ttl_seconds) : '';
   const state = resolvedShareRequests.get(reqId) || '';
   const handle = `{{key:${owner}/${keyId}}}`;
+  const granteeName = peerDisplayName(grantee);
+  const shareLabel = keyId ? `Chia sẻ “${keyId}” cho ${granteeName}` : `Chia sẻ cho ${granteeName}`;
   if (state === 'approved') {
-    return `<section class="user-card card-key-share is-resolved" data-share-request-id="${escapeHTML(reqId)}" data-share-owner="${escapeHTML(owner)}" aria-label="Chia sẻ chìa khóa"><header class="key-box-head"><h3>${icon('key')}<span>Chia sẻ cho ${escapeHTML(peerDisplayName(grantee))}</span></h3><code class="key-handle-badge">${escapeHTML(handle)}</code></header><p class="key-box-resolved is-ok">Đã cho phép ${escapeHTML(peerDisplayName(grantee))} dùng <code>${escapeHTML(handle)}</code> (chỉ được dùng, không được xem hoặc chia sẻ lại).</p></section>`;
+    return `<section class="user-card card-key-share is-resolved" data-share-request-id="${escapeHTML(reqId)}" data-share-owner="${escapeHTML(owner)}" aria-label="Chia sẻ chìa khóa"><div class="key-box-compact"><span class="key-box-compact-label">${icon('key')}<span>${escapeHTML(shareLabel)}</span></span><span class="key-box-resolved is-ok">${icon('check')}Đã chia sẻ</span></div></section>`;
   }
   if (state === 'denied' || state === 'cancelled' || state === 'expired') {
-    const msg = state === 'expired' ? 'Yêu cầu chia sẻ chìa khóa đã hết hạn.' : 'Đã từ chối yêu cầu chia sẻ chìa khóa.';
-    return `<section class="user-card card-key-share is-resolved" data-share-request-id="${escapeHTML(reqId)}" data-share-owner="${escapeHTML(owner)}" aria-label="Chia sẻ chìa khóa"><header class="key-box-head"><h3>${icon('key')}<span>Chia sẻ cho ${escapeHTML(peerDisplayName(grantee))}</span></h3><code class="key-handle-badge">${escapeHTML(handle)}</code></header><p class="key-box-resolved is-denied">${msg}</p></section>`;
+    const msg = state === 'expired' ? 'Đã hết hạn' : 'Đã từ chối';
+    return `<section class="user-card card-key-share is-resolved" data-share-request-id="${escapeHTML(reqId)}" data-share-owner="${escapeHTML(owner)}" aria-label="Chia sẻ chìa khóa"><div class="key-box-compact"><span class="key-box-compact-label">${icon('key')}<span>${escapeHTML(shareLabel)}</span></span><span class="key-box-resolved is-denied">${msg}</span></div></section>`;
   }
   return `<section class="user-card card-key-share" data-share-request-id="${escapeHTML(reqId)}" data-share-owner="${escapeHTML(owner)}" aria-label="Phê duyệt chia sẻ chìa khóa">
     <header class="key-box-head"><h3>${icon('key')}<span>Cho phép chia sẻ cho ${escapeHTML(peerDisplayName(grantee))}?</span></h3><code class="key-handle-badge">${escapeHTML(handle)}</code></header>
@@ -186,24 +217,16 @@ function renderMcpApprovalCard(card, botId) {
 
   if (state === 'approved') {
     const srvStatus = resolved?.result?.server_status || null;
-    const shareNote = bundled.length
-      ? ` · kèm chia sẻ ${bundled.map(s => escapeHTML(String(s.handle || ''))).join(', ')}`
-      : '';
-    let detailMsg;
-    if (action === 'remove') {
-      detailMsg = `Đã gỡ MCP riêng <code>${escapeHTML(serverName)}</code> khỏi ${escapeHTML(targetLabel)}.`;
-    } else if (srvStatus && srvStatus.live) {
-      detailMsg = `Đã gắn và chạy MCP <code>${escapeHTML(serverName)}</code> cho ${escapeHTML(targetLabel)} (${Number(srvStatus.toolCount || 0)} tool)${shareNote}.`;
-    } else if (srvStatus && srvStatus.status) {
-      detailMsg = `Đã lưu MCP <code>${escapeHTML(serverName)}</code> cho ${escapeHTML(targetLabel)} (trạng thái: ${escapeHTML(String(srvStatus.status))})${shareNote}.`;
-    } else {
-      detailMsg = `Đã phê duyệt MCP <code>${escapeHTML(serverName)}</code> cho ${escapeHTML(targetLabel)}${shareNote}.`;
-    }
-    return `<section class="user-card card-mcp-approval is-resolved" data-mcp-request-id="${escapeHTML(reqId)}" data-mcp-proposer="${escapeHTML(proposer)}" aria-label="${escapeHTML(headTitle)}"><header class="key-box-head"><h3>${headIcon}<span>${escapeHTML(headTitle)}</span></h3><code class="key-handle-badge">mcp:${escapeHTML(serverName)}</code></header><p class="key-box-resolved is-ok">${detailMsg}</p></section>`;
+    let statusLabel;
+    if (action === 'remove') statusLabel = 'Đã gỡ MCP';
+    else if (srvStatus && srvStatus.live) statusLabel = `Đã kích hoạt (${Number(srvStatus.toolCount || 0)} tool)`;
+    else if (srvStatus && srvStatus.status) statusLabel = `Đã lưu (${escapeHTML(String(srvStatus.status))})`;
+    else statusLabel = 'Đã phê duyệt';
+    return `<section class="user-card card-mcp-approval is-resolved" data-mcp-request-id="${escapeHTML(reqId)}" data-mcp-proposer="${escapeHTML(proposer)}" aria-label="${escapeHTML(headTitle)}"><div class="key-box-compact"><span class="key-box-compact-label">${headIcon}<span>${escapeHTML(headTitle)}</span></span><span class="key-box-resolved is-ok">${icon('check')}${statusLabel}</span></div></section>`;
   }
   if (state === 'denied' || state === 'cancelled') {
-    const msg = state === 'cancelled' ? 'Đề xuất cấu hình MCP riêng này đã bị hủy.' : 'Đã từ chối đề xuất cấu hình MCP riêng này.';
-    return `<section class="user-card card-mcp-approval is-resolved" data-mcp-request-id="${escapeHTML(reqId)}" data-mcp-proposer="${escapeHTML(proposer)}" aria-label="${escapeHTML(headTitle)}"><header class="key-box-head"><h3>${headIcon}<span>${escapeHTML(headTitle)}</span></h3><code class="key-handle-badge">mcp:${escapeHTML(serverName)}</code></header><p class="key-box-resolved is-denied">${msg}</p></section>`;
+    const msg = state === 'cancelled' ? 'Đã hủy' : 'Đã từ chối';
+    return `<section class="user-card card-mcp-approval is-resolved" data-mcp-request-id="${escapeHTML(reqId)}" data-mcp-proposer="${escapeHTML(proposer)}" aria-label="${escapeHTML(headTitle)}"><div class="key-box-compact"><span class="key-box-compact-label">${headIcon}<span>${escapeHTML(headTitle)}</span></span><span class="key-box-resolved is-denied">${msg}</span></div></section>`;
   }
 
   const cmdLine = [command, ...args].filter(Boolean).join(' ');
@@ -230,7 +253,7 @@ function renderMcpApprovalCard(card, botId) {
     ? 'Xác nhận gỡ MCP'
     : (bundled.length ? 'Duyệt chia sẻ & kích hoạt MCP' : 'Duyệt & kích hoạt MCP');
   return `<section class="user-card card-mcp-approval" data-mcp-request-id="${escapeHTML(reqId)}" data-mcp-proposer="${escapeHTML(proposer)}" aria-label="${escapeHTML(headTitle)}">
-    <header class="key-box-head"><h3>${headIcon}<span>${escapeHTML(headTitle)}?</span></h3><code class="key-handle-badge">mcp:${escapeHTML(serverName)}</code></header>
+    <header class="key-box-head"><h3>${headIcon}<span>${escapeHTML(headTitle)}?</span></h3></header>
     ${reason ? `<p class="card-sub">${escapeHTML(reason)}</p>` : ''}
     ${configHtml}
     ${shareHtml}
@@ -258,7 +281,7 @@ async function hydrateKeyBoxStates(detail) {
     hasKeyCard ? getJson(`/api/bots/${encodeURIComponent(owner)}/keys`) : Promise.resolve(null),
     hasMcpCard ? getJson(`/api/bots/${encodeURIComponent(owner)}/mcp`) : Promise.resolve(null),
   ]);
-  if (currentConversation !== sid) return;
+  if (currentConversation !== sid || runs.has(sid)) return;
   let changed = false;
   const keyData = keysRes.status === 'fulfilled' ? keysRes.value : null;
   if (keyData) {
@@ -332,7 +355,9 @@ async function submitKeyBoxForm(form) {
     resolvedKeyRequests.set(reqId, 'fulfilled');
     const cardEl = form.closest('.card-key-box');
     if (cardEl) cardEl.outerHTML = renderKeyBoxCard({ request_id: reqId, bot_id: botId, key_id: keyId, label }, botId);
-    toast(`Đã cấp chìa khóa {{key:${keyId}}}`);
+    toast('Đã lưu chìa khóa.');
+    const keyDesc = label && keyId && label !== keyId ? `“${label}” (${keyId})` : `“${label || keyId}”`;
+    wakeBotAfterToolAction(botId, `Đã lưu chìa khóa ${keyDesc} (phạm vi: ${targets.join(', ')}). Tiếp tục nhé.`);
     return true;
   } catch (err) {
     controls.forEach(c => { c.disabled = false; });
@@ -356,6 +381,8 @@ async function denyKeyBoxForm(form) {
     const cardEl = form.closest('.card-key-box');
     if (cardEl) cardEl.outerHTML = renderKeyBoxCard({ request_id: reqId, bot_id: botId, key_id: keyId, label }, botId);
     toast('Đã từ chối yêu cầu chìa khóa.');
+    const keyDesc = label && keyId && label !== keyId ? `“${label}” (${keyId})` : `“${label || keyId}”`;
+    wakeBotAfterToolAction(botId, `Mình đã từ chối cấp chìa khóa ${keyDesc}.`);
     return true;
   } catch (err) {
     controls.forEach(c => { c.disabled = false; });
@@ -388,7 +415,9 @@ async function submitKeyShareForm(form) {
     resolvedShareRequests.set(reqId, 'approved');
     const cardEl = form.closest('.card-key-share');
     if (cardEl) cardEl.outerHTML = renderKeyShareCard({ request_id: reqId, owner_bot_id: owner, key_id: keyId, grantee_bot_id: grantee }, owner);
-    toast(`Đã chia sẻ {{key:${owner}/${keyId}}} cho ${peerDisplayName(grantee)}`);
+    const granteeName = peerDisplayName(grantee);
+    toast(`Đã chia sẻ chìa khóa cho ${granteeName}.`);
+    wakeBotAfterToolAction(owner, `Đã cho phép chia sẻ chìa khóa “${keyId}” cho ${granteeName} (phạm vi: ${targets.join(', ')}). Tiếp tục nhé.`);
     return true;
   } catch (err) {
     controls.forEach(c => { c.disabled = false; });
@@ -409,7 +438,9 @@ async function denyKeyShareForm(form) {
     resolvedShareRequests.set(reqId, 'denied');
     const cardEl = form.closest('.card-key-share');
     if (cardEl) cardEl.outerHTML = renderKeyShareCard({ request_id: reqId, owner_bot_id: owner, key_id: keyId, grantee_bot_id: grantee }, owner);
+    const granteeName = peerDisplayName(grantee);
     toast('Đã từ chối chia sẻ chìa khóa.');
+    wakeBotAfterToolAction(owner, `Mình đã từ chối chia sẻ chìa khóa “${keyId}” cho ${granteeName}.`);
     return true;
   } catch (err) {
     controls.forEach(c => { c.disabled = false; });
@@ -447,9 +478,23 @@ async function submitMcpApprovalForm(form) {
       }, proposer);
     }
     if (typeof scheduleRosterSync === 'function') scheduleRosterSync();
+    const targetName = peerDisplayName(target);
+    const srvStatus = res.server_status || null;
     toast(action === 'remove'
-      ? `Đã gỡ MCP riêng “${serverName}” khỏi ${peerDisplayName(target)}.`
-      : `Đã kích hoạt MCP riêng “${serverName}” cho ${peerDisplayName(target)}.`);
+      ? `Đã gỡ MCP riêng “${serverName}” khỏi ${targetName}.`
+      : `Đã kích hoạt MCP riêng “${serverName}” cho ${targetName}.`);
+    let wakeMsg;
+    if (action === 'remove') {
+      wakeMsg = `Đã gỡ MCP “${serverName}” khỏi ${targetName}. Tiếp tục nhé.`;
+    } else if (srvStatus && srvStatus.live) {
+      wakeMsg = `Đã duyệt và kích hoạt MCP “${serverName}” cho ${targetName} (${Number(srvStatus.toolCount || 0)} tool đang chạy). Tiếp tục nhé.`;
+    } else if (srvStatus && srvStatus.status) {
+      const errBit = srvStatus.error ? ` — ${srvStatus.error}` : '';
+      wakeMsg = `Đã duyệt MCP “${serverName}” cho ${targetName} (trạng thái: ${srvStatus.status}${errBit}). Bạn kiểm tra giúp nhé.`;
+    } else {
+      wakeMsg = `Đã duyệt cấu hình MCP “${serverName}” cho ${targetName}. Tiếp tục nhé.`;
+    }
+    wakeBotAfterToolAction(proposer, wakeMsg);
     return true;
   } catch (err) {
     controls.forEach(c => { c.disabled = false; });
@@ -481,7 +526,11 @@ async function denyMcpApprovalForm(form) {
         bundled_shares: handles,
       }, proposer);
     }
+    const targetName = peerDisplayName(target);
     toast('Đã từ chối đề xuất MCP riêng.');
+    wakeBotAfterToolAction(proposer, action === 'remove'
+      ? `Mình đã từ chối gỡ MCP “${serverName}” khỏi ${targetName}.`
+      : `Mình đã từ chối gắn MCP “${serverName}” cho ${targetName}.`);
     return true;
   } catch (err) {
     controls.forEach(c => { c.disabled = false; });
@@ -549,7 +598,9 @@ function botFace(id) {
   const name = (b && b.name) || String(id || '?');
   return `<span class="solar-host solar-fallback" aria-hidden="true">${escapeHTML(name.slice(0, 1).toUpperCase())}</span>`;
 }
+let exchangeRenderSeq = 0;
 async function renderExchangeGroups(detail) {
+  const seq = ++exchangeRenderSeq;
   document.querySelectorAll('#message-list [data-exchange-partner]').forEach(n => n.remove());
   const owner = detail && detail.kind === 'dm' ? detail.bot_id : null;
   const sid = currentConversation;
@@ -559,20 +610,19 @@ async function renderExchangeGroups(detail) {
     const data = await getJson(`/api/bots/${encodeURIComponent(owner)}/exchanges`);
     partners = (data && data.exchanges) || [];
   } catch { return; }
-  if (currentConversation !== sid || !partners.length) return;
+  if (seq !== exchangeRenderSeq || currentConversation !== sid || !partners.length) return;
   const list = $('#message-list');
   if (!list) return;
+  list.querySelectorAll('[data-exchange-partner]').forEach(n => n.remove());
   for (const p of partners) {
     if (!p || !p.partner) continue;
     if (p.partner === owner) continue;
     const name = peerDisplayName(p.partner);
-    const partnerBot = getBot(p.partner);
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'exchange-group';
     btn.dataset.exchangeOwner = owner;
     btn.dataset.exchangePartner = p.partner;
-    if (partnerBot) btn.setAttribute('style', paletteStyle(partnerBot));
     btn.setAttribute('aria-label', `${p.count} tin nhắn với ${name}`);
     const when = p.last_ts
       ? `<time class="exchange-group-time" datetime="${escapeHTML(String(p.last_ts))}">${escapeHTML(fmtTime(p.last_ts))}</time>`
@@ -716,9 +766,6 @@ async function decidePrivateFollowup(pendingId, revision, choice, button) {
 function updateComposer() {
   const group = activeGroupForConv(currentConversation);
   if (group) {
-    const primaryId = typeof primaryGroupBotId === 'function' ? primaryGroupBotId(group) : group.bots[0];
-    const primary = getBot(primaryId) || getBot(group.bots[0]) || getBot(selectedBot) || bots[0];
-    if (primary?.palette) document.documentElement.style.setProperty('--active-ink', primary.palette.ink);
     const title = groupTitleOf(group.title);
     $('#composer-label-text').textContent = 'Gửi nhóm ' + title + ',';
     $('#message').placeholder = 'Viết vài dòng cho nhóm ' + title + '…';
@@ -726,7 +773,6 @@ function updateComposer() {
   }
   const b = getBot(selectedBot) || bots[0];
   if (!b) return;
-  document.documentElement.style.setProperty('--active-ink', b.palette.ink);
   $('#composer-label-text').textContent = 'Gửi ' + b.name + ',';
   $('#message').placeholder = 'Viết vài dòng cho ' + b.name + '…';
 }
@@ -889,7 +935,7 @@ async function sendTurn(text, botId = selectedBot, { retry = false } = {}) {
   const list = $('#message-list');
   list.querySelector('.conversation-empty')?.remove();
   if (text && !retry) list.insertAdjacentHTML('beforeend', userMessage(text, now));
-  const node = document.createElement('article'); node.className = 'message-assistant running-response'; node.dataset.bot = b.id; paint(node, b);
+  const node = document.createElement('article'); node.className = 'message-assistant running-response'; node.dataset.bot = b.id;
   node.innerHTML = `<header class="message-byline"><span>${escapeHTML(b.name)}</span><time>đang lắng nghe</time></header><div class="live-copy"><p class="live-message">${dots}<span>Mình đang đọc lời nhắn của bạn…</span></p></div>`;
   list.append(node);
   const token = { botId: b.id, conversationId: currentConversation, start: Date.now(), node, text: text || '', phase: 'waiting', timers: [], tools: [], participants: new Set([b.id]), rootAdopted: false };
@@ -950,7 +996,6 @@ function adoptTokenResponder(token, nextBotId) {
   }
   if (nextBot && token.node) {
     token.node.dataset.bot = nextBot.id;
-    paint(token.node, nextBot);
     const byline = $('.message-byline span', token.node);
     if (byline) byline.textContent = nextBot.name;
   }
@@ -1116,11 +1161,13 @@ async function finishTurn(token, detail) {
   const prevGroupKey = groups.map(g => g.id).join(',');
   refreshConversations().then(() => reconcileSidebarAfterRefresh(prevGroupKey)).catch(() => {});
   announce(getBot(token.botId)?.name + ' đã hoàn tất.');
+  drainPendingToolWake(token.conversationId);
 }
 
 function cancelTurn(token, message, byline) {
   clearInterval(token.interval);
   runs.delete(token.conversationId);
+  pendingToolWakes.delete(token.conversationId);
   if (run === token) run = [...runs.values()].at(-1) || null;
   cleanupTurnParticipants(token);
   const parts = convParts(token.conversationId);
@@ -1166,7 +1213,7 @@ function followRunningTurn(conversationId) {
   const b = parts?.kind === 'dm'
     ? (getBot(parts.bot_id) || getBot(selectedBot) || bots[0])
     : (getBot(resolveTurnRecipient(conversationId, '', selectedBot)) || getBot(selectedBot) || bots[0]);
-  if (b) { node.dataset.bot = b.id; paint(node, b); }
+  if (b) node.dataset.bot = b.id;
   node.innerHTML = `<header class="message-byline"><span>${b ? escapeHTML(b.name) : 'Thyca'}</span><time>đang chạy</time></header><div class="live-copy"><p class="live-message">${dots}<span>Đang theo lượt trả lời hiện tại…</span></p></div>`;
   $('#message-list').append(node);
   const token = { botId: b?.id || '', conversationId, start: Date.now(), node, phase: 'following', timers: [], tools: [], participants: new Set(b ? [b.id] : []), rootAdopted: false };

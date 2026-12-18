@@ -382,6 +382,7 @@ class BotRuntime:
         conversation file is created). Real window metadata binds when the room
         resolves to one. Synthetic rooms receive a private bot view.
         """
+        WorkspaceTimeline(self._dir, bot_id)
         binding = self._workspaces.store.ensure_conversation(bot_id, room_id)
         window = self._window_for_room(room_id)
         if window is None:
@@ -589,6 +590,7 @@ class BotRuntime:
                     raise WorkspaceTurnConflict(
                         f"private invocation without a group window: {room_id}"
                     )
+                WorkspaceTimeline(self._dir, card.bot_id)
                 binding = self._workspaces.store.ensure_conversation(
                     card.bot_id, room_id)
                 if binding.window is None:

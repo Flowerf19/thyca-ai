@@ -124,11 +124,11 @@ def conversation_detail(
         context = context_usage(
             conversation.messages,
             cfg.effective_limits().contextTokens,
-            calibration=calibration_factor(conversation.messages, model=cfg.provider.model),
+            calibration=calibration_factor(conversation.messages, model=cfg.defaultModel),
         )
     detail = {
         "conversation_id": conversation.conversation_id,
-        "model": cfg.provider.model,
+        "model": cfg.defaultModel,
         "bots": list(conversation.bots) if conversation.bots else ["thyca"],
         "dm": conversation.dm_bot,
         "kind": "dm" if conversation.dm_bot else "group",

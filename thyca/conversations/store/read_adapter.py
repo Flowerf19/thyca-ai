@@ -181,12 +181,12 @@ def detail_for(
         list(conversation.messages),
         cfg.effective_limits().contextTokens,
         calibration=calibration_factor(
-            list(conversation.messages), model=cfg.provider.model
+            list(conversation.messages), model=cfg.defaultModel
         ),
     )
     detail = {
         'conversation_id': view.conversation_id,
-        'model': cfg.provider.model,
+        'model': cfg.defaultModel,
         'bots': list(view.bots) if view.bots else ['thyca'],
         'dm': conversation.ref.id if conversation.ref.kind == 'dm' else None,
         'kind': conversation.ref.kind,

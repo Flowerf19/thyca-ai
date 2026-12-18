@@ -122,10 +122,7 @@ function normalizeBot(card, index) {
   const planet = typeof planetFor === 'function' ? planetFor(seed) : (card.system === true || card.id === 'thyca' ? 'sun' : 'earth');
   const ringEnabled = typeof ringEnabledFor === 'function' ? ringEnabledFor(seed, planet) : (planet === 'saturn' || planet === 'uranus');
   const moonsEnabled = typeof moonsEnabledFor === 'function' ? moonsEnabledFor(seed, planet) : !['sun', 'mercury', 'venus'].includes(planet);
-  const savedHex = localStorage.getItem('thyca.tint.' + card.id);
-  const validSaved = savedHex && /^#[a-f0-9]{6}$/i.test(savedHex) ? savedHex : null;
-  const hex = validSaved
-    || (typeof planetAccentHex === 'function' ? planetAccentHex(planet, dark) : null)
+  const hex = (typeof planetAccentHex === 'function' ? planetAccentHex(planet, dark) : null)
     || TINT_HEX[card.tint]
     || TINT_HEX[TINT_ORDER[index % TINT_ORDER.length]];
   return {
@@ -134,7 +131,6 @@ function normalizeBot(card, index) {
     role: card.role || '',
     description: card.description || '',
     color: hex,
-    customColor: Boolean(validSaved),
     tint: card.tint || 'accent',
     planet,
     ringEnabled,
@@ -168,13 +164,13 @@ function normalizeBot(card, index) {
 function refreshAllBotPalettes() {
   const dark = isDarkThemeActive();
   bots.forEach(b => {
-    if (!b.customColor && typeof planetAccentHex === 'function' && typeof planetFor === 'function') {
+    if (typeof planetAccentHex === 'function' && typeof planetFor === 'function') {
       b.color = planetAccentHex(planetFor(b), dark);
     }
     b.palette = derivePalette(b.color, dark);
     if (typeof document !== 'undefined' && document.querySelectorAll && typeof paletteStyle === 'function') {
       const styleStr = paletteStyle(b);
-      document.querySelectorAll(`[data-bot-id="${b.id}"], .message-assistant[data-bot="${b.id}"]`).forEach(el => {
+      document.querySelectorAll(`[data-bot-id="${b.id}"]`).forEach(el => {
         el.setAttribute('style', styleStr);
       });
     }
@@ -352,7 +348,7 @@ async function syncRoster() {
     const cur = getBot(raw.id);
     if (!cur) { bots.push(normalizeBot(raw, i)); changed = true; return; }
     const next = normalizeBot(raw, i);
-    ['name', 'role', 'description', 'color', 'customColor', 'tint', 'planet', 'ringEnabled', 'moonsEnabled', 'palette', 'capabilities', 'persona', 'tools', 'memory', 'system', 'model', 'bash', 'schedule', 'roomId', 'waitingOn'].forEach(k => { cur[k] = next[k]; });
+    ['name', 'role', 'description', 'color', 'tint', 'planet', 'ringEnabled', 'moonsEnabled', 'palette', 'capabilities', 'persona', 'tools', 'memory', 'system', 'model', 'bash', 'schedule', 'roomId', 'waitingOn'].forEach(k => { cur[k] = next[k]; });
     if (!botHasRun(cur.id)) { cur.state = next.state; cur.summary = next.summary; cur.elapsed = next.elapsed; }
   });
   for (let i = bots.length - 1; i >= 0; i--) if (!ids.has(bots[i].id)) { bots.splice(i, 1); changed = true; }

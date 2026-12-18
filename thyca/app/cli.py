@@ -322,10 +322,7 @@ class Cli:
                 config_file=root / "config.json",
                 vault=getattr(chat_app, "vault", vault),
             )
-        except ServeError as exc:
-            ui.error(str(exc))
-            return 1
-        except OSError as exc:
+        except (ServeError, RegistryError, OSError) as exc:
             ui.error(str(exc))
             return 1
         return 0

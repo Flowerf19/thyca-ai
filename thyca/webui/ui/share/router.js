@@ -194,6 +194,26 @@
     }
     return navigate('provider', next, { replace: true, force: true });
   }
+  const GATE_MASCOT_BOT = { id: 'thyca', name: 'thyca', system: true, avatar: 'sun', planet: 'sun', state: 'idle', ringEnabled: false, moonsEnabled: false };
+  function syncGateMascot(expr = 'idle') {
+    const hostEl = document.querySelector('#vault-gate-mascot');
+    if (!hostEl) return;
+    let svg = hostEl.querySelector('svg.solar-avatar');
+    if (!svg && typeof avatar === 'function') {
+      hostEl.innerHTML = avatar(GATE_MASCOT_BOT, expr, 'expression-preview');
+      svg = hostEl.querySelector('svg.solar-avatar');
+    }
+    if (svg && window.SolarAvatarComposer?.applyExpressionToSvg) {
+      try { window.SolarAvatarComposer.applyExpressionToSvg(svg, 'sun', expr); } catch {}
+    }
+  }
+  function triggerGateShake() {
+    const card = document.querySelector('.vault-gate-card');
+    if (!card) return;
+    card.classList.remove('is-shaking');
+    void card.offsetWidth;
+    card.classList.add('is-shaking');
+  }
   function renderVaultGate(vaultInfo) {
     const gate = document.querySelector('#vault-unlock-gate');
     if (!gate) return;
@@ -204,6 +224,7 @@
       if (input) input.value = '';
       const errEl = document.querySelector('#vault-unlock-error');
       if (errEl) { errEl.hidden = true; errEl.textContent = ''; }
+      syncGateMascot('idle');
       return;
     }
     for (const item of pages.values()) setWorkspace(item, false);
@@ -212,6 +233,7 @@
     if (defaultHint) defaultHint.hidden = !vaultInfo.isDefaultPassphrase;
     const legacyWarn = document.querySelector('#vault-legacy-warning');
     if (legacyWarn) legacyWarn.hidden = !vaultInfo.legacyAuthWarning;
+    syncGateMascot('idle');
     const input = document.querySelector('#vault-passphrase');
     if (input) { input.value = ''; input.focus(); }
   }
@@ -226,14 +248,34 @@
   function bindVaultUi() {
     if (vaultUiBound) return;
     vaultUiBound = true;
+    const gateThemeBtn = document.querySelector('#vault-gate-theme-toggle');
+    if (gateThemeBtn) {
+      gateThemeBtn.addEventListener('click', () => {
+        if (typeof setPrefs === 'function') {
+          setPrefs({ theme: document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark' });
+        }
+      });
+    }
     const toggleBtn = document.querySelector('#vault-passphrase-toggle');
     const passInput = document.querySelector('#vault-passphrase');
+    const updateMascotForInput = () => {
+      if (!passInput) return;
+      if (passInput.type === 'text') { syncGateMascot('confused'); return; }
+      syncGateMascot(passInput.value ? 'sleep' : 'idle');
+    };
+    if (passInput) {
+      passInput.addEventListener('input', updateMascotForInput);
+      passInput.addEventListener('blur', () => {
+        if (!passInput.value && passInput.type === 'password') syncGateMascot('idle');
+      });
+    }
     if (toggleBtn && passInput) {
       toggleBtn.addEventListener('click', () => {
         const show = passInput.type === 'password';
         passInput.type = show ? 'text' : 'password';
         toggleBtn.textContent = show ? 'Ẩn' : 'Hiện';
         toggleBtn.setAttribute('aria-pressed', String(show));
+        updateMascotForInput();
       });
     }
     const unlockForm = document.querySelector('#vault-unlock-form');
@@ -242,15 +284,19 @@
         event.preventDefault();
         const input = document.querySelector('#vault-passphrase');
         const submit = document.querySelector('#vault-unlock-submit');
+        const submitLabel = document.querySelector('#vault-unlock-submit-label');
         const errEl = document.querySelector('#vault-unlock-error');
         const passphrase = input ? input.value : '';
         if (input) input.value = '';
         if (!passphrase) {
           if (errEl) { errEl.textContent = 'Vui lòng nhập mật khẩu két.'; errEl.hidden = false; }
+          syncGateMascot('confused');
+          triggerGateShake();
           input?.focus();
           return;
         }
         if (submit) submit.disabled = true;
+        if (submitLabel) submitLabel.textContent = 'Đang mở khóa…';
         if (errEl) { errEl.hidden = true; errEl.textContent = ''; }
         try {
           lastVaultStatus = await postJson('/api/vault/unlock', { passphrase });
@@ -263,9 +309,12 @@
             errEl.textContent = err?.status === 401 ? 'Mật khẩu chưa đúng.' : (err?.message || 'Không mở khóa được két.');
             errEl.hidden = false;
           }
+          syncGateMascot('confused');
+          triggerGateShake();
           input?.focus();
         } finally {
           if (submit) submit.disabled = false;
+          if (submitLabel) submitLabel.textContent = 'Mở khóa két';
         }
       });
     }

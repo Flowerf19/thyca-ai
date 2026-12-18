@@ -226,10 +226,6 @@ function initShellApp() {
   window.ThycaThemeSync = () => {
     if (typeof refreshAllBotPalettes === 'function') refreshAllBotPalettes();
     if (typeof renderTeam === 'function') renderTeam();
-    $$('#message-list [data-bot]').forEach(el => {
-      const b = getBot(el.dataset.bot);
-      if (b) paint(el, b);
-    });
     if (typeof updateComposer === 'function') updateComposer();
     if ($('#expressions-dialog')?.open && typeof buildExpressions === 'function') buildExpressions();
     if (typeof registerLiveRigs === 'function') registerLiveRigs();
@@ -306,22 +302,6 @@ function initShellApp() {
       return next;
     },
     getTheme() { return document.documentElement?.dataset?.theme === 'dark' ? 'dark' : 'light'; },
-    setBotColor(id, color) {
-      if (!/^#[a-f0-9]{6}$/i.test(color) || !getBot(id)) return false;
-      const b = getBot(id);
-      const dark = typeof isDarkMode === 'function' ? isDarkMode() : false;
-      b.color = color;
-      b.customColor = true;
-      b.palette = derivePalette(color, dark);
-      localStorage.setItem('thyca.tint.' + id, color);
-      paint($('#bot-' + id), b);
-      $$('[data-bot-avatar="' + id + '"]').forEach(el => paint(el, b));
-      if (typeof renderHeaderBots === 'function') renderHeaderBots();
-      if (typeof syncGroupAvatars === 'function') syncGroupAvatars();
-      if (typeof updateComposer === 'function') updateComposer();
-      if ($('#expressions-dialog')?.open) buildExpressions();
-      return true;
-    },
     setBotPlanet(id, planet) {
       if (typeof SOLAR_PLANET_IDS === 'undefined' || !SOLAR_PLANET_IDS.includes(planet) || !getBot(id)) return false;
       const b = getBot(id);
@@ -330,7 +310,7 @@ function initShellApp() {
       localStorage.setItem('thyca.planet.' + id, planet);
       b.ringEnabled = ringEnabledFor({ id, planet }, planet);
       b.moonsEnabled = moonsEnabledFor({ id, planet }, planet);
-      if (!b.customColor && typeof planetAccentHex === 'function') {
+      if (typeof planetAccentHex === 'function') {
         b.color = planetAccentHex(planet, dark);
         b.palette = derivePalette(b.color, dark);
       }

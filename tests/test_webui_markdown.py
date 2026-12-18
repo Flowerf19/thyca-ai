@@ -467,7 +467,7 @@ def test_trace_page_structure() -> None:
         (".dashboard-shell .tl-user", ("border-radius:14px 14px 3px 14px", "background:var(--surface-pill)")),
         (".message-user", ("border-radius:14px 14px 3px 14px", "background:var(--surface-pill)")),
         (".dashboard-shell .tl-byline", ("var(--bot-ink,var(--forest))", "var(--serif)")),
-        (".message-byline", ("var(--bot-ink,var(--forest))", "var(--sans)")),
+        (".message-byline", ("color:var(--heading)", "var(--sans)")),
         (".dashboard-shell .tl-body", ("var(--serif)", "color:var(--ink-body)")),
         (".live-copy", ("var(--sans)", "color:var(--ink-body)")),
     ):

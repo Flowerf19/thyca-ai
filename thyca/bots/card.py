@@ -159,7 +159,7 @@ class BotCardDoc:
     error: str = ""
 
 
-def parse_bot_card(text: str, bot_id: str) -> BotCardDoc:
+def parse_bot_card(text: str, bot_id: str, *, strict_avatar: bool = True) -> BotCardDoc:
     """Parse + validate ``TWIN.md`` text for folder ``bot_id``.
 
     Returns ``ok=False`` with a short machine-readable ``error`` instead of
@@ -210,8 +210,13 @@ def parse_bot_card(text: str, bot_id: str) -> BotCardDoc:
     tint = tint.strip()
 
     avatar = data.get("avatar")
-    if avatar is not None and avatar not in AVATAR_VARIANTS:
-        return BotCardDoc(None, ok=False, error=f"invalid avatar (want one of {', '.join(AVATAR_VARIANTS)})")
+    if avatar is not None:
+        if not isinstance(avatar, str):
+            return BotCardDoc(None, ok=False, error=f"invalid avatar (want one of {', '.join(AVATAR_VARIANTS)})")
+        if avatar not in AVATAR_VARIANTS:
+            if strict_avatar:
+                return BotCardDoc(None, ok=False, error=f"invalid avatar (want one of {', '.join(AVATAR_VARIANTS)})")
+            avatar = None
 
     version = data.get("version", VERSION)
     if version != VERSION:
@@ -360,7 +365,7 @@ def read_bot_file(path: Path, bot_id: str) -> BotCardDoc:
         text = path.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError) as exc:
         return BotCardDoc(None, ok=False, error=f"unreadable: {exc}")
-    return parse_bot_card(text, bot_id)
+    return parse_bot_card(text, bot_id, strict_avatar=False)
 
 
 def _parse_model(raw: object) -> BotModel | None:

@@ -351,7 +351,7 @@ class BotOperationsService:
                     list(conversation.messages),
                     cfg.effective_limits().contextTokens,
                     calibration=calibration_factor(
-                        list(conversation.messages), model=cfg.provider.model
+                        list(conversation.messages), model=cfg.defaultModel
                     ),
                 )
             responder = conversation.dm_bot
@@ -362,7 +362,7 @@ class BotOperationsService:
                     list(conversation.messages),
                     cfg.effective_limits().contextTokens,
                     calibration=calibration_factor(
-                        list(conversation.messages), model=cfg.provider.model
+                        list(conversation.messages), model=cfg.defaultModel
                     ),
                 )
             responder = candidate

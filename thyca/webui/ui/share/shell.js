@@ -68,11 +68,12 @@ let prefs = readPrefs();
 function syncThemeChrome(theme) {
   const isDark = theme === 'dark';
   const meta = document.querySelector?.('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', isDark ? '#12151c' : '#f7f3ea');
-  const btn = document.getElementById?.('theme-toggle');
-  if (btn) {
+  if (meta) meta.setAttribute('content', isDark ? '#181513' : '#f7f3ea');
+  const label = isDark ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối';
+  for (const id of ['theme-toggle', 'vault-gate-theme-toggle']) {
+    const btn = document.getElementById?.(id);
+    if (!btn) continue;
     btn.setAttribute('aria-pressed', String(isDark));
-    const label = isDark ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối';
     btn.setAttribute('aria-label', label);
     btn.title = label;
   }

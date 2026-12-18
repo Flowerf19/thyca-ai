@@ -576,28 +576,28 @@ def node() -> str:
     pytest.skip("node binary not found")
 
 
-def test_bot_color_resolves_tint_hex_and_storage_override(node: str) -> None:
-    """Default bot colors derive from the bot's Solar planet accent (stable by
-    immutable id); a saved localStorage hex override wins over the planet default."""
+def test_bot_color_derives_strictly_from_planet_ignoring_legacy_tint_storage(node: str) -> None:
+    """Bot accent colors always derive from the bot's Solar planet (never from
+    legacy thyca.tint.* localStorage overrides from the removed color picker)."""
     out = _run(node, """
         localStorage.clear();
         const a = normalizeBot({ id: 'thyca', system: true, tint: 'accent' }, 0);
         const b = normalizeBot({ id: 'coder', tint: 'botanical' }, 3);
         const c = normalizeBot({ id: 'researcher', tint: 'mystery' }, 6);
-        localStorage.setItem('thyca.tint.saved', '#123456');
-        const saved = normalizeBot({ id: 'saved', tint: 'botanical' }, 0);
+        localStorage.setItem('thyca.tint.coder', '#ff69b4');
+        const earthWithLegacyTint = normalizeBot({ id: 'coder', avatar: 'earth', tint: 'accent' }, 0);
         return {
             aPlanet: a.planet, aColor: a.color,
             bPlanet: b.planet, bColor: b.color,
             cPlanet: c.planet, cColor: c.color,
-            saved: saved.color, savedCustom: saved.customColor,
+            earthColor: earthWithLegacyTint.color,
             sameIdStable: normalizeBot({ id: 'coder', tint: 'ink' }, 9).color === b.color,
         };
     """)
     assert out["aPlanet"] == "sun" and out["aColor"] == "#d07a14"
     assert out["bPlanet"] == "earth" and out["bColor"] == "#287a8c"
     assert out["cPlanet"] == "saturn" and out["cColor"] == "#9f7634"
-    assert out["saved"] == "#123456" and out["savedCustom"] is True
+    assert out["earthColor"] == "#287a8c"
     assert out["sameIdStable"] is True
 
 
@@ -2297,24 +2297,22 @@ def test_handle_event_maps_lifecycle_and_respects_guards(node: str) -> None:
 
 
 def test_toggle_motion_and_shell_adapter(node: str) -> None:
-    """toggleMotion freezes animations via body.motion-paused (the footer button
-    is gone — its job moved to the reduce-motion preference — so the mirror
-    step is a guarded no-op); ThycaShell exposes the shared adapter surface
-    incl. setBotColor."""
+    """toggleMotion freezes animations via body.motion-paused; ThycaShell exposes
+    the shared planet/state adapter surface without legacy setBotColor."""
     out = _run(node, r"""
         bots.length = 0;
-        bots.push(...roster([{ id: 'a', color: '#a65a42' }].map((c, i) => ({ ...c, tint: 'accent' })), 0));
+        bots.push(...roster([{ id: 'a', avatar: 'mars' }].map(c => ({ ...c, tint: 'accent' })), 0));
         toggleMotion(true);
         const on = { paused: motionPaused, cls: document.body.classList.contains('motion-paused'),
                      aria: $('#motion-toggle').getAttribute('aria-pressed'), icon: $('#motion-toggle').innerHTML };
         toggleMotion(false);
-        const colorOk = ThycaShell.setBotColor('a', '#123456');
-        const colorBad = ThycaShell.setBotColor('a', 'red');
+        const planetOk = ThycaShell.setBotPlanet('a', 'earth');
+        const planetBad = ThycaShell.setBotPlanet('a', 'nibiru');
         return {
             on, off: !motionPaused && !document.body.classList.contains('motion-paused'),
             surface: Object.keys(ThycaShell).sort(),
-            colorOk, colorBad,
-            stored: localStorage.getItem('thyca.tint.a'),
+            planetOk, planetBad,
+            storedPlanet: localStorage.getItem('thyca.planet.a'),
             painted: bots[0].color,
             state0: ThycaShell.getState()[0].id,
         };
@@ -2323,10 +2321,11 @@ def test_toggle_motion_and_shell_adapter(node: str) -> None:
     assert out["on"]["aria"] == "true" and "i-play" in out["on"]["icon"]
     assert out["off"] is True
     for k in ("setState", "mention", "notifyText", "handleEvent", "setGroupActivity",
-              "playIdle", "setIdleOptions", "getIdleOptions", "setBotColor", "getState", "getGroupActivity"):
+              "playIdle", "setIdleOptions", "getIdleOptions", "setBotPlanet", "getState", "getGroupActivity"):
         assert k in out["surface"]
-    assert out["colorOk"] is True and out["colorBad"] is False
-    assert out["stored"] == "#123456" and out["painted"] == "#123456"
+    assert "setBotColor" not in out["surface"]
+    assert out["planetOk"] is True and out["planetBad"] is False
+    assert out["storedPlanet"] == "earth" and out["painted"] == "#287a8c"
     assert out["state0"] == "a"
 
 
@@ -2738,21 +2737,22 @@ def test_render_transcript_skips_sidecars_and_attributes_bots(node: str) -> None
 
 
 def test_assistant_message_markup_and_fallback(node: str) -> None:
-    """assistantMessage paints the article with the bot palette, byline name,
-    tool pill and retry/copy affordances; unknown bots get the default palette."""
+    """assistantMessage renders neutral default theme markup (no inline planet
+    tint), byline name, tool pill and retry/copy affordances."""
     out = _run(node, _CHAT_SEED + """
         const known = assistantMessage('coder', '<p>nội dung</p>', '08:00', ['bash']);
         const unknown = assistantMessage('ghost', '<p>x</p>', '09:00');
         return { known, unknown };
     """, via="chat")
     k, u = out["known"], out["unknown"]
-    assert 'class="message-assistant"' in k and "--bot-color:" in k
+    assert 'class="message-assistant"' in k and "--bot-color:" not in k
+    assert 'data-bot="coder"' in k
     assert 'class="message-byline"' in k and ">Coder<" in k and "08:00" in k
     assert 'class="live-copy markdown-body"' in k and "<p>nội dung</p>" in k
     assert 'class="usage-pill"' in k and "Đã dùng: bash" in k
     assert 'data-retry="coder"' in k and "Thử lại" in k and "data-copy" in k
     assert ">ghost<" in u
-    assert "--bot-color:" in u
+    assert "--bot-color:" not in u
     assert 'data-retry="ghost"' in u
 
 
@@ -2782,17 +2782,18 @@ def test_busy_and_scroll_helpers(node: str) -> None:
 
 
 def test_update_composer_targets_selected_bot(node: str) -> None:
-    """updateComposer rewrites the letter label, placeholder and --active-ink
-    to the selected bot's name/palette."""
+    """updateComposer rewrites the letter label and placeholder to the
+    selected bot without injecting planet colors into the composer."""
     out = _run(node, _CHAT_SEED + """
         selectedBot = 'coder';
         updateComposer();
         return { label: $('#composer-label-text').textContent, ph: $('#message').placeholder,
-                 ink: document.documentElement.style.getPropertyValue('--active-ink') };
+                 ink: document.documentElement.style.getPropertyValue('--active-ink'),
+                 color: document.documentElement.style.getPropertyValue('--active-color') };
     """, via="chat")
     assert out["label"] == "Gửi Coder,"
     assert "Coder" in out["ph"]
-    assert out["ink"] == "#5f6e4b" or re.match(r"#[0-9a-f]{6}", out["ink"])
+    assert out["ink"] == "" and out["color"] == ""
 
 
 def test_composer_submit_routes_mention_and_resets(node: str) -> None:
@@ -3139,14 +3140,19 @@ def test_chat_css_transcript_composer_and_title_head() -> None:
     assert "position:sticky" not in head and "position: sticky" not in head
     assert "var(--surface-title-veil)" in head
     assert ".chat-title-head:after" not in css and ".chat-title-head::after" not in css
-    assert "color:var(--bot-ink,var(--forest))" in css
+    byline = css.split(".message-byline{", 1)[1].split("}", 1)[0]
+    assert "color:var(--heading)" in byline and "--bot-" not in byline
+    send_rule = css.split(".send-button,.stop-button{", 1)[1].split("}", 1)[0]
+    assert "background:var(--forest-fill)" in send_rule and "--active-" not in send_rule
     assert ".exchange-group{" in css
     pill = css.split(".exchange-group{", 1)[1].split("}", 1)[0]
-    assert "dashed" in pill and "var(--bot-border,var(--border-strong))" in pill
-    assert "var(--bot-paper,var(--surface-raised))" in pill and "var(--bot-ink,var(--ink-soft))" in pill
+    assert "dashed" in pill and "var(--border-strong)" in pill
+    assert "var(--surface-raised)" in pill and "var(--ink-soft)" in pill
+    assert "--bot-" not in pill
     hover = css.split(".exchange-group:hover", 1)[1].split("}", 1)[0]
-    assert "var(--bot-color,var(--forest))" in hover and "var(--bot-pale,var(--ok-bg))" in hover
-    assert "var(--bot-muted,var(--ink-faint))" in css
+    assert "var(--forest)" in hover and "var(--surface-hover)" in hover
+    assert "--bot-" not in hover
+    assert ".exchange-group time{" in css and "var(--ink-faint)" in css.split(".exchange-group time{", 1)[1].split("}", 1)[0]
     assert "@keyframes cursor" in css
     user_pill = css.split(".message-user p{", 1)[1].split("}", 1)[0]
     assert "overflow-wrap:anywhere" in user_pill

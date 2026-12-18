@@ -77,7 +77,6 @@ result.dm = {
   groups: groups.map(g => [g.getAttribute('data-exchange-partner'), g.getAttribute('aria-label')]),
   owners: groups.map(g => g.getAttribute('data-exchange-owner')),
   paint: groups.map(g => g.getAttribute('style') || ''),
-  helperInk: ui.getBot('helper').palette.ink,
   times: groups.map(g => [g.querySelector('time')?.textContent ?? null,
                           g.querySelector('time')?.getAttribute('datetime') ?? null]),
   expectedTime: ui.fmtTime('2026-10-26T10:03:00Z'),
@@ -86,6 +85,12 @@ result.dm = {
   order: [...doc.querySelector('#message-list').children].map(
     el => el.getAttribute('data-exchange-partner') || el.textContent.trim().slice(0, 12)),
 };
+
+await Promise.all([
+  ui.renderExchangeGroups({ kind: 'dm', bot_id: 'thyca' }),
+  ui.renderExchangeGroups({ kind: 'dm', bot_id: 'thyca' }),
+]);
+result.dmConcurrentCount = doc.querySelectorAll('#message-list [data-exchange-partner]').length;
 
 // A partner whose latest exchange is newer than every message still
 // lands at the very end, like a normal newest message.
@@ -136,7 +141,6 @@ result.dmSwap = {
   entries: swap.map(g => [g.getAttribute('data-exchange-owner'), g.getAttribute('data-exchange-partner')]),
   labels: swap.map(g => [g.getAttribute('aria-label'), g.querySelector('strong')?.textContent ?? null]),
   paint: swap.map(g => g.getAttribute('style') || ''),
-  thycaInk: ui.getBot('thyca').palette.ink,
 };
 
 // DM-origin rows stay hidden in the DM transcript: no inline collapse
@@ -232,18 +236,17 @@ def test_dm_renders_group_entry_with_partner_hook(exchange_ui: dict) -> None:
         ["helper", "4 tin nhắn với Helper"],
     ]
     assert exchange_ui["dm"]["owners"] == ["thyca"]
-    assert len(exchange_ui["dm"]["paint"]) == 1
-    assert exchange_ui["dm"]["helperInk"] in exchange_ui["dm"]["paint"][0]
+    assert exchange_ui["dm"]["paint"] == [""]
+    assert exchange_ui["dmConcurrentCount"] == 1
 
 
-def test_dm_exchange_perspective_switches_and_paints_partner(exchange_ui: dict) -> None:
-    """TASK D: switching DM owner renders exactly the reciprocal entry
-    (datasets owner/partner, localized label/aria, partner palette) —
-    the self-partner row is skipped and no stale entry survives."""
+def test_dm_exchange_perspective_switches_without_planet_tint(exchange_ui: dict) -> None:
+    """Switching DM owner renders exactly the reciprocal entry using default
+    theme colors (no inline planet tint), skips self-partner, and leaves no stale entry."""
     swap = exchange_ui["dmSwap"]
     assert swap["entries"] == [["helper", "thyca"]]
     assert swap["labels"] == [["3 tin nhắn với Thyca", "3 tin nhắn"]]
-    assert len(swap["paint"]) == 1 and swap["thycaInk"] in swap["paint"][0]
+    assert swap["paint"] == [""]
 
 
 def test_dm_group_entry_shows_last_exchange_time(exchange_ui: dict) -> None:

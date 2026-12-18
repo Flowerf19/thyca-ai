@@ -55,24 +55,24 @@ function derivePalette(color, isDark) {
   const darkTheme = isDarkMode(isDark);
   const normalized = rgbToHex(...hexToRgb(color));
   if (darkTheme) {
-    const pale = mix(normalized, '#161a24', 0.84);
-    const paper = mix(normalized, '#1c212e', 0.78);
+    const pale = mix(normalized, '#201c19', 0.84);
+    const paper = mix(normalized, '#27231f', 0.78);
     const ink = ensureContrast(mix(normalized, '#ede4d4', 0.74), pale, paper, 7.0, '#ede4d4');
-    const muted = ensureContrast(mix(normalized, '#939fb5', 0.76), pale, paper, 4.7, '#b9c4d6');
-    const mouth = ensureContrast(mix(normalized, '#10141f', 0.56), normalized, '#ffffff', 3.4, '#141925');
-    const darkHex = mix(normalized, '#0b0e14', 0.56);
+    const muted = ensureContrast(mix(normalized, '#aca090', 0.76), pale, paper, 4.7, '#c7bcae');
+    const mouth = ensureContrast(mix(normalized, '#181513', 0.56), normalized, '#ffffff', 3.4, '#1c1916');
+    const darkHex = mix(normalized, '#110f0d', 0.56);
     return {
       color: normalized,
       ink,
       dark: darkHex,
-      highlight: mix(normalized, '#f5eee0', 0.25),
-      mid: mix(normalized, '#3a445b', 0.42),
-      border: mix(normalized, '#2a3142', 0.62),
-      rule: mix(normalized, '#222838', 0.74),
+      highlight: mix(normalized, '#f4ede1', 0.25),
+      mid: mix(normalized, '#4c443b', 0.42),
+      border: mix(normalized, '#38322b', 0.62),
+      rule: mix(normalized, '#2d2823', 0.74),
       paper,
       pale,
-      sheet: mix(normalized, '#141821', 0.90),
-      stamp: mix(normalized, '#242c3d', 0.68),
+      sheet: mix(normalized, '#1c1916', 0.90),
+      stamp: mix(normalized, '#2f2a24', 0.68),
       mouth,
       muted,
       eye: '#fffdf7',

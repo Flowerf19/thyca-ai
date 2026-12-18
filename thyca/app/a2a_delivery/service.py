@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from thyca.bots.bus import new_span_id
+from thyca.bots.timeline import WorkspaceTimeline
 from thyca.bots.workspace import WorkspaceTurnConflict
 from thyca.conversations.runtime import ConversationManager, ConversationRuntime
 from thyca.conversations.runtime.manager import _manager_runtime_root
@@ -249,6 +250,7 @@ class A2ADeliveryService:
                 except Exception:
                     window = None
                 if window is not None:
+                    WorkspaceTimeline(self._deps.root, envelope.recipient)
                     self._deps.runtime.workspaces.store.bind_window(
                         envelope.recipient, window
                     )

@@ -1951,7 +1951,7 @@ CHOREOGRAPHY_JS = r"""
     await waitFor(() => $('.card-mcp-approval.is-resolved'), 8000, 'mcp resolved card');
     await sleep(1100);
 
-    caption('2 · Giao việc đa bot (A2A) · Sóng PING–PONG nối trực tiếp giữa các hành tinh');
+    caption('2 · Giao việc đa bot (A2A) · Các hành tinh xoay ánh nhìn về phía trao đổi');
     await typeComposer('Nhờ @searcher tra nhanh top model AI tuần này rồi gửi @march7th chốt bản tin Discord nhé!', 120);
     await clickEl($('#send-message'));
     await watchTurn('dm-a2a', TURN_MS);
@@ -1980,8 +1980,6 @@ CHOREOGRAPHY_JS = r"""
     toBottom();
     await sleep(750);
 
-    window.ThycaShell?.triggerA2A?.('thyca', 'architect', { isPong: false, showCaption: true });
-    setTimeout(() => window.ThycaShell?.triggerA2A?.('architect', 'thyca', { isPong: true, showCaption: true }), 620);
     await typeComposer('@searcher chạy nhanh bản tin AI với @march7th nhé!', 110);
     await clickEl($('#send-message'));
     await watchTurn('group-turn', TURN_MS);
@@ -2020,15 +2018,8 @@ CHOREOGRAPHY_JS = r"""
     if (idleTab) {
       await clickEl(idleTab);
       await sleep(750);
-      const a2aBtn = $('#studio-a2a-demo');
-      if (a2aBtn) {
-        caption('4 · Thử sóng PING–PONG A2A ngay từ Xưởng Hành Tinh');
-        await clickEl(a2aBtn);
-        await sleep(1300);
-      } else {
-        await clickEl($('#expressions-dialog .dialog-close'));
-        await sleep(250);
-      }
+      await clickEl($('#expressions-dialog .dialog-close'));
+      await sleep(250);
     }
 
     caption('5 · Nhật ký bộ nhớ · Thói quen và quy chuẩn dài hạn của đội hành tinh');

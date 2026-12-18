@@ -63,27 +63,84 @@ function markReturningBots(ids){
   $$('.solar-host.just-returned').forEach(a=>a.classList.remove('just-returned'));
  },550);
 }
+function normalizePeerExchange(exchange){
+ if(!exchange||typeof exchange!=='object')return null;
+ const a=typeof exchange.a==='string'?exchange.a.trim():'';
+ const raw=[];
+ if(typeof exchange.b==='string'&&exchange.b.trim())raw.push(exchange.b.trim());
+ if(Array.isArray(exchange.peers)){
+  exchange.peers.forEach(id=>{
+   const clean=typeof id==='string'?id.trim():'';
+   if(clean&&clean!==a&&!raw.includes(clean))raw.push(clean);
+  });
+ }
+ const peers=raw.filter(id=>id&&id!==a);
+ if(!a||!peers.length)return null;
+ const b=peers[0];
+ const sender=typeof exchange.sender==='string'&&exchange.sender.trim()?exchange.sender.trim():a;
+ return {a,b,peers,sender};
+}
+function peerExchangeMembers(ex){
+ if(!ex)return [];
+ const list=[ex.a,...(Array.isArray(ex.peers)?ex.peers:[ex.b])];
+ return [...new Set(list.filter(Boolean))];
+}
+function samePeerExchange(x,y){
+ if(!x&&!y)return true;
+ if(!x||!y)return false;
+ if(x.a!==y.a||x.b!==y.b||x.sender!==y.sender)return false;
+ const xp=Array.isArray(x.peers)?x.peers:(x.b?[x.b]:[]);
+ const yp=Array.isArray(y.peers)?y.peers:(y.b?[y.b]:[]);
+ return xp.length===yp.length&&xp.every((id,i)=>id===yp[i]);
+}
+function peerExchangeMetaFor(b,ex){
+ if(!b||!ex)return null;
+ const peers=Array.isArray(ex.peers)&&ex.peers.length?ex.peers:(ex.b?[ex.b]:[]);
+ if(!peers.length)return null;
+ if(b.id===ex.a){
+  if(peers.length>1){
+   const out=ex.sender===b.id;
+   return {
+    dir:out?'out':'in',
+    roleText:`Đang trao đổi · ${peers.length} bot`,
+    pillText:`\u21c4 ${peers.length} bot`,
+   };
+  }
+  const partner=getBot(peers[0]);
+  if(!partner)return null;
+  const out=ex.sender===b.id;
+  return {
+   dir:out?'out':'in',
+   roleText:`${out?'Đang gửi \u2192':'Đang nhận \u2190'} ${partner.name}`,
+   pillText:`${out?'\u2192':'\u2190'} ${partner.name}`,
+  };
+ }
+ if(peers.includes(b.id)){
+  const partner=getBot(ex.a);
+  if(!partner)return null;
+  const out=peers.length>1?(ex.sender!==ex.a):(ex.sender===b.id);
+  return {
+   dir:out?'out':'in',
+   roleText:`${out?'Đang gửi \u2192':'Đang nhận \u2190'} ${partner.name}`,
+   pillText:`${out?'\u2192':'\u2190'} ${partner.name}`,
+  };
+ }
+ return null;
+}
 function setPeerExchange(exchange){
  const prev=typeof window!=='undefined'?window.ThycaPeerExchange:null;
- if(typeof window!=='undefined')window.ThycaPeerExchange=exchange?{...exchange}:null;
+ const next=normalizePeerExchange(exchange);
+ if(samePeerExchange(prev,next))return;
+ if(typeof window!=='undefined')window.ThycaPeerExchange=next?{...next,peers:[...next.peers]}:null;
+ const prevIds=new Set(peerExchangeMembers(prev));
+ const nextIds=new Set(peerExchangeMembers(next));
  const touch=new Set();
  if(prev?.a)touch.add(prev.a);
- if(prev?.b)touch.add(prev.b);
- if(exchange?.a)touch.add(exchange.a);
- if(exchange?.b)touch.add(exchange.b);
- if(exchange&&exchange.a&&exchange.b){
-  if(typeof interruptBotInteraction==='function'){
-   interruptBotInteraction(exchange.a);
-   interruptBotInteraction(exchange.b);
-  }
-  const sender=exchange.sender||exchange.a;
-  const receiver=sender===exchange.a?exchange.b:exchange.a;
-  const samePair=Boolean(prev&&((prev.a===exchange.a&&prev.b===exchange.b)||(prev.a===exchange.b&&prev.b===exchange.a)));
-  const directionChanged=!prev||!samePair||prev.sender!==sender;
-  const isPong=Boolean(samePair&&prev.sender&&prev.sender!==sender);
-  if(directionChanged&&typeof triggerA2APingPong==='function'){
-   triggerA2APingPong(sender,receiver,{isPong,showCaption:typeof idleOptions==='object'?idleOptions.captions!==false:true});
-  }
+ if(next?.a)touch.add(next.a);
+ prevIds.forEach(id=>{if(!nextIds.has(id)||prev?.a!==next?.a||prev?.sender!==next?.sender)touch.add(id);});
+ nextIds.forEach(id=>{if(!prevIds.has(id)||prev?.a!==next?.a||prev?.sender!==next?.sender)touch.add(id);});
+ if(next&&typeof interruptBotInteraction==='function'){
+  nextIds.forEach(id=>{if(!prevIds.has(id))interruptBotInteraction(id);});
  }
  touch.forEach(id=>{const b=getBot(id);if(b&&typeof updateCard==='function')updateCard(b);});
  if(typeof wakeEyeLoop==='function')wakeEyeLoop();
@@ -145,17 +202,17 @@ function card(b){
  const ag=awayGroupFor(b);
  const isAway=Boolean(ag);
  const isAwayActive=isAwayActiveInGroup(b,ag);
- const exPartner=ex&&(b.id===ex.a||b.id===ex.b)?getBot(b.id===ex.a?ex.b:ex.a):null;
+ const exMeta=peerExchangeMetaFor(b,ex);
  const effState=isAwayActive?'group':b.state;
  const statusLabel=isAway?(isAwayActive?states.group[1]:'Đang ở nhóm'):states[effState][1];
  const roleText=isAway
   ?`Đang ở nhóm · ${ag.title}`
-  :(exPartner?`${ex.sender===b.id?'Đang gửi \u2192':'Đang nhận \u2190'} ${exPartner.name}`:(b.role||''));
+  :(exMeta?exMeta.roleText:(b.role||''));
  const awayPill=isAway
   ?`<button type="button" class="away-pill" data-action="jump-group" data-group-id="${escapeHTML(ag.id)}" aria-label="${escapeHTML('Mở nhóm ' + ag.title)}">${escapeHTML(ag.title)} \u2197</button>`
   :'';
- const peerPill=(!isAway&&exPartner)
-  ?`<span class="peer-pill" data-dir="${ex.sender===b.id?'out':'in'}">${ex.sender===b.id?'\u2192':'\u2190'} ${escapeHTML(exPartner.name)}</span>`
+ const peerPill=(!isAway&&exMeta)
+  ?`<span class="peer-pill" data-dir="${exMeta.dir}">${escapeHTML(exMeta.pillText)}</span>`
   :'';
  const retCls=returningBotIds.has(b.id)?'just-returned':'';
  const planet=typeof planetFor==='function'?planetFor(b):'sun';
@@ -385,6 +442,31 @@ function renderTeam(){
  if(typeof registerLiveRigs==='function')registerLiveRigs();
  if(typeof wakeEyeLoop==='function')wakeEyeLoop();
 }
+function syncSidebarCards(){
+ const leftEl=$('#team-bot-list');
+ const rightEl=$('#team-bot-list-right');
+ const renderedCount=(leftEl?.children?.length||0)+(rightEl?.children?.length||0);
+ const expectedCount=bots.length+groups.length;
+ if(!leftEl||renderedCount!==expectedCount||bots.some(b=>!$('#bot-'+b.id))){renderTeam();return;}
+ const activeId=activeSidebarBot();
+ const win=typeof currentChatWindow==='function'?currentChatWindow():null;
+ bots.forEach(b=>{
+  const el=$('#bot-'+b.id);
+  if(!el)return;
+  el.dataset.selected=String(b.id===activeId);
+  const btn=$('.bot-select',el);
+  if(btn)btn.setAttribute('aria-label',sidebarActionLabel(b));
+  $$('.solar-host[data-bot-avatar="'+b.id+'"]:not(.expression-preview)',el).forEach(a=>{
+   a.dataset.selected=String(b.id===activeId);
+  });
+ });
+ $$('.group-card').forEach(row=>{
+  row.dataset.selected=String(win===groupKey(row.dataset.group));
+ });
+ syncGroupAvatars();
+ renderHeaderBots();
+ orderSidebarNodes();
+}
 function orderSidebarNodes(){
  const leftList=$('#team-bot-list');if(!leftList)return false;
  const rightList=$('#team-bot-list-right');
@@ -425,7 +507,7 @@ function updateCard(b){
  const isAway=Boolean(ag);
  const isAwayActive=isAwayActiveInGroup(b,ag);
  const ex=typeof window!=='undefined'?window.ThycaPeerExchange:null;
- const exPartner=ex&&(b.id===ex.a||b.id===ex.b)?getBot(b.id===ex.a?ex.b:ex.a):null;
+ const exMeta=peerExchangeMetaFor(b,ex);
  const effState=isAwayActive?'group':b.state;
  const statusLabel=isAway?(isAwayActive?states.group[1]:'Đang ở nhóm'):states[effState][1];
  const isActive=ACTIVE_HEADER_STATES.has(effState);
@@ -434,7 +516,7 @@ function updateCard(b){
  syncCardGridSpans();
  const roleEl=$('.bot-role',el);
  if(roleEl){
-  roleEl.textContent=isAway?`Đang ở nhóm · ${ag.title}`:(exPartner?`${ex.sender===b.id?'Đang gửi \u2192':'Đang nhận \u2190'} ${exPartner.name}`:(b.role||''));
+  roleEl.textContent=isAway?`Đang ở nhóm · ${ag.title}`:(exMeta?exMeta.roleText:(b.role||''));
  }
  const shellStage=$('.card-stage-shell',el);
  if(shellStage){
@@ -452,14 +534,14 @@ function updateCard(b){
    awayBtn.textContent=`${ag.title} \u2197`;
   }else if(awayBtn){awayBtn.remove();}
   let peerEl=$('.peer-pill',shellStage);
-  if(!isAway&&exPartner){
+  if(!isAway&&exMeta){
    if(!peerEl){
     peerEl=document.createElement('span');
     peerEl.className='peer-pill';
     shellStage.insertBefore(peerEl,$('.card-actions',shellStage));
    }
-   peerEl.dataset.dir=ex.sender===b.id?'out':'in';
-   peerEl.textContent=`${ex.sender===b.id?'\u2192':'\u2190'} ${exPartner.name}`;
+   peerEl.dataset.dir=exMeta.dir;
+   peerEl.textContent=exMeta.pillText;
   }else if(peerEl){peerEl.remove();}
  }
  $('.header-status-label',el).textContent=statusLabel;

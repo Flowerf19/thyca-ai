@@ -145,6 +145,9 @@ def test_kill_process_group_reaps_child() -> None:
         "systemctl --no-block kexec",
         "pkill -f thyca",
         "killall thyca-ai",
+        "thyca stop",
+        "/home/f/.local/bin/thyca stop",
+        "sleep 1 & thyca stop",
         "/home/f/.local/bin/thyca --serve --stop",
         "thyca --stop",
         "FOO=1 reboot",
@@ -165,10 +168,13 @@ def test_self_kill_target_refused(command: str) -> None:
         "echo reboot",
         "grep -r reboot .",
         "git init",
-        "thyca --serve --daemon",
+        "thyca serve",
+        "thyca serve --foreground",
+        "thyca help",
+        "thyca -p 'please stop'",
         "thyca --version",
         "systemctl status thyca",
-        "pgrep -af 'thyca --serve'",
+        "pgrep -af 'thyca serve'",
         "pkill myapp",
         "kill 12345",
         "echo done",
@@ -186,7 +192,7 @@ async def test_refused_command_is_tool_error_foreground_and_background(
     tmp_path: Path,
 ) -> None:
     gateway = _gateway(tmp_path)
-    refused = await _bash(gateway, "thyca --serve --stop")
+    refused = await _bash(gateway, "thyca stop")
     assert refused.is_error
     assert "Refused" in refused.content
     assert "next turn" in refused.content

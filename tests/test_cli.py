@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, field, replace
 from io import StringIO
 from pathlib import Path
@@ -552,7 +553,110 @@ def test_serve_reports_registry_error_without_traceback(tmp_path: Path) -> None:
 
     out, err = StringIO(), StringIO()
     cli = Cli(thyca_dir=tmp_path, stdin=StringIO(""), stdout=out, stderr=err)
-    code = cli.main(["--serve", "--port", "19599"])
+    code = cli.main(["serve", "--foreground", "--port", "19599"])
     assert code == 1
     assert "Thyca system card invalid" in err.getvalue()
     assert "Traceback" not in err.getvalue()
+
+
+def test_help_and_version_commands(tmp_path: Path) -> None:
+    cli, out, err = _cli(tmp_path, FakeLLM(ChatReply(content="unused")))
+    assert cli.main(["help"]) == 0
+    assert err.getvalue() == ""
+    text = out.getvalue()
+    for word in ("serve", "stop", "update", "seed", "version", "help"):
+        assert word in text
+
+    out.seek(0)
+    out.truncate(0)
+    assert cli.main(["--help"]) == 0
+    assert "thyca serve" in out.getvalue()
+
+    out.seek(0)
+    out.truncate(0)
+    assert cli.main(["help", "serve"]) == 0
+    assert "--foreground" in out.getvalue()
+    assert "--port" in out.getvalue()
+
+    out.seek(0)
+    out.truncate(0)
+    assert cli.main(["help", "nope"]) == 2
+    assert "unknown command: nope" in err.getvalue()
+
+    err.seek(0)
+    err.truncate(0)
+    for argv in (["version"], ["--version"], ["-V"]):
+        out.seek(0)
+        out.truncate(0)
+        assert cli.main(argv) == 0
+        assert out.getvalue().strip().startswith("thyca ")
+        assert err.getvalue() == ""
+
+
+def test_update_command_invokes_uv_and_reports_running_server(
+    tmp_path: Path, monkeypatch
+) -> None:
+    seen: list[list[str]] = []
+    monkeypatch.setattr("thyca.app.cli._find_uv", lambda: "/usr/bin/uv")
+    out, err = StringIO(), StringIO()
+    cli = Cli(
+        thyca_dir=tmp_path,
+        stdout=out,
+        stderr=err,
+        update_runner=lambda cmd: (seen.append(cmd), 0)[1],
+    )
+    assert cli.main(["update"]) == 0
+    assert seen == [["/usr/bin/uv", "tool", "upgrade", "thyca-ai"]]
+    assert err.getvalue() == ""
+    assert "restart" not in out.getvalue()
+
+    (tmp_path / "serve.pid").write_text(f"{os.getpid()}\n", encoding="utf-8")
+    assert cli.main(["update", "--reinstall"]) == 0
+    assert seen[-1] == ["/usr/bin/uv", "tool", "upgrade", "--reinstall", "thyca-ai"]
+    assert "thyca stop && thyca serve" in out.getvalue()
+
+
+def test_update_command_errors_when_uv_missing_or_fails(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr("thyca.app.cli._find_uv", lambda: None)
+    out, err = StringIO(), StringIO()
+    cli = Cli(thyca_dir=tmp_path, stdout=out, stderr=err)
+    assert cli.main(["update"]) == 1
+    assert "uv not found" in err.getvalue()
+
+    monkeypatch.setattr("thyca.app.cli._find_uv", lambda: "/usr/bin/uv")
+    out2, err2 = StringIO(), StringIO()
+    failing_cli = Cli(
+        thyca_dir=tmp_path,
+        stdout=out2,
+        stderr=err2,
+        update_runner=lambda _cmd: 7,
+    )
+    assert failing_cli.main(["update"]) == 7
+
+
+def test_seed_subcommand_creates_defaults_in_isolated_home(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    out, err = StringIO(), StringIO()
+    cli = Cli(stdout=out, stderr=err)
+    assert cli.main(["seed"]) == 0
+    assert err.getvalue() == ""
+    assert "seeded" in out.getvalue()
+    assert (tmp_path / ".thyca" / "SOUL.md").is_file()
+    assert (tmp_path / ".thyca" / "read_before_config.md").is_file()
+
+
+@pytest.mark.parametrize("word", ["serve", "stop", "update", "help", "seed", "version"])
+def test_print_mode_allows_subcommand_words_as_prompt(tmp_path: Path, word: str) -> None:
+    llm = FakeLLM(ChatReply(content=f"echo:{word}"))
+    cli, out, err = _cli(tmp_path, llm)
+    assert cli.main(["-p", word]) == 0
+    assert err.getvalue() == ""
+    assert out.getvalue().strip() == f"echo:{word}"
+    assert llm.requests[0][-1].content == word
+
+
+@pytest.mark.parametrize("legacy_argv", [["--serve"], ["--daemon"], ["--stop"], ["--seed"]])
+def test_legacy_cli_flags_are_rejected(tmp_path: Path, legacy_argv: list[str]) -> None:
+    cli, _out, err = _cli(tmp_path, FakeLLM(ChatReply(content="unused")))
+    assert cli.main(legacy_argv) == 2
+    assert "unrecognized arguments" in err.getvalue()

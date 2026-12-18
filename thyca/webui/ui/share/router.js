@@ -141,6 +141,10 @@
   function renderSetupNotice() {
     const view = pages.get('provider')?.view;
     if (!view && setupState === 'checking') {
+      if (lastVaultStatus && !lastVaultStatus.locked) {
+        host.querySelectorAll(':scope > [data-setup-notice]').forEach(notice => notice.remove());
+        return;
+      }
       let notice = host.querySelector('[data-setup-notice]');
       if (!notice) {
         notice = document.createElement('aside'); notice.dataset.setupNotice = 'true';
@@ -202,9 +206,15 @@
     if (!svg && typeof avatar === 'function') {
       hostEl.innerHTML = avatar(GATE_MASCOT_BOT, expr, 'expression-preview');
       svg = hostEl.querySelector('svg.solar-avatar');
+      if (svg) svg.dataset.gateExpr = expr;
+      return;
     }
-    if (svg && window.SolarAvatarComposer?.applyExpressionToSvg) {
-      try { window.SolarAvatarComposer.applyExpressionToSvg(svg, 'sun', expr); } catch {}
+    if (!svg || svg.dataset.gateExpr === expr) return;
+    if (window.SolarAvatarComposer?.applyExpressionToSvg) {
+      try {
+        window.SolarAvatarComposer.applyExpressionToSvg(svg, 'sun', expr);
+        svg.dataset.gateExpr = expr;
+      } catch {}
     }
   }
   function triggerGateShake() {
@@ -225,15 +235,15 @@
       const errEl = document.querySelector('#vault-unlock-error');
       if (errEl) { errEl.hidden = true; errEl.textContent = ''; }
       syncGateMascot('idle');
+      if (typeof syncSolarMotionPause === 'function') syncSolarMotionPause();
       return;
     }
     for (const item of pages.values()) setWorkspace(item, false);
     if (chatWorkspace) { chatWorkspace.hidden = true; chatWorkspace.inert = true; chatWorkspace.setAttribute('aria-hidden', 'true'); }
     const defaultHint = document.querySelector('#vault-default-hint');
     if (defaultHint) defaultHint.hidden = !vaultInfo.isDefaultPassphrase;
-    const legacyWarn = document.querySelector('#vault-legacy-warning');
-    if (legacyWarn) legacyWarn.hidden = !vaultInfo.legacyAuthWarning;
     syncGateMascot('idle');
+    if (typeof syncSolarMotionPause === 'function') syncSolarMotionPause();
     const input = document.querySelector('#vault-passphrase');
     if (input) { input.value = ''; input.focus(); }
   }
@@ -314,7 +324,7 @@
           input?.focus();
         } finally {
           if (submit) submit.disabled = false;
-          if (submitLabel) submitLabel.textContent = 'Mở khóa két';
+          if (submitLabel) submitLabel.textContent = 'Mở khóa';
         }
       });
     }
@@ -348,10 +358,14 @@
     wireReset('#vault-dialog-reset-input', '#vault-dialog-reset-btn', '#vault-dialog-reset-error', vaultDialog);
     const openBtn = document.querySelector('#vault-open-btn');
     if (openBtn && vaultDialog) {
+      vaultDialog.addEventListener('close', () => {
+        if (typeof syncSolarMotionPause === 'function') syncSolarMotionPause();
+      });
       openBtn.addEventListener('click', async () => {
         try { lastVaultStatus = await getJson('/api/vault/status'); } catch {}
         syncVaultDialog(lastVaultStatus);
         vaultDialog.showModal();
+        if (typeof syncSolarMotionPause === 'function') syncSolarMotionPause();
       });
     }
     const lockBtn = document.querySelector('#vault-lock-now');
@@ -700,7 +714,8 @@
       for (const item of pages.values()) setWorkspace(item, item === entry);
       if (destinationRouteChanged) entry.controller?.onRoute?.(entry.ctx.route);
       entry.controller?.onEnter?.(entry.ctx.route);
-      renderTeam();
+      if (typeof syncSidebarCards === 'function') syncSidebarCards();
+      else renderTeam();
       syncNavChrome(entry);
       document.title = `Thyca — ${entry.title}`;
     };

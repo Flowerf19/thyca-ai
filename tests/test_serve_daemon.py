@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
+import time
 from io import StringIO
 from pathlib import Path
 
@@ -33,12 +36,26 @@ def test_running_pid_detects_self(tmp_path: Path) -> None:
     assert pid_alive(os.getpid())
 
 
+def test_pid_alive_treats_zombie_as_dead(tmp_path: Path) -> None:
+    child = subprocess.Popen([sys.executable, "-c", "pass"])
+    try:
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and pid_alive(child.pid):
+            time.sleep(0.02)
+        assert not pid_alive(child.pid)
+        pid_file(tmp_path).write_text(f"{child.pid}\n", encoding="utf-8")
+        assert running_pid(tmp_path) is None
+        assert not pid_file(tmp_path).exists()
+    finally:
+        child.wait(timeout=2)
+
+
 def test_stop_without_server(tmp_path: Path) -> None:
     with pytest.raises(ServeError, match="not running"):
         stop_daemon(tmp_path)
 
 
-def test_cli_daemon_and_stop_flags(tmp_path: Path) -> None:
+def test_cli_stop_and_legacy_flags(tmp_path: Path) -> None:
     out, err = StringIO(), StringIO()
     cli = Cli(
         thyca_dir=tmp_path,
@@ -47,19 +64,49 @@ def test_cli_daemon_and_stop_flags(tmp_path: Path) -> None:
         stderr=err,
     )
     assert cli.main(["--daemon"]) == 2
-    assert "--daemon requires --serve" in err.getvalue()
+    assert "unrecognized arguments" in err.getvalue()
     err.seek(0)
     err.truncate(0)
     assert cli.main(["--stop"]) == 2
-    assert "--stop requires --serve" in err.getvalue()
+    assert "unrecognized arguments" in err.getvalue()
     err.seek(0)
     err.truncate(0)
-    assert cli.main(["--serve", "--daemon", "--stop"]) == 2
-    assert "mutually exclusive" in err.getvalue()
+    assert cli.main(["--serve"]) == 2
+    assert "unrecognized arguments" in err.getvalue()
     err.seek(0)
     err.truncate(0)
-    assert cli.main(["--serve", "--stop"]) == 1
+    assert cli.main(["stop"]) == 1
     assert "not running" in err.getvalue()
+
+
+def test_serve_defaults_to_background_daemon(tmp_path: Path, monkeypatch) -> None:
+    calls = _stub_serve_components(monkeypatch)
+    daemon_calls: list[Path] = []
+
+    def fake_daemonize(root: Path, *, before_fork=None) -> None:
+        daemon_calls.append(root)
+        if before_fork is not None:
+            before_fork()
+
+    monkeypatch.setattr("thyca.serve.daemon.daemonize", fake_daemonize)
+    cli, out, err = _serve_cli(tmp_path)
+    assert cli.main(["serve", "--port", "19599"]) == 0
+    assert err.getvalue() == ""
+    assert daemon_calls == [tmp_path]
+    assert "http://127.0.0.1:19599/" in out.getvalue()
+    assert "serve.log" in out.getvalue()
+    assert len(calls) == 1
+    assert calls[0]["port"] == 19599
+
+
+def test_serve_daemon_does_not_announce_when_already_running(tmp_path: Path, monkeypatch) -> None:
+    calls = _stub_serve_components(monkeypatch)
+    pid_file(tmp_path).write_text(f"{os.getpid()}\n", encoding="utf-8")
+    cli, out, err = _serve_cli(tmp_path)
+    assert cli.main(["serve", "--port", "19599"]) == 1
+    assert out.getvalue() == ""
+    assert f"already running (pid {os.getpid()})" in err.getvalue()
+    assert calls == []
 
 
 def test_double_daemonize_before_pidfile_raises(tmp_path: Path, monkeypatch) -> None:
@@ -113,10 +160,13 @@ def _stub_serve_components(monkeypatch) -> list[dict]:
     return calls
 
 
-def test_foreground_serve_starts_when_unclaimed(tmp_path: Path, monkeypatch) -> None:
+@pytest.mark.parametrize("fg_flag", ["--foreground", "-f"])
+def test_foreground_serve_starts_when_unclaimed(
+    tmp_path: Path, monkeypatch, fg_flag: str
+) -> None:
     calls = _stub_serve_components(monkeypatch)
     _cli, _out, _err = _serve_cli(tmp_path)
-    assert _cli.main(["--serve", "--port", "19599"]) == 0
+    assert _cli.main(["serve", fg_flag, "--port", "19599"]) == 0
     assert len(calls) == 1
     assert calls[0]["port"] == 19599
     assert not pid_file(tmp_path).exists()
@@ -126,7 +176,7 @@ def test_foreground_serve_rejects_running_daemon_pidfile(tmp_path: Path, monkeyp
     calls = _stub_serve_components(monkeypatch)
     pid_file(tmp_path).write_text(f"{os.getpid()}\n", encoding="utf-8")
     _cli, _out, err = _serve_cli(tmp_path)
-    assert _cli.main(["--serve", "--port", "19599"]) == 1
+    assert _cli.main(["serve", "--foreground", "--port", "19599"]) == 1
     assert f"already running (pid {os.getpid()})" in err.getvalue()
     assert calls == []
 
@@ -136,7 +186,7 @@ def test_foreground_serve_rejects_held_serve_lock(tmp_path: Path, monkeypatch) -
     held = claim_server_lock(tmp_path)
     try:
         _cli, _out, err = _serve_cli(tmp_path)
-        assert _cli.main(["--serve", "--port", "19599"]) == 1
+        assert _cli.main(["serve", "--foreground", "--port", "19599"]) == 1
         assert "already running (start in progress)" in err.getvalue()
         assert calls == []
     finally:

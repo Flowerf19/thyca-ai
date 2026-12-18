@@ -99,6 +99,8 @@ const ui = loadScripts([...CHAT_CHAIN, 'thyca/webui/ui/chat/js/app.js'], `
     groupStatusLabel, idleEligible, loadConversation, selectBot, sendTurn,
     handleStreamEvent, updateComposer, answerCardLabel, groupKey, dmKey,
     syncSolarMotionPause, isSidebarHidden, isSolarMotionPaused, triggerSolarComic, openInfo,
+    setPeerExchange, wakeEyeLoop, syncPeerGaze,
+    getMotionCtrl: () => solarMotionCtrl,
     get currentConversation() { return currentConversation; },
     set currentConversation(v) { currentConversation = v; },
     get selectedBot() { return selectedBot; },
@@ -691,3 +693,192 @@ def test_solar_moon_flex_uses_planet_callout_and_drawer_links_profile() -> None:
     assert out["hasProfBtn"] is True
     assert out["drawerClosed"] is True
     assert out["navCalls"] == [["profile", {"search": "?bot=web-researcher", "hash": ""}]]
+
+
+def test_real_dom_scrum_10bot_peer_gaze_no_a2a_waves_and_earth_ping_kept() -> None:
+    """When a hub bot communicates with 9 other bots (10 total) in parallel:
+    - No A2A signal projectiles or PING/PONG callouts spawn.
+    - Each peer looks toward the hub bot's screen position.
+    - The hub bot defaults to looking at 1 locked peer instead of thrashing.
+    - Interleaved llm.thinking/llm.content deltas do not re-render cards redundantly.
+    - Earth's special idle interaction (earth/satellite-ping) still fires PING/PONG waves."""
+    out = _run_dom(r"""
+        const team = [
+            { id: 'scrum', name: 'Scrum', planet: 'sun' },
+            { id: 'bot1', name: 'Bot 1', planet: 'mercury' },
+            { id: 'bot2', name: 'Bot 2', planet: 'venus' },
+            { id: 'bot3', name: 'Bot 3', planet: 'earth' },
+            { id: 'bot4', name: 'Bot 4', planet: 'mars' },
+            { id: 'bot5', name: 'Bot 5', planet: 'jupiter' },
+            { id: 'bot6', name: 'Bot 6', planet: 'saturn' },
+            { id: 'bot7', name: 'Bot 7', planet: 'uranus' },
+            { id: 'bot8', name: 'Bot 8', planet: 'neptune' },
+            { id: 'bot9', name: 'Bot 9', planet: 'pluto' },
+        ];
+        seedRoster(team);
+        globalThis.innerWidth = 1440;
+        globalThis.innerHeight = 900;
+        ui.currentConversation = 'dm:scrum';
+        ui.selectedBot = 'scrum';
+        ui.renderTeam();
+
+        const positions = {
+            scrum: { left: 80, top: 80, width: 100, height: 100 },
+            bot1: { left: 80, top: 260, width: 100, height: 100 },
+            bot2: { left: 80, top: 440, width: 100, height: 100 },
+            bot3: { left: 80, top: 620, width: 100, height: 100 },
+            bot4: { left: 80, top: 800, width: 100, height: 100 },
+            bot5: { left: 1260, top: 80, width: 100, height: 100 },
+            bot6: { left: 1260, top: 260, width: 100, height: 100 },
+            bot7: { left: 1260, top: 440, width: 100, height: 100 },
+            bot8: { left: 1260, top: 620, width: 100, height: 100 },
+            bot9: { left: 1260, top: 800, width: 100, height: 100 },
+        };
+        for (const [id, rect] of Object.entries(positions)) {
+            const cardEl = doc.querySelector(`#bot-${id}`);
+            const stageEl = cardEl?.querySelector('.card-stage');
+            const svgEl = cardEl?.querySelector('.card-stage svg.solar-avatar');
+            if (cardEl) cardEl.getBoundingClientRect = () => rect;
+            if (stageEl) stageEl.getBoundingClientRect = () => rect;
+            if (svgEl) svgEl.getBoundingClientRect = () => rect;
+        }
+
+        const token = {
+            botId: 'scrum',
+            conversationId: 'dm:scrum',
+            start: Date.now(),
+            node: doc.createElement('article'),
+            text: 'tổng kết',
+            phase: 'working',
+            timers: [],
+            tools: [],
+            participants: new Set(['scrum']),
+            rootAdopted: true,
+        };
+        const bylineTime = doc.createElement('time');
+        const byline = doc.createElement('div');
+        byline.className = 'message-byline';
+        byline.appendChild(bylineTime);
+        const liveCopy = doc.createElement('div');
+        liveCopy.className = 'live-copy';
+        token.node.appendChild(byline);
+        token.node.appendChild(liveCopy);
+
+        ui.handleStreamEvent(token, { type: 'turn.accepted', bot_id: 'scrum' });
+        ui.handleStreamEvent(token, { type: 'llm.started', bot_id: 'scrum' });
+        for (let i = 1; i <= 9; i++) {
+            ui.handleStreamEvent(token, { type: 'tool.started', bot_id: 'scrum', name: 'bot_send', call_id: 'c' + i });
+        }
+        for (let i = 1; i <= 9; i++) {
+            const bid = 'bot' + i;
+            ui.handleStreamEvent(token, { type: 'turn.accepted', bot_id: bid });
+            ui.handleStreamEvent(token, { type: 'llm.started', bot_id: bid });
+        }
+        for (let chunk = 0; chunk < 12; chunk++) {
+            for (let i = 1; i <= 9; i++) {
+                const bid = 'bot' + i;
+                ui.handleStreamEvent(token, { type: 'llm.thinking', bot_id: bid, delta: 't' });
+            }
+        }
+        const revBeforeContentSpam = Object.fromEntries(team.map(t => [t.id, ui.getBot(t.id).revision || 0]));
+        for (let chunk = 0; chunk < 20; chunk++) {
+            for (let i = 1; i <= 9; i++) {
+                const bid = 'bot' + i;
+                ui.handleStreamEvent(token, { type: 'llm.content', bot_id: bid, delta: 'w' });
+            }
+        }
+        const revDeltaContentSpam = Object.fromEntries(
+            team.map(t => [t.id, (ui.getBot(t.id).revision || 0) - revBeforeContentSpam[t.id]])
+        );
+
+        const fxDuringA2A = doc.querySelectorAll('.solar-fx-node').length;
+        const calloutsDuringA2A = doc.querySelectorAll('.solar-comic-callout').length;
+        const activeExchange = window.ThycaPeerExchange ? { ...window.ThycaPeerExchange } : null;
+        const scrumMentioned = Boolean(ui.getBot('scrum').mentioned);
+
+        const ctrl = ui.getMotionCtrl();
+        for (let stepIdx = 0; stepIdx < 24; stepIdx++) {
+            ctrl.step(1000 + stepIdx * 40);
+        }
+        const gazeState = {};
+        for (const t of team) {
+            const svg = doc.querySelector(`#bot-${t.id} .card-stage svg.solar-avatar`);
+            const st = ctrl.getInstanceState(svg);
+            gazeState[t.id] = { gx: Number(st.gx.toFixed(2)), gy: Number(st.gy.toFixed(2)), hasGazeTarget: st.hasGazeTarget };
+        }
+
+        ui.setPeerExchange(null);
+        const afterClearTargets = team.map(t => {
+            const svg = doc.querySelector(`#bot-${t.id} .card-stage svg.solar-avatar`);
+            return ctrl.getInstanceState(svg).hasGazeTarget;
+        });
+
+        const inter = globalThis.SolarInteractions;
+        const makeRig = (planet, rect) => {
+            const mount = doc.createElement('div');
+            mount.getBoundingClientRect = () => rect;
+            const svg = doc.createElement('svg');
+            mount.appendChild(svg);
+            doc.body.appendChild(mount);
+            return {
+                getMount: () => mount,
+                getSvg: () => svg,
+                getExpression: () => 'idle',
+                setExpression: () => {},
+                restoreExpression: () => {},
+            };
+        };
+        const dir = inter.createDirector({ manualTimers: true, captionsEnabled: true });
+        dir.registerAvatar('earth', makeRig('earth', { left: 80, top: 200, width: 80, height: 80 }));
+        dir.registerAvatar('mars', makeRig('mars', { left: 320, top: 200, width: 80, height: 80 }));
+        const earthSummary = dir.trigger('earth/satellite-ping', { targetPlanet: 'mars', force: true });
+        dir.advance(260);
+        const earthOutFx = doc.querySelectorAll('.solar-fx-node').length;
+        dir.advance(600);
+        const earthCallouts = [...doc.querySelectorAll('.solar-comic-callout')].map(n => n.textContent);
+        const earthReturnFx = doc.querySelectorAll('.solar-fx-node').length;
+        dir.destroy();
+
+        return {
+            fxDuringA2A,
+            calloutsDuringA2A,
+            activeExchange,
+            scrumMentioned,
+            revDeltaContentSpam,
+            gazeState,
+            afterClearTargets,
+            hasDirectorTriggerA2A: typeof dir.triggerA2APingPong === 'function',
+            earthSummaryId: earthSummary?.id || '',
+            earthOutFx,
+            earthCallouts,
+            earthReturnFx,
+        };
+    """)
+    assert out["fxDuringA2A"] == 0
+    assert out["calloutsDuringA2A"] == 0
+    assert out["hasDirectorTriggerA2A"] is False
+    assert out["scrumMentioned"] is False
+    assert out["activeExchange"] == {
+        "a": "scrum",
+        "b": "bot1",
+        "peers": ["bot1", "bot2", "bot3", "bot4", "bot5", "bot6", "bot7", "bot8", "bot9"],
+        "sender": "bot1",
+    }
+    assert out["revDeltaContentSpam"]["scrum"] == 0
+    for i in range(1, 10):
+        assert out["revDeltaContentSpam"][f"bot{i}"] == 1
+    assert out["gazeState"]["scrum"]["hasGazeTarget"] is True
+    assert out["gazeState"]["scrum"]["gy"] > 1.5
+    assert abs(out["gazeState"]["scrum"]["gx"]) < 0.2
+    for bid in ("bot1", "bot2", "bot3", "bot4"):
+        assert out["gazeState"][bid]["hasGazeTarget"] is True
+        assert out["gazeState"][bid]["gy"] < -1.5
+    for bid in ("bot5", "bot6", "bot8", "bot9"):
+        assert out["gazeState"][bid]["hasGazeTarget"] is True
+        assert out["gazeState"][bid]["gx"] < -1.5
+    assert out["gazeState"]["bot7"]["hasGazeTarget"] is True
+    assert not any(out["afterClearTargets"])
+    assert out["earthSummaryId"] == "earth/satellite-ping"
+    assert out["earthOutFx"] >= 1
+    assert "PING!" in out["earthCallouts"] and "PONG!" in out["earthCallouts"]
+    assert out["earthReturnFx"] >= 1

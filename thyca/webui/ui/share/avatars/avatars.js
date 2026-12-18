@@ -411,6 +411,9 @@ function syncAvatar(el, b, opts = {}) {
           gaze: true,
           container: el,
         });
+        if (typeof window !== 'undefined' && window.ThycaPeerExchange) {
+          syncPeerGaze();
+        }
       }
     }
     return;
@@ -419,27 +422,43 @@ function syncAvatar(el, b, opts = {}) {
   if (away || !svg) return;
   if (moonsOn) svg.removeAttribute('data-moons');
   else svg.setAttribute('data-moons', 'off');
-  if (prevRing !== (ringOn ? 'on' : 'off')) {
+  const ringChanged = prevRing !== (ringOn ? 'on' : 'off');
+  if (ringChanged) {
     applyRingPrefToSvg(svg, planet, ringOn);
   }
   const g = typeof globalThis !== 'undefined' ? globalThis : window;
   const composer = g.SolarAvatarComposer;
+  let exprChanged = false;
   if (composer && typeof composer.applyExpressionToSvg === 'function') {
     const targetExpr = opts.signature || expr;
-    try {
-      composer.applyExpressionToSvg(svg, planet, targetExpr);
-    } catch {}
+    let resolvedTarget = String(targetExpr);
+    if (typeof composer.resolveExpressionId === 'function') {
+      try { resolvedTarget = composer.resolveExpressionId(targetExpr, planet); } catch {}
+    }
+    const curExpr = svg.getAttribute('data-expression');
+    const curState = svg.getAttribute('data-thyca-state') || '';
+    const isSigTarget = Boolean(opts.signature) || resolvedTarget.includes('/');
+    exprChanged = curExpr !== resolvedTarget || (!isSigTarget && curState !== st);
+    if (exprChanged) {
+      try {
+        composer.applyExpressionToSvg(svg, planet, targetExpr);
+      } catch {}
+    }
   }
   if (solarMotionCtrl && !el.classList?.contains('expression-preview')) {
-    const isSig = Boolean(opts.signature) || String(svg.getAttribute('data-expression') || '').includes('/');
-    solarMotionCtrl.refreshExpression(svg, {
-      state: isSig ? undefined : st,
-      signatureMode: isSig,
-      autoIdle: !isSig && st === 'idle',
-      gaze: true,
-      transition: 'auto',
-      container: el,
-    });
+    const needsMotionRefresh = exprChanged || ringChanged
+      || (typeof solarMotionCtrl.getInstanceState === 'function' && !solarMotionCtrl.getInstanceState(svg));
+    if (needsMotionRefresh) {
+      const isSig = Boolean(opts.signature) || String(svg.getAttribute('data-expression') || '').includes('/');
+      solarMotionCtrl.refreshExpression(svg, {
+        state: isSig ? undefined : st,
+        signatureMode: isSig,
+        autoIdle: !isSig && st === 'idle',
+        gaze: true,
+        transition: 'auto',
+        container: el,
+      });
+    }
   }
 }
 
@@ -541,7 +560,6 @@ function ensureSolarDirector() {
     captionsEnabled: typeof idleOptions === 'object' ? idleOptions.captions !== false : true,
     canParticipate(key) {
       if (isSidebarHidden()) return false;
-      if (String(key).startsWith('bot:')) return false;
       const botId = directorBotByPlanet.get(key);
       if (!botId || typeof getBot !== 'function') return false;
       const b = getBot(botId);
@@ -566,12 +584,21 @@ function isSidebarHidden() {
   return shell.dataset?.sidebarCollapsed === 'true';
 }
 
+function isVaultGateOpen() {
+  if (typeof document === 'undefined') return false;
+  const gate = document.getElementById?.('vault-unlock-gate');
+  if (gate && !gate.hidden) return true;
+  if (document.documentElement?.dataset?.setupState === 'vault_locked') return true;
+  return Boolean(document.getElementById?.('vault-dialog')?.open);
+}
+
 function isSolarMotionPaused() {
   const g = typeof globalThis !== 'undefined' ? globalThis : window;
   if (typeof motionPaused !== 'undefined' && motionPaused) return true;
   if (g.ThycaPaused) return true;
   if (typeof document !== 'undefined' && document.hidden) return true;
   if (typeof g.matchMedia === 'function' && g.matchMedia('(prefers-reduced-motion: reduce)').matches) return true;
+  if (isVaultGateOpen()) return true;
   if (isSidebarHidden() && !document.getElementById?.('expressions-dialog')?.open) return true;
   return false;
 }
@@ -709,7 +736,6 @@ function registerLiveRigs() {
           if (b && host.isConnected) syncAvatar(host, b);
         },
       };
-      dir.registerAvatar('bot:' + botId, hooks);
       if (!directorBotByPlanet.has(planet)) {
         directorBotByPlanet.set(planet, botId);
         directorPlanetByBot.set(botId, planet);
@@ -717,6 +743,7 @@ function registerLiveRigs() {
       }
     }
   });
+  syncPeerGaze();
 }
 
 function interruptBotInteraction(botId) {
@@ -727,13 +754,6 @@ function interruptBotInteraction(botId) {
   if (!solarDirector) return;
   const planet = directorPlanetByBot.get(botId);
   if (planet) solarDirector.interruptParticipant(planet);
-  solarDirector.interruptParticipant('bot:' + botId);
-}
-
-function triggerA2APingPong(fromBotId, toBotId, opts = {}) {
-  const dir = ensureSolarDirector();
-  if (!dir || isSolarMotionPaused() || isSidebarHidden() || !fromBotId || !toBotId || fromBotId === toBotId) return null;
-  return dir.triggerA2APingPong('bot:' + fromBotId, 'bot:' + toBotId, opts);
 }
 
 function triggerSolarComic(eventId = null, opts = {}) {
@@ -743,13 +763,101 @@ function triggerSolarComic(eventId = null, opts = {}) {
 }
 
 function syncSolarMotionPause() {
-  if (isSidebarHidden()) stopSidebarInteractions();
+  if (isSidebarHidden() || isVaultGateOpen()) stopSidebarInteractions();
   const paused = isSolarMotionPaused();
   if (solarMotionCtrl) solarMotionCtrl.setEnabled(!paused);
+  if (!paused) wakeEyeLoop();
+}
+
+function setAvatarPointer(x, y) {
+  if (!solarMotionCtrl || isSolarMotionPaused()) return;
+  if (typeof solarMotionCtrl.setPointer === 'function') solarMotionCtrl.setPointer(x, y);
+}
+
+function visibleAnchorEl(el) {
+  if (!el || el.isConnected === false || typeof el.getBoundingClientRect !== 'function') return null;
+  const r = el.getBoundingClientRect();
+  if (!r || !Number.isFinite(r.left) || !Number.isFinite(r.top)) return null;
+  return (r.width > 0 || r.height > 0) ? el : null;
+}
+
+function botCommunicationAnchor(botId) {
+  if (!botId || typeof document === 'undefined' || typeof document.querySelector !== 'function') return null;
+  const card = document.getElementById?.('bot-' + botId) || document.querySelector(`.bot-card[data-bot-id="${botId}"]`);
+  const candidates = [
+    card?.querySelector?.('.card-stage svg.solar-avatar'),
+    document.querySelector(`.group-slot[data-member-id="${botId}"] svg.solar-avatar`),
+    card?.querySelector?.('.card-stage'),
+    card,
+    document.querySelector(`.rail-avatar[data-bot-id="${botId}"] svg.solar-avatar`),
+    document.querySelector(`.rail-avatar[data-bot-id="${botId}"]`),
+  ];
+  for (const el of candidates) {
+    if (visibleAnchorEl(el)) return el;
+  }
+  return candidates.find(Boolean) || null;
+}
+
+function peerGazePartnerFor(botId, ex) {
+  if (!botId || !ex || !ex.a) return null;
+  const peers = Array.isArray(ex.peers) && ex.peers.length ? ex.peers : (ex.b ? [ex.b] : []);
+  if (!peers.length) return null;
+  if (botId === ex.a) return ex.b || peers[0];
+  if (peers.includes(botId)) return ex.a;
+  return null;
+}
+
+function syncPeerGaze() {
+  if (!solarMotionCtrl || typeof solarMotionCtrl.clearAllGazeTargets !== 'function') return;
+  solarMotionCtrl.clearAllGazeTargets();
+  if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
+  const g = typeof globalThis !== 'undefined' ? globalThis : window;
+  if (g.ThycaIsShy) return;
+
+  document.querySelectorAll('.solar-host[data-peer-face]').forEach((host) => {
+    if (host.classList?.contains('expression-preview')) return;
+    const svg = host.querySelector?.('svg.solar-avatar');
+    if (!svg) return;
+    const side = host.dataset?.peerFace;
+    if (side === 'left') solarMotionCtrl.setGazeTarget(svg, { dx: 1, dy: 0 });
+    else if (side === 'right') solarMotionCtrl.setGazeTarget(svg, { dx: -1, dy: 0 });
+  });
+
+  const ex = g.ThycaPeerExchange;
+  if (!ex || !ex.a) return;
+  const peers = Array.isArray(ex.peers) && ex.peers.length ? ex.peers : (ex.b ? [ex.b] : []);
+  if (!peers.length) return;
+
+  const anchorCache = new Map();
+  const anchorOf = (id) => {
+    if (!anchorCache.has(id)) anchorCache.set(id, botCommunicationAnchor(id));
+    return anchorCache.get(id);
+  };
+
+  const applyForBot = (botId) => {
+    const targetId = peerGazePartnerFor(botId, ex);
+    if (!targetId || targetId === botId) return;
+    const targetEl = anchorOf(targetId);
+    if (!targetEl) return;
+    document.querySelectorAll(`.solar-host[data-bot-avatar="${botId}"]`).forEach((host) => {
+      if (host.classList?.contains('expression-preview') || host.dataset?.peerFace) return;
+      const svg = host.querySelector?.('svg.solar-avatar');
+      if (svg && svg !== targetEl) solarMotionCtrl.setGazeTarget(svg, { el: targetEl });
+    });
+    document.querySelectorAll(`.group-slot[data-member-id="${botId}"]`).forEach((slot) => {
+      const svg = slot.querySelector?.('svg.solar-avatar');
+      if (svg && svg !== targetEl) solarMotionCtrl.setGazeTarget(svg, { el: targetEl });
+    });
+  };
+
+  applyForBot(ex.a);
+  peers.forEach(applyForBot);
 }
 
 function wakeEyeLoop() {
-  if (!solarMotionCtrl || isSolarMotionPaused()) return;
+  if (!solarMotionCtrl) return;
+  syncPeerGaze();
+  if (isSolarMotionPaused()) return;
   const g = typeof globalThis !== 'undefined' ? globalThis : window;
   if (g.ThycaChatFocused && typeof document !== 'undefined') {
     const input = document.getElementById('message');

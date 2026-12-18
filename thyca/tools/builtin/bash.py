@@ -72,8 +72,8 @@ def _self_kill_target(command: str) -> str | None:
         rest = tokens[idx + 1 :]
         if base in _SELF_KILL_BINARIES:
             return base
-        if base == "thyca" and "--stop" in rest:
-            return "thyca --stop"
+        if base == "thyca" and ((rest and rest[0] == "stop") or "--stop" in rest):
+            return "thyca stop"
         if base == "systemctl" and any(arg in _SYSTEMCTL_ACTIONS for arg in rest):
             return f"systemctl {next(arg for arg in rest if arg in _SYSTEMCTL_ACTIONS)}"
         if base in _KILL_THYCA_BINARIES and any("thyca" in arg.lower() for arg in rest):
@@ -154,7 +154,7 @@ def bash_spec(background: BackgroundProcs | None = None) -> ToolSpec:
             "back immediately. timeout is the hard cap that kills the process "
             "group; backgrounded commands default to 1800 seconds. Commands "
             "that would stop Thyca itself or reboot the host (reboot, "
-            "shutdown, thyca --stop, ...) are refused."
+            "shutdown, thyca stop, ...) are refused."
         ),
         parameters={
             "type": "object",

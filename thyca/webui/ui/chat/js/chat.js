@@ -1029,7 +1029,7 @@ function handleStreamEvent(token, ev) {
       setState(botId, 'thinking');
       break;
     case 'llm.thinking':
-      setState(botId, 'thinking');
+      if (!fb || fb.state !== 'thinking' || fb.mentioned) setState(botId, 'thinking');
       break;
     case 'tool.started': case 'skill.started': {
       if (own) {
@@ -1063,7 +1063,8 @@ function handleStreamEvent(token, ev) {
         if (p && token.mdBuf) { p.innerHTML = contentHtml(token.mdBuf); if (token.caret) p.append(token.caret); } }
       break;
     case 'llm.content': {
-      setState(botId, 'writing'); notifyText(botId, ev.delta || '');
+      if (!fb || fb.state !== 'writing' || fb.mentioned) setState(botId, 'writing');
+      notifyText(botId, ev.delta || '');
       if (!own) break;
       const delta = ev.delta || '';
       const sep = token.needRoundBreak && delta ? '\n\n' : '';
@@ -1089,17 +1090,27 @@ function handleStreamEvent(token, ev) {
     case 'llm.retry': toast(`Đang thử lại (${ev.attempt}/${ev.max_attempts})…`); break;
   }
   const group = groups.find(g => groupKey(g.id) === token.conversationId);
-  if (group && !['turn.completed', 'turn.cancelled', 'turn.failed'].includes(ev.type)) {
-    const wantSpeaker = ev.type === 'llm.content' && ev.bot_id && group.bots.includes(ev.bot_id) ? ev.bot_id : null;
-    const shouldHuddle = ['turn.accepted', 'turn.started', 'llm.started', 'llm.thinking', 'tool.started', 'skill.started'].includes(ev.type);
+  const terminal = ['turn.completed', 'turn.cancelled', 'turn.failed'].includes(ev.type);
+  const recordPeer = (peerId) => {
+    if (!peerId || peerId === token.botId || !getBot(peerId) || typeof setPeerExchange !== 'function') return;
+    const peers = token.peerIds || (token.peerIds = []);
+    if (peers.includes(peerId)) return;
+    peers.push(peerId);
+    setPeerExchange({ a: token.botId, b: peers[0], peers: [...peers], sender: peers[0] });
+  };
+  if (group && !terminal) {
+    const inGroup = Boolean(ev.bot_id && group.bots.includes(ev.bot_id));
+    const wantSpeaker = ev.type === 'llm.content' && inGroup ? ev.bot_id : null;
+    const shouldHuddle = inGroup && ['turn.accepted', 'turn.started', 'llm.started', 'llm.thinking', 'tool.started', 'skill.started'].includes(ev.type);
     if (wantSpeaker) {
       if (typeof activeGroup === 'undefined' || activeGroup?.id !== group.id || activeGroup?.speaker !== wantSpeaker) setGroupActivity(group.id, wantSpeaker);
     } else if (shouldHuddle) {
-      if (typeof activeGroup === 'undefined' || activeGroup?.id !== group.id || activeGroup?.speaker !== null) setGroupActivity(group.id, null);
+      if (typeof activeGroup === 'undefined' || activeGroup?.id !== group.id || (activeGroup?.speaker !== null && activeGroup?.speaker === ev.bot_id)) setGroupActivity(group.id, null);
+    } else if (!inGroup) {
+      recordPeer(ev.bot_id);
     }
-  } else if (!group && ev.bot_id && ev.bot_id !== token.botId && getBot(ev.bot_id) && typeof setPeerExchange === 'function') {
-    setPeerExchange({ a: token.botId, b: ev.bot_id, sender: ev.bot_id });
-    mentionBot(token.botId);
+  } else if (!group && !terminal) {
+    recordPeer(ev.bot_id);
   }
 }
 
@@ -1140,9 +1151,10 @@ async function finishTurn(token, detail) {
   if (run === token) run = [...runs.values()].at(-1) || null;
   cleanupTurnParticipants(token);
   const parts = convParts(token.conversationId);
-  if (parts?.kind === 'group' && typeof activeGroup !== 'undefined' && activeGroup?.id === parts.group_id) {
-    setGroupActivity(null);
-  } else if (!parts || parts.kind !== 'group') {
+  if (parts?.kind === 'group') {
+    if (typeof activeGroup !== 'undefined' && activeGroup?.id === parts.group_id) setGroupActivity(null);
+    if (token.peerIds?.length && typeof setPeerExchange === 'function') setPeerExchange(null);
+  } else {
     if (typeof setPeerExchange === 'function') setPeerExchange(null);
   }
   busy(runs.has(currentConversation));
@@ -1171,9 +1183,10 @@ function cancelTurn(token, message, byline) {
   if (run === token) run = [...runs.values()].at(-1) || null;
   cleanupTurnParticipants(token);
   const parts = convParts(token.conversationId);
-  if (parts?.kind === 'group' && typeof activeGroup !== 'undefined' && activeGroup?.id === parts.group_id) {
-    setGroupActivity(null);
-  } else if (!parts || parts.kind !== 'group') {
+  if (parts?.kind === 'group') {
+    if (typeof activeGroup !== 'undefined' && activeGroup?.id === parts.group_id) setGroupActivity(null);
+    if (token.peerIds?.length && typeof setPeerExchange === 'function') setPeerExchange(null);
+  } else {
     if (typeof setPeerExchange === 'function') setPeerExchange(null);
   }
   busy(runs.has(currentConversation));

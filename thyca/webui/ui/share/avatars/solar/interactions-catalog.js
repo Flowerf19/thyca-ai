@@ -68,12 +68,6 @@
       '<path fill="none" stroke="#0284C7" stroke-width="2.6" stroke-linecap="round" d="M 24 18 A 14 14 0 0 1 24 38"/>' +
       '<path fill="none" stroke="#38BDF8" stroke-width="2.4" stroke-linecap="round" d="M 34 11 A 23 23 0 0 1 34 45"/>' +
       '</svg>',
-    'radio-pong':
-      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 56" width="44" height="44">' +
-      '<circle cx="14" cy="28" r="4.2" fill="#34D399" stroke="#231F1D" stroke-width="2.0"/>' +
-      '<path fill="none" stroke="#059669" stroke-width="2.6" stroke-linecap="round" d="M 24 18 A 14 14 0 0 1 24 38"/>' +
-      '<path fill="none" stroke="#34D399" stroke-width="2.4" stroke-linecap="round" d="M 34 11 A 23 23 0 0 1 34 45"/>' +
-      '</svg>',
     heart:
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 44" width="36" height="33">' +
       '<path fill="#F497B6" stroke="#231F1D" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M 24 14 C 19 6, 7 8, 7 18 C 7 27, 17 34, 24 38 C 31 34, 41 27, 41 18 C 41 8, 29 6, 24 14 Z"/>' +

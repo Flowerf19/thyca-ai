@@ -21,7 +21,7 @@ thêm model, gán đúng provider cho nó (mục 2).
 
 ## 2. Cấu hình bằng WebUI (nên dùng cách này)
 
-Mở Thyca (`thyca --serve`, http://127.0.0.1:19502) → Cài đặt → **Provider**:
+Mở Thyca (`thyca serve`, http://127.0.0.1:19502) → Cài đặt → **Provider**:
 
 1. **Thêm provider**: bấm Thêm, đặt tên ngắn (chữ, số, `_`, `-`), nhập endpoint
    và dán API key của đúng provider đó.
@@ -65,7 +65,7 @@ Xóa provider còn model thì WebUI hỏi chuyển model sang provider khác (ch
   `/chat/completions` (Thyca tự nối). Sai định dạng vẫn lưu được nhưng sẽ rớt ở bước Kiểm tra/Test.
 - Mỗi model trong `models` nên ghi rõ `"provider"`. Bỏ trống nghĩa là dùng
   provider mặc định.
-- Xong thì mở chat hoặc `thyca --serve`: mở khóa két (mật khẩu mặc định là `thyca`, nên đổi mật khẩu riêng) rồi vào WebUI bấm **Test API** để chắc gọi được thật.
+- Xong thì mở chat hoặc `thyca serve`: mở khóa két (mật khẩu mặc định là `thyca`, nên đổi mật khẩu riêng) rồi vào WebUI bấm **Test API** để chắc gọi được thật.
 
 ## 4. API key nằm trong két mã hóa `secrets.db` (ưu tiên từ trên xuống)
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.error import HTTPError
@@ -311,6 +312,36 @@ def test_bot_keys_grants_keybox_and_mcp_endpoints(tmp_path: Path) -> None:
         code, _ = _req(base, "GET", "/api/bots/no-such-bot/keys")
         assert code == 404
     finally:
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(timeout=3)
+        app.shutdown()
+
+
+def test_vault_unlock_http_returns_without_blocking_on_slow_listener(tmp_path: Path) -> None:
+    httpd, thread, app, vault, base, _spawned = _start_server(tmp_path)
+    listener_started = threading.Event()
+    listener_release = threading.Event()
+    listener_finished = threading.Event()
+
+    def _slow_listener() -> None:
+        listener_started.set()
+        listener_release.wait(timeout=3.0)
+        listener_finished.set()
+
+    vault.subscribe_unlock(_slow_listener)
+    try:
+        t0 = time.monotonic()
+        code, body = _req(base, "POST", "/api/vault/unlock", {"passphrase": "thyca"})
+        elapsed = time.monotonic() - t0
+        assert code == 200
+        assert body["locked"] is False
+        assert elapsed < 0.5
+        assert listener_started.wait(timeout=2.0)
+        listener_release.set()
+        assert listener_finished.wait(timeout=2.0)
+    finally:
+        listener_release.set()
         httpd.shutdown()
         httpd.server_close()
         thread.join(timeout=3)

@@ -19,13 +19,10 @@ async function boot(ctx) {
     $('#message-list').innerHTML = `<article class="conversation-empty"><h2>Không kết nối được máy chủ</h2><p>${escapeHTML(err.message)}</p></article>`;
     return;
   }
-  renderTeam();
-  renderHeaderBots();
-  bots.forEach(updateCard);
+  if (typeof syncSidebarCards === 'function') syncSidebarCards();
+  else renderTeam();
   $('.bot-count').textContent = bots.length + ' người bạn';
   rebuildExpressionBots();
-  renderGroups();
-  renderHeaderBots();
   const params = new URLSearchParams(ctx.route.search);
   const linkGroup = params.get('g');
   const linkBot = params.get('bot');

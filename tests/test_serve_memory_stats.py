@@ -404,14 +404,14 @@ def test_index_html_parses() -> None:
 
 
 def test_cli_serve_flag_conflicts(tmp_path: Path) -> None:
-    args = build_parser().parse_args(["--serve"])
-    assert args.serve
+    args = build_parser("serve").parse_args([])
+    assert not args.foreground
     assert args.port == 19502
     out, err = StringIO(), StringIO()
     cli = Cli(thyca_dir=tmp_path, stdin=StringIO(""), stdout=out, stderr=err)
-    assert cli.main(["--serve", "-p", "hi"]) == 2
-    assert "--serve" in err.getvalue()
-    assert cli.main(["--serve", "--port", "0"]) == 2
+    assert cli.main(["serve", "-p", "hi"]) == 2
+    assert "unrecognized arguments" in err.getvalue()
+    assert cli.main(["serve", "--port", "0"]) == 2
 
 
 def test_canonical_write_endpoint(tmp_path_factory) -> None:

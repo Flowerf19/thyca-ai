@@ -1,4 +1,4 @@
-"""Detach --serve from the controlling terminal."""
+"""Detach `thyca serve` from the controlling terminal."""
 from __future__ import annotations
 
 import fcntl
@@ -6,6 +6,7 @@ import os
 import signal
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from .server import ServeError
@@ -27,6 +28,18 @@ def lock_file(root: Path) -> Path:
     return root / LOCK_NAME
 
 
+def _is_zombie(pid: int) -> bool:
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+    except OSError:
+        return False
+    end = stat.rfind(")")
+    if end == -1:
+        return False
+    rest = stat[end + 1 :].lstrip()
+    return bool(rest) and rest[0] in {"Z", "X"}
+
+
 def pid_alive(pid: int) -> bool:
     if pid <= 0:
         return False
@@ -35,8 +48,8 @@ def pid_alive(pid: int) -> bool:
     except ProcessLookupError:
         return False
     except PermissionError:
-        return True
-    return True
+        return not _is_zombie(pid)
+    return not _is_zombie(pid)
 
 
 def running_pid(root: Path) -> int | None:
@@ -72,13 +85,19 @@ def claim_server_lock(root: Path) -> int:
     return lock_fd
 
 
-def daemonize(root: Path) -> None:
+def daemonize(root: Path, *, before_fork: Callable[[], None] | None = None) -> None:
     existing = running_pid(root)
     if existing is not None:
         raise ServeError(f"already running (pid {existing})")
     log_path = log_file(root)
     log_path.parent.mkdir(parents=True, exist_ok=True)
     _lock_fd = claim_server_lock(root)
+    if before_fork is not None:
+        try:
+            before_fork()
+        except Exception:
+            os.close(_lock_fd)
+            raise
     if os.fork() > 0:
         os._exit(0)
     os.setsid()

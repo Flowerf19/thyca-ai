@@ -95,7 +95,7 @@ jobs:
                 uv run --no-sync pytest -q -o cache_dir=/tmp/pytest_cache tests/test_platform.py tests/test_conversation_store.py tests/test_skill_sharing.py
                 uv tool install --python 3.14 --force /src
                 thyca --version
-                thyca --seed
+                thyca seed
                 \"\$HOME/.local/share/uv/tools/thyca-ai/bin/python\" -c \"from pathlib import Path; from thyca.conversations.store.runtime import ensure_runtime_store; ensure_runtime_store(Path.home() / \\\".thyca\\\")\"
               "
             '

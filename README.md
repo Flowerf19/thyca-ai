@@ -12,7 +12,7 @@ https://github.com/user-attachments/assets/091a6c1b-6d43-46ff-a8f1-ea4e18052258
 
 ## What you can do
 
-- **Chat with a Solar System team (up to 9 bots + Thyca).** Thyca is the central Sun and up to 9 child bots take the 9 Solar System planets (`mercury`..`pluto`) with hand-drawn 2D cat-eared avatars, 360° permanent moons, rings, and idle comic interactions. Pick a bot in the progressive 1→2 wing sidebar or `@mention` in the composer; bot-to-bot exchanges shoot live PING–PONG waves and show the 3 most recent messages cleanly in the exchange modal.
+- **Chat with a Solar System team (up to 9 bots + Thyca).** Thyca is the central Sun and up to 9 child bots take the 9 Solar System planets (`mercury`..`pluto`) with hand-drawn 2D cat-eared avatars, 360° permanent moons, rings, and idle comic interactions. Pick a bot in the progressive 1→2 wing sidebar or `@mention` in the composer; bot-to-bot exchanges turn communicating bots' gaze toward their partner and show the 3 most recent messages cleanly in the exchange modal.
 - **Talk to several bots at once.** Group conversations place participating bots onto a straight horizontal ecliptic lineup (up to 5 + `+N`) with 1-bot-1-place presence; groups can be named, pinned, and opened from the same sidebar as bots.
 - **Encrypted Vault, Key Box & 1-click per-bot MCP.** Secrets live in an encrypted local SQLite vault (`secrets.db`) unlocked at startup. Bots request keys via DM Key Box cards, share use-only grants, and attach isolated per-bot MCP servers via 1-click `mcp_approval` DM cards (`propose_mcp`, `list_mcp`) that automatically bundle missing key shares.
 - **Give each bot its own model, limits & planet.** Choose a per-bot model, reasoning level, advanced runtime limits (`loopMax`, `hotTailKB`, `contextTokens`, `softTimeoutS`), keys/MCP servers, and customize planet rings/moons in Solar Studio from Profile.
@@ -25,12 +25,20 @@ You need Linux, Python 3.14+, and an API key for OpenAI, Anthropic, Google Gemin
 
 ```bash
 curl -LsSf https://raw.githubusercontent.com/Flowerf19/thyca-ai/main/install.sh | sh
-thyca --serve
+thyca serve
 ```
 
 Then open http://127.0.0.1:19502/ in your browser. On first run, Thyca walks you through adding a provider (base URL + API key), loading its model list, and picking a default model.
 
-To upgrade later: `uv tool upgrade thyca-ai`, or run `install.sh` again.
+To manage or upgrade Thyca:
+
+```bash
+thyca serve                     # start WebUI in the background (default)
+thyca serve --foreground        # run WebUI attached to the terminal
+thyca stop                      # stop the background WebUI server
+thyca update                    # upgrade thyca-ai via uv
+thyca help                      # list commands and options
+```
 
 ## Command line
 
@@ -51,7 +59,7 @@ Everything runs on your machine: the web UI is served on loopback only (`127.0.0
 
 ```bash
 uv sync
-uv run thyca --serve --daemon
+uv run thyca serve
 uv run pytest -q
 ```
 

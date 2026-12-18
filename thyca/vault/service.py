@@ -356,7 +356,7 @@ class VaultService:
                 raise VaultLockedError("vault is locked; unlock with your master passphrase first")
             return bytes(self._dek)
 
-    def unlock(self, passphrase: str) -> VaultStatus:
+    def unlock(self, passphrase: str, *, wait_listeners: bool = True) -> VaultStatus:
         """Derive KEK from passphrase, unwrap DEK into RAM, and notify unlock listeners."""
         checked = _check_passphrase(passphrase)
         meta = self.ensure_initialized()
@@ -396,7 +396,14 @@ class VaultService:
             ok=True,
             reason=None,
         )
-        self._fire_unlock()
+        if wait_listeners:
+            self._fire_unlock()
+        else:
+            threading.Thread(
+                target=self._fire_unlock,
+                name="thyca-vault-unlock",
+                daemon=True,
+            ).start()
         return self.status()
 
     def lock(self, *, reason: str = "manual") -> None:

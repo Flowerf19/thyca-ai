@@ -333,16 +333,6 @@ $('#comic-event-grid')?.addEventListener('click', e => {
   $('#expressions-dialog')?.close();
   if (typeof triggerSolarComic === 'function') triggerSolarComic(ev, { force: true });
 });
-$('#studio-a2a-demo')?.addEventListener('click', () => {
-  if (bots.length < 2) return;
-  $('#expressions-dialog')?.close();
-  const a = bots[0].id;
-  const b = bots[1].id;
-  if (typeof triggerA2APingPong === 'function') {
-    triggerA2APingPong(a, b, { isPong: false, showCaption: true });
-    setTimeout(() => triggerA2APingPong(b, a, { isPong: true, showCaption: true }), 820);
-  }
-});
 if ($('#lab-play')) $('#lab-play').onclick = playLabSequence;
 if ($('#lab-replay')) $('#lab-replay').onclick = () => (lab.idleTab ? chooseIdle(lab.lastIdle) : chooseExpression(lab.lastChoice));
 if ($('#lab-stop')) $('#lab-stop').onclick = () => stopLab();

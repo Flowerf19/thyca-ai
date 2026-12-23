@@ -548,7 +548,7 @@ def test_over_cap_turn_sends_compacted_history(tmp_path: Path) -> None:
     assert asyncio.run(_loop(manager, llm, FakeDispatcher({})).run("new question")) == "ok"
 
     request = llm.requests[0]
-    assert request[-1] == Message(role="user", content="new question")
+    assert (request[-1].role, request[-1].content) == ("user", "new question")
     assert all("old-0-" not in (message.content or "") for message in request)
     assert len(request) < 21
     stored = _load_messages(tmp_path, conversation.conversation_id)

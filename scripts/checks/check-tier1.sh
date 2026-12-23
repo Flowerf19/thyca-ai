@@ -4,13 +4,14 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
+RUFF_VERSION="0.17.8"
 echo "[tier1] 1/6 ruff check"
 if command -v ruff >/dev/null 2>&1; then
     ruff check .
 elif command -v uvx >/dev/null 2>&1; then
-    uvx ruff check .
+    uvx "ruff@${RUFF_VERSION}" check .
 elif command -v uv >/dev/null 2>&1; then
-    uv tool run ruff check .
+    uv tool run "ruff@${RUFF_VERSION}" check .
 else
     echo "FAIL: ruff not found (root cause: linter binary unavailable; fix: install ruff or uv/uvx)" >&2
     exit 1

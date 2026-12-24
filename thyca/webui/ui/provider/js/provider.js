@@ -32,11 +32,8 @@ const state = {
 let externalConfigDirty = false;
 let externalSyncInFlight = false;
 
-const workspace = $('.workspace');
-document.querySelector('.notebook-shell').setAttribute('aria-label', 'Thyca — kết nối AI');
-workspace.setAttribute('aria-label', 'Nội dung kết nối AI');
-const providerTemplate = document.querySelector('template#tpl-provider');
-workspace.insertAdjacentHTML('beforeend', providerTemplate ? providerTemplate.innerHTML : '');
+root.setAttribute('aria-label', 'Nội dung kết nối AI');
+root.insertAdjacentHTML('beforeend', document.querySelector('#tpl-provider').innerHTML);
 
 function setStatus(text, kind = '') {
   const el = $('#page-status'); el.hidden = !text; el.textContent = text || '';
@@ -251,7 +248,7 @@ function renderConnectionTabs() {
     const active = state.editingProvider === id;
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'conn-tab';
+    btn.className = 'chip conn-tab';
     btn.setAttribute('role', 'tab');
     btn.dataset.provider = id;
     btn.dataset.active = active ? 'true' : 'false';
@@ -403,7 +400,7 @@ function renderSavedModels() {
     actions.className = 'saved-model-actions';
     if (id === def) {
       const badge = document.createElement('span');
-      badge.className = 'saved-model-default'; badge.textContent = 'Mặc định';
+      badge.className = 'tag is-ok'; badge.textContent = 'Mặc định';
       actions.appendChild(badge);
     } else {
       const use = document.createElement('button');
@@ -415,7 +412,7 @@ function renderSavedModels() {
     }
     if (isEditing) {
       const tag = document.createElement('span');
-      tag.className = 'saved-model-editing';
+      tag.className = 'tag';
       tag.textContent = 'Đang sửa';
       actions.appendChild(tag);
     } else {
@@ -812,28 +809,13 @@ function bind() {
 }
 function selectBot(id) { if (id && getBot(id)) ctx.navigate('profile', { search: '?bot=' + encodeURIComponent(id) }); }
 function loadConversation(id, botId) {
-  const parts = typeof convParts === 'function' ? convParts(id) : null;
+  const parts = convParts(id);
   if (parts?.kind === 'group') {
     void ctx.navigate('chat', { search: '?g=' + encodeURIComponent(parts.group_id), hash: '' });
     return;
   }
   if (botId) selectBot(botId);
 }
-function labelProfileLinks() {
-  if (!ctx.isActive()) return;
-  const rightWing = document.querySelector('#chat-sidebar-right');
-  const buttons = [
-    ...(ctx.sidebar?.querySelectorAll('[data-action="select"]') || []),
-    ...(rightWing?.querySelectorAll('[data-action="select"]') || []),
-  ];
-  for (const button of buttons) {
-    const bot = getBot(button.dataset.botId); if (bot) button.setAttribute('aria-label', `Hồ sơ của ${bot.name}`);
-  }
-}
-const profileLinkObserver = new MutationObserver(labelProfileLinks);
-profileLinkObserver.observe(ctx.sidebar, { childList: true, subtree: true });
-const rightWingNav = document.querySelector('#chat-sidebar-right');
-if (rightWingNav) profileLinkObserver.observe(rightWingNav, { childList: true, subtree: true });
 function initAdvancedState() {
   const adv = $('#model-advanced');
   if (adv) adv.open = false;
@@ -849,7 +831,7 @@ async function boot() {
     externalConfigDirty = true;
     if (ctx.isActive() && !editorIsDirty()) void syncExternalConfig();
   });
-  try { await ctx.shellReady; labelProfileLinks(); } catch (error) { setStatus(`Không kết nối được máy Thyca: ${error.message || ''}`, 'error'); }
+  try { await ctx.shellReady; } catch (error) { setStatus(`Không kết nối được máy Thyca: ${error.message || ''}`, 'error'); }
   try {
     await refreshConfig();
     const first = state.values.defaultProvider || Object.keys(state.values.providers)[0] || '';
@@ -867,12 +849,11 @@ async function boot() {
       keyToggle.setAttribute('aria-label', 'Hiện API key đang nhập');
       keyToggle.textContent = 'Hiện';
     }
-    window.setAvatarReveal?.(false);
-    window.setAvatarShy?.(false);
+    dock.shy(false);
   }
   const keyInput = $('#pv-key');
   const keyToggle = $('#pv-key-toggle');
-  keyInput?.addEventListener('focus', () => { window.setAvatarShy?.(true); });
+  keyInput?.addEventListener('focus', () => dock.shy('hide'));
   keyInput?.addEventListener('blur', () => {
     setTimeout(() => {
       const active = typeof document !== 'undefined' ? document.activeElement : null;
@@ -886,9 +867,8 @@ async function boot() {
     keyToggle.setAttribute('aria-pressed', String(showing));
     keyToggle.setAttribute('aria-label', showing ? 'Ẩn API key đang nhập' : 'Hiện API key đang nhập');
     keyToggle.textContent = showing ? 'Ẩn' : 'Hiện';
-    window.setAvatarShy?.(true);
-    window.setAvatarReveal?.(showing);
+    dock.shy(showing ? 'peek' : 'hide');
   });
   const ready = boot();
-  return { ready, selectBot, loadConversation, sidebarLabel(_id, name) { return `Hồ sơ của ${name}`; }, onEnter() { if (externalConfigDirty && !state.loading && !state.saving && !state.reloading && state.values && !editorIsDirty()) void syncExternalConfig(); }, onLeave() { resetSecretMood(); } };
+  return { ready, selectBot, loadConversation, actionLabel: (_id, name) => `Hồ sơ của ${name}`, onEnter() { if (externalConfigDirty && !state.loading && !state.saving && !state.reloading && state.values && !editorIsDirty()) void syncExternalConfig(); }, onLeave() { resetSecretMood(); } };
 } });

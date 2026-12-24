@@ -1,7 +1,7 @@
 'use strict';
 const bots = [];
 const groups = [];
-let liveSeq = 0, avatarCounter = 0, run = null;
+let liveSeq = 0, run = null;
 let selectedBot = '', motionPaused = false, toastTimer = null, rosterSyncTimer = null;
 const reduced = matchMedia('(prefers-reduced-motion:reduce)');
 
@@ -80,18 +80,8 @@ function toast(text) {
 }
 function announce(text) { const el = $('#announcer'); if (el) el.textContent = text; }
 
-const TINT_HEX = {
-  accent: '#a65a42',
-  'accent-deep': '#8f4a35',
-  botanical: '#6f7f57',
-  'success-ink': '#2f6b52',
-  ink: '#4a4034',
-};
-const TINT_ORDER = ['accent', 'botanical', 'success-ink', 'ink', 'accent-deep'];
-
 const STATE_MAP = { idle: 'idle', thinking: 'thinking', running: 'working', waiting: 'waiting', done: 'done', error: 'error', offline: 'offline' };
 
-function isDarkThemeActive() { return typeof document !== 'undefined' && document.documentElement?.dataset?.theme === 'dark'; }
 function botStateFrom(card) {
   if (card.status === 'paused') return 'offline';
   const st = String(card.agent_status?.state || 'idle');
@@ -116,26 +106,19 @@ function botHasRun(id) {
   return typeof runs !== 'undefined' && [...runs.values()].some(t => t.botId === id);
 }
 
-function normalizeBot(card, index) {
-  const dark = isDarkThemeActive();
+function normalizeBot(card) {
   const seed = { id: card.id, system: card.system === true, avatar: card.avatar || null };
-  const planet = typeof planetFor === 'function' ? planetFor(seed) : (card.system === true || card.id === 'thyca' ? 'sun' : 'earth');
-  const ringEnabled = typeof ringEnabledFor === 'function' ? ringEnabledFor(seed, planet) : (planet === 'saturn' || planet === 'uranus');
-  const moonsEnabled = typeof moonsEnabledFor === 'function' ? moonsEnabledFor(seed, planet) : !['sun', 'mercury', 'venus'].includes(planet);
-  const hex = (typeof planetAccentHex === 'function' ? planetAccentHex(planet, dark) : null)
-    || TINT_HEX[card.tint]
-    || TINT_HEX[TINT_ORDER[index % TINT_ORDER.length]];
+  const planet = planetFor(seed), color = planetColor(planet);
   return {
     id: card.id,
     name: card.name || card.id,
     role: card.role || '',
     description: card.description || '',
-    color: hex,
-    tint: card.tint || 'accent',
+    color,
     planet,
-    ringEnabled,
-    moonsEnabled,
-    palette: derivePalette(hex, dark),
+    ringEnabled: ringEnabledFor(seed, planet),
+    moonsEnabled: moonsEnabledFor(seed, planet),
+    palette: AgentTheme.themeOf(color, themeMode()),
     state: botStateFrom(card),
     roomId: card.agent_status?.room_id || null,
     waitingOn: card.agent_status?.waiting_on || null,
@@ -147,34 +130,21 @@ function normalizeBot(card, index) {
     tools: (card.tools || []).map(t => typeof t === 'string' ? { name: t, description: '' } : { name: t.name || '', description: t.description || '' }),
     conversations: [],
     favorite: botFavorite(card.id, card.system),
-    open: false,
-    phase: -1.2 - index * 1.7,
     system: card.system === true,
     model: card.model || null,
     bash: card.bash || '',
     schedule: card.schedule || null,
-    mentioned: false, revision: 0, orbitAngle: 0, orbitAt: Date.now(),
+    mentioned: false, revision: 0,
     liveCalls: [],
-    taskWindow: null,
-    taskCache: null,
-    taskGen: 0,
-    idle: { since: Date.now(), nextAt: Date.now() + 3400 + Math.random() * 6200 + index * 900, nextGaze: Date.now() + 1200 + index * 850, active: null, endsAt: 0, comment: '', commentUntil: 0, last: null, lastGaze: -1, recentComments: [] },
   };
 }
+function wearPlanet(b, planet) {
+  b.planet = planet;
+  b.color = planetColor(planet);
+  b.palette = AgentTheme.themeOf(b.color, themeMode());
+}
 function refreshAllBotPalettes() {
-  const dark = isDarkThemeActive();
-  bots.forEach(b => {
-    if (typeof planetAccentHex === 'function' && typeof planetFor === 'function') {
-      b.color = planetAccentHex(planetFor(b), dark);
-    }
-    b.palette = derivePalette(b.color, dark);
-    if (typeof document !== 'undefined' && document.querySelectorAll && typeof paletteStyle === 'function') {
-      const styleStr = paletteStyle(b);
-      document.querySelectorAll(`[data-bot-id="${b.id}"]`).forEach(el => {
-        el.setAttribute('style', styleStr);
-      });
-    }
-  });
+  bots.forEach(b => { b.palette = AgentTheme.themeOf(b.color, themeMode()); });
 }
 
 function currentChatWindow() {
@@ -247,57 +217,9 @@ function livePreviewGroups(b, window) {
   return { shown: groups.slice(0, 2), extra: Math.max(0, groups.length - 2), total: groups.length };
 }
 
-async function refreshBotTasks(b, window) {
-  const target = window === undefined ? currentChatWindow() : window;
-  const flight = b._taskFlight;
-  if (flight && flight.window === target) {
-    flight.dirty = true;
-    return flight.promise;
-  }
-  const gen = ++b.taskGen;
-  if (!target) {
-    b.taskWindow = null;
-    b.taskCache = { status: 'unavailable' };
-    if (typeof updateCard === 'function') { try { updateCard(b); } catch {} }
-    return b.taskCache;
-  }
-  b.taskWindow = target;
-  b.taskCache = { status: 'loading' };
-  if (typeof updateCard === 'function') { try { updateCard(b); } catch {} }
-  const runner = (async () => {
-    try {
-      const parts = convParts(target);
-      const url = parts && parts.kind === 'dm'
-        ? `/api/bots/${encodeURIComponent(b.id)}/dm/tasks`
-        : parts ? `/api/bots/${encodeURIComponent(b.id)}/groups/${encodeURIComponent(parts.group_id)}/tasks` : null;
-      if (!url) throw new Error('unknown conversation');
-      const payload = await getJson(url);
-      if (gen !== b.taskGen || b.taskWindow !== target) return null;
-      b.taskCache = { status: 'ok', payload };
-    } catch (err) {
-      if (gen !== b.taskGen || b.taskWindow !== target) return null;
-      const status = err && (err.status === 404 || err.status === 503) ? 'unavailable' : 'error';
-      b.taskCache = { status, message: (err && err.message) || 'Unavailable' };
-    }
-    if (typeof updateCard === 'function') { try { updateCard(b); } catch {} }
-    return b.taskCache;
-  })();
-  const slot = { window: target, dirty: false, promise: runner };
-  b._taskFlight = slot;
-  const out = await runner;
-  if (b._taskFlight === slot) b._taskFlight = null;
-  if (slot.dirty && b.open && b.taskWindow === target) {
-    const now = window === undefined ? currentChatWindow() : window;
-    if (now === target) return refreshBotTasks(b, target);
-  }
-  return out;
-}
-function noteTaskStale(b) { if (b) b.taskGen++; }
-
 async function loadRoster() {
   const payload = await getJson('/api/bots');
   bots.splice(0, bots.length, ...(payload.bots || []).map(normalizeBot));
-  bots.forEach(b => { b.open = false; });
   if (!getBot(selectedBot) && bots[0]) selectedBot = bots[0].id;
 }
 
@@ -344,11 +266,10 @@ async function syncRoster() {
   const incoming = payload.bots || [], ids = new Set(incoming.map(c => c.id));
   const prevGroupKey = groups.map(g => g.id).join(',');
   let changed = false;
-  incoming.forEach((raw, i) => {
-    const cur = getBot(raw.id);
-    if (!cur) { bots.push(normalizeBot(raw, i)); changed = true; return; }
-    const next = normalizeBot(raw, i);
-    ['name', 'role', 'description', 'color', 'tint', 'planet', 'ringEnabled', 'moonsEnabled', 'palette', 'capabilities', 'persona', 'tools', 'memory', 'system', 'model', 'bash', 'schedule', 'roomId', 'waitingOn'].forEach(k => { cur[k] = next[k]; });
+  incoming.forEach(raw => {
+    const cur = getBot(raw.id), next = normalizeBot(raw);
+    if (!cur) { bots.push(next); changed = true; return; }
+    ['name', 'role', 'description', 'color', 'planet', 'ringEnabled', 'moonsEnabled', 'palette', 'capabilities', 'persona', 'tools', 'memory', 'system', 'model', 'bash', 'schedule', 'roomId', 'waitingOn'].forEach(k => { cur[k] = next[k]; });
     if (!botHasRun(cur.id)) { cur.state = next.state; cur.summary = next.summary; cur.elapsed = next.elapsed; }
   });
   for (let i = bots.length - 1; i >= 0; i--) if (!ids.has(bots[i].id)) { bots.splice(i, 1); changed = true; }
@@ -358,15 +279,12 @@ async function syncRoster() {
     groupsChanged = groups.map(g => g.id).join(',') !== prevGroupKey;
   } catch {}
   if (!changed && !groupsChanged) {
-    bots.forEach(b => { if (typeof updateCard === 'function') updateCard(b); });
-    if (typeof syncGroupAvatars === 'function') syncGroupAvatars();
-    if (typeof renderHeaderBots === 'function') renderHeaderBots();
+    updateCards();
     return;
   }
-  if (typeof renderTeam === 'function') renderTeam();
-  if (typeof rebuildExpressionBots === 'function') rebuildExpressionBots();
-  if (typeof renderGroups === 'function') renderGroups();
   if (!getBot(selectedBot) && bots.length) selectedBot = bots[0].id;
+  renderTeam();
+  rebuildExpressionBots();
 }
 function scheduleRosterSync() {
   clearTimeout(rosterSyncTimer);

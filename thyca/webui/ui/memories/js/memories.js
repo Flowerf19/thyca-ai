@@ -146,7 +146,7 @@ function snippetHtml(text) {
 function fmtExpiry(iso, soon) {
   if (!iso) return '';
   const d = new Date(iso);
-  if (!Number.isFinite(d.getTime())) return `<span class="${soon ? 'mem-tag mem-tag-danger' : 'mem-meta-item'}">Hết hạn ${escapeHTML(iso)}</span>`;
+  if (!Number.isFinite(d.getTime())) return `<span class="${soon ? 'tag is-danger' : ''}">Hết hạn ${escapeHTML(iso)}</span>`;
   const full = fmtTs(iso);
   const shortDate = fmtShortDate(d);
   if (soon) {
@@ -158,9 +158,9 @@ function fmtExpiry(iso, soon) {
         : days === 0
           ? 'Sắp hết hạn · hôm nay'
           : `Hết hạn ${shortDate}`;
-    return `<span class="mem-tag mem-tag-danger" title="Hết hạn ${escapeHTML(full)}">${escapeHTML(label)}</span>`;
+    return `<span class="tag is-danger" title="Hết hạn ${escapeHTML(full)}">${escapeHTML(label)}</span>`;
   }
-  return `<span class="mem-meta-item" title="Hết hạn ${escapeHTML(full)}">Hết hạn ${escapeHTML(shortDate)}</span>`;
+  return `<span title="Hết hạn ${escapeHTML(full)}">Hết hạn ${escapeHTML(shortDate)}</span>`;
 }
 
 function metaHtml(leaf) {
@@ -170,16 +170,16 @@ function metaHtml(leaf) {
   if (leaf.kind) {
     const kindText = KIND_LABEL[leaf.kind] || leaf.kind;
     const statusText = leaf.status ? ` · ${STATUS_LABEL[leaf.status] || leaf.status}` : '';
-    parts.push(`<span class="mem-tag mem-tag-kind">${escapeHTML(kindText + statusText)}</span>`);
+    parts.push(`<span class="tag">${escapeHTML(kindText + statusText)}</span>`);
   }
-  if (suggest) parts.push('<span class="mem-tag mem-tag-danger">Gợi ý xóa</span>');
+  if (suggest) parts.push('<span class="tag is-danger">Gợi ý xóa</span>');
   if (leaf.expires_at) parts.push(fmtExpiry(leaf.expires_at, soon));
-  else if (soon) parts.push('<span class="mem-tag mem-tag-danger">Sắp hết hạn</span>');
+  else if (soon) parts.push('<span class="tag is-danger">Sắp hết hạn</span>');
   const used = leaf.get_count || 0;
   const searched = leaf.search_count || 0;
-  if (used > 0) parts.push(`<span class="mem-meta-item">Đã dùng ${used}</span>`);
-  if (searched > 0) parts.push(`<span class="mem-meta-item">Tìm thấy ${searched}</span>`);
-  if (shouldShowOwner(leaf)) parts.push(`<span class="mem-meta-item">${ownerLabel(leaf.bots)}</span>`);
+  if (used > 0) parts.push(`<span>Đã dùng ${used}</span>`);
+  if (searched > 0) parts.push(`<span>Tìm thấy ${searched}</span>`);
+  if (shouldShowOwner(leaf)) parts.push(`<span>${ownerLabel(leaf.bots)}</span>`);
   return parts.join('');
 }
 
@@ -199,37 +199,11 @@ function renderStats() {
   ];
   $('#memory-stats').innerHTML = tabs.map(([filter, label, value, cls]) => {
     const active = memState.use === filter;
-    return `<button type="button" class="mem-use-tab${cls ? ' ' + cls : ''}" data-stat-filter="${filter}" aria-pressed="${active}"><span>${label}</span><b>${value}</b></button>`;
+    return `<button type="button" class="chip${cls ? ' ' + cls : ''}" data-stat-filter="${filter}" aria-pressed="${active}"><span>${label}</span><b>${value}</b></button>`;
   }).join('');
 }
 
-function updateMemoryTitle() {
-  const titleEl = $('#memory-title');
-  if (!titleEl) return;
-  const b = memState.scope && getBot(memState.scope);
-  titleEl.textContent = b ? `Bộ nhớ · ${b.name}` : 'Bộ nhớ';
-}
-function renderScopeCard() {
-  updateMemoryTitle();
-  const card = $('#memory-scope-card');
-  const filterRow = $('#memory-filter-row');
-  const b = memState.scope && getBot(memState.scope);
-  if (!b) {
-    card.hidden = true; card.innerHTML = '';
-    if (filterRow) { if (typeof filterRow.removeAttribute === 'function') filterRow.removeAttribute('style'); else if (filterRow.style) filterRow.style.cssText = ''; }
-    return;
-  }
-  const count = memState.stats ? (memState.merged ? memState.leaves.length : (memState.stats.total ?? 0)) : 0;
-  const state = states[b.state] ? states[b.state][1] : '';
-  card.hidden = false;
-  const css = paletteStyle(b);
-  card.style.cssText = css;
-  if (filterRow) filterRow.style.cssText = css;
-  card.innerHTML = `<div class="mem-scope">${avatar(b)}<div class="mem-scope-main">
-    <h3 class="mem-scope-name">${escapeHTML(b.name)} <span class="mem-scope-role">${escapeHTML(b.role || '')}</span></h3>
-    <p class="mem-scope-meta">${count} lá nhớ${state ? ' · ' + escapeHTML(state) : ''}</p></div>
-    <button class="quiet-button mem-scope-clear" type="button">Bỏ lọc</button></div>`;
-}
+const renderScope = () => fillScope($('#memory-scope'), memState.scope);
 
 function filteredLeaves() {
   let leaves = memState.leaves;
@@ -251,15 +225,15 @@ function leafHtml(leaf, autoOpen) {
   const { time, title } = splitHeading(leaf);
   const alertCls = isLeafAlert(leaf) ? ' is-alert' : '';
   const openAttr = (autoOpen || memState.expanded.has(leaf.chunk_id)) ? ' open' : '';
-  return `<details class="mem-leaf${alertCls}" data-chunk="${escapeHTML(leaf.chunk_id)}"${openAttr}>
-  <summary class="mem-leaf-summary">
-    <span class="mem-leaf-caret" aria-hidden="true">${icon('chevron')}</span>
-    <h4 class="mem-leaf-title">${escapeHTML(title)}</h4>
-    ${time ? `<time class="mem-leaf-time">${escapeHTML(time)}</time>` : ''}
+  return `<details class="fold${alertCls}" data-chunk="${escapeHTML(leaf.chunk_id)}"${openAttr}>
+  <summary>
+    ${icon('chevron')}
+    <h4 class="fold-title">${escapeHTML(title)}</h4>
+    ${time ? `<time class="fold-note">${escapeHTML(time)}</time>` : ''}
   </summary>
-  <div class="mem-leaf-body">
+  <div class="fold-body">
     <div class="mem-snippet markdown-body">${snippetHtml(leaf.snippet)}</div>
-    <div class="mem-leaf-foot">
+    <div class="fold-foot">
       <p class="mem-meta">${metaHtml(leaf)}</p>
       <div class="mem-actions">
         <button class="quiet-button" data-act="reinforce" type="button">Gia hạn</button>
@@ -300,11 +274,11 @@ function renderLeaves() {
     const label = dayLabel(items[0]);
     const parsedDay = (label === 'Hôm nay' || label === 'Hôm qua') && day ? new Date(day + 'T00:00:00') : null;
     const sub = parsedDay && Number.isFinite(parsedDay.getTime())
-      ? `<small>${escapeHTML(parsedDay.toLocaleDateString('vi-VN'))}</small>` : '';
-    return `<section class="mem-day"><h3 class="mem-day-title">${escapeHTML(label)} ${sub}</h3>${items.map(leaf => leafHtml(leaf, hasQuery)).join('')}</section>`;
+      ? ` <small>${escapeHTML(parsedDay.toLocaleDateString('vi-VN'))}</small>` : '';
+    return `<section class="mem-day"><h3>${escapeHTML(label)}${sub}</h3>${items.map(leaf => leafHtml(leaf, hasQuery)).join('')}</section>`;
   }).join('') + (pages > 1 ? `<div class="mem-pager">
     <button class="quiet-button" data-act="prev" type="button"${memState.page <= 1 ? ' disabled' : ''}>Trước</button>
-    <span class="mem-pager-info">Trang ${memState.page}/${pages}</span>
+    <span>Trang ${memState.page}/${pages}</span>
     <button class="quiet-button" data-act="next" type="button"${memState.page >= pages ? ' disabled' : ''}>Sau</button>
   </div>` : '');
 }
@@ -326,7 +300,7 @@ function renderAll() {
     memState.byChunk.clear(); memState.expiring.clear(); memState.suggest.clear(); memState.expanded.clear();
   }
   renderStats();
-  renderScopeCard();
+  renderScope();
   renderLeaves();
 }
 
@@ -404,7 +378,7 @@ function wirePage() {
     renderStats();
     renderLeaves();
   });
-  $('#memory-scope-card').addEventListener('click', e => { if (e.target.closest('.mem-scope-clear')) selectBot(''); });
+  $('#memory-scope').onclick = e => { if (e.target.closest('button')) selectBot(''); };
   $('#memory-search').addEventListener('input', e => { memState.query = e.target.value; memState.page = 1; renderLeaves(); });
 
   $('#memory-leaves').addEventListener('toggle', e => {
@@ -475,15 +449,14 @@ function wirePage() {
 function selectBot(id) {
   memState.scope = !id || memState.scope === id ? '' : id;
   ctx.highlightBot(memState.scope);
-  ctx.renderTeam();
-  updateMemoryTitle();
+  renderScope();
   const q = memState.scope ? '?bot=' + encodeURIComponent(memState.scope) : '';
   ctx.updateRoute({ search: q });
   routeKey = q;
   loadStats();
 }
 function loadConversation(id, botId) {
-  const parts = typeof convParts === 'function' ? convParts(id) : null;
+  const parts = convParts(id);
   if (parts?.kind === 'group') {
     void ctx.navigate('chat', { search: '?g=' + encodeURIComponent(parts.group_id), hash: '' });
     return;
@@ -492,11 +465,7 @@ function loadConversation(id, botId) {
 }
 
 function buildPage() {
-  const workspace = $('.workspace');
-  const pageTpl = document.querySelector('template#tpl-memories');
-  const dialogTpl = document.querySelector('template#tpl-memories-dialog');
-  workspace.insertAdjacentHTML('beforeend', pageTpl ? pageTpl.innerHTML : '');
-  root.insertAdjacentHTML('beforeend', dialogTpl ? dialogTpl.innerHTML : '');
+  root.insertAdjacentHTML('beforeend', document.querySelector('#tpl-memories').innerHTML + document.querySelector('#tpl-memories-dialog').innerHTML);
   wirePage();
 }
 
@@ -510,18 +479,17 @@ async function boot() {
   if (memState.scope && !getBot(memState.scope)) { memState.scope = ''; ctx.updateRoute({ search: '' }); }
   ctx.highlightBot(memState.scope);
   routeKey = ctx.route.search + ctx.route.hash;
-  ctx.renderTeam();
-  renderScopeCard();
+  renderScope();
 }
   const ready = boot();
-  return { ready, selectBot, loadConversation, onRoute(route) {
+  return { ready, selectBot, loadConversation, actionLabel: (_id, name) => `Xem nhật ký của ${name}`, onRoute(route) {
     const key = route.search + route.hash;
     if (key === routeKey) return;
     routeKey = key;
     const next = new URLSearchParams(route.search).get('bot') || '';
     if (next !== memState.scope) {
       memState.scope = next && getBot(next) ? next : '';
-      ctx.highlightBot(memState.scope); ctx.renderTeam(); updateMemoryTitle(); loadStats();
+      ctx.highlightBot(memState.scope); renderScope(); loadStats();
     }
   } };
 } });

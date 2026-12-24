@@ -94,7 +94,7 @@ const STATUS_META = {
 };
 function statusChip(status) {
   const [label, cls] = STATUS_META[status] || [status || 'không rõ', ''];
-  return `<span class="st-chip ${cls}">${escapeHTML(label)}</span>`;
+  return `<span class="tag ${cls}">${escapeHTML(label)}</span>`;
 }
 
 function botDisplayName(botId) {
@@ -114,8 +114,8 @@ function turnRowHtml(turn) {
   const ids = botScope ? [botScope] : turnBotIds(turn);
   const id = ids[0] || '';
   const bot = id && getBot(id);
-  const face = bot ? `<span class="mini-avatar">${avatar(bot, bot.state, 'expression-preview')}</span>`
-    : `<span class="tl-botid">${escapeHTML(id || '—')}</span>`;
+  const face = bot ? `${avatar(bot, 'idle', 'size-sm expression-preview')}`
+    : `<span class="tag">${escapeHTML(id || '—')}</span>`;
   const name = ids.length ? botDisplayName(id) + (ids.length > 1 ? ` +${ids.length - 1}` : '') : '—';
   const kind = turn.kind === 'dm' ? 'Chat riêng' : turn.kind === 'group' ? 'Chat nhóm' : 'Phiên';
   const rawTitle = turn.title || turn.group_id || turn.bot_id || '—';
@@ -129,7 +129,7 @@ function turnRowHtml(turn) {
     <span class="tl-turn-idx">#${fmtInt(turn.turn_index)}</span>${face}<span class="tl-turn-main">
       <span class="tl-turn-line"><b>${escapeHTML(name)}</b>${showTitle ? `<span class="tl-turn-title">${escapeHTML(title)}</span>` : ''}<span class="tl-turn-kind">${kind}</span><span class="tl-turn-time">${escapeHTML(fmtDateTime(turn.started_at))}</span></span>
       <span class="tl-turn-sub"><span class="tl-turn-model">${escapeHTML(turn.model || '—')}</span><span>${fmtInt(turn.total_tokens)} token</span><span>${fmtCost(turn.cost_usd)}</span><span>${fmtDur(turn.latency_ms)}</span><span>${callsBit}</span></span>
-    </span>${status ? `<span class="tl-chip s-error">${status}</span>` : statusChip(turn.status)}</button></li>`;
+    </span>${status ? `<span class="tag s-error">${status}</span>` : statusChip(turn.status)}</button></li>`;
 }
 function updateRangeNote() {
   const nice = v => v ? new Date(v + 'T00:00:00').toLocaleDateString('vi-VN', { day: 'numeric', month: 'numeric', year: 'numeric' }) : '…';
@@ -233,50 +233,10 @@ function applyControlRoute() {
   ensureOverviewData(true);
 }
 
-function updateScopeChip() {
-  const card = $('#usage-scope-card');
-  const filterRow = $('#usage-filter-row');
-  if (card) {
-    if (!botScope) {
-      card.hidden = true;
-      card.innerHTML = '';
-      if (typeof card.removeAttribute === 'function') card.removeAttribute('style');
-      else if (card.style) card.style.cssText = '';
-      if (filterRow && typeof filterRow.removeAttribute === 'function') filterRow.removeAttribute('style');
-      else if (filterRow && filterRow.style) filterRow.style.cssText = '';
-    } else {
-      const b = getBot(botScope);
-      card.hidden = false;
-      const css = b && b.palette && typeof paletteStyle === 'function' ? paletteStyle(b) : '';
-      if (css) {
-        if (card.style) card.style.cssText = css;
-        if (filterRow && filterRow.style) filterRow.style.cssText = css;
-      } else if (typeof card.removeAttribute === 'function') {
-        card.removeAttribute('style');
-        if (filterRow && typeof filterRow.removeAttribute === 'function') filterRow.removeAttribute('style');
-      } else if (card.style) {
-        card.style.cssText = '';
-        if (filterRow && filterRow.style) filterRow.style.cssText = '';
-      }
-      const name = b ? b.name : botScope;
-      const face = b
-        ? avatar(b, b.state, 'expression-preview')
-        : `<span class="id-chip" aria-hidden="true">${escapeHTML(String(botScope).slice(0, 2).toUpperCase() || '?')}</span>`;
-      const stateLabel = b && typeof states !== 'undefined' && states[b.state] ? states[b.state][1] : '';
-      const t = statsData?.totals;
-      const meta = t
-        ? `${fmtInt(t.conversations ?? 0)} phiên · ${fmtInt(t.turns ?? 0)} lượt${stateLabel ? ' · ' + escapeHTML(stateLabel) : ''}`
-        : `Đang lọc theo bot${stateLabel ? ' · ' + escapeHTML(stateLabel) : ''}`;
-      card.innerHTML = `<div class="bot-scope">${face}<div class="bot-scope-main"><h3 class="bot-scope-name">${escapeHTML(name)}${b?.role ? ` <span class="bot-scope-role">${escapeHTML(b.role)}</span>` : ''}</h3><p class="bot-scope-meta">${meta}</p></div><button class="quiet-button bot-scope-clear" id="scope-clear" type="button">Bỏ lọc</button></div>`;
-
-    }
-  }
-}
+const updateScopeChip = () => fillScope($('#usage-scope'), botScope);
 function updateViewShell() {
   const labels = { usage: 'Sử dụng', cost: 'Chi phí', trace: 'Trace' };
-  $('#usage-scope-eyebrow').textContent = botScope ? botDisplayName(botScope) : 'Tổng quan';
-  $('#usage-view-title').textContent = labels[activeView] || labels.usage;
-  $('#detail-back-label').textContent = labels[activeView] || labels.usage;
+  $('#detail-back-label').textContent = labels[activeView];
   updateChartControls();
   for (const view of ['usage', 'cost', 'trace']) {
     const button = $(`#usage-view-tabs [data-usage-view="${view}"]`);
@@ -291,13 +251,12 @@ function selectUsageView(view) {
 }
 function selectBot(id) {
   botScope = id || '';
-  ctx.highlightBot(botScope); ctx.renderTeam();
-  if (ctx.sidebar?.classList.contains('mobile-open') && typeof closeMobile === 'function') closeMobile();
+  ctx.highlightBot(botScope);
   writeCurrentRoute('');
   applyRoute(ctx.route, { forceScope: true });
 }
 function loadConversation(id, botId) {
-  const parts = typeof convParts === 'function' ? convParts(id) : null;
+  const parts = convParts(id);
   if (parts?.kind === 'group') {
     void ctx.navigate('chat', { search: '?g=' + encodeURIComponent(parts.group_id), hash: '' });
     return;
@@ -369,7 +328,6 @@ function ensureOverviewData(force = false) {
 }
 function setView(mode, restore = false) {
   viewMode = mode;
-  $('#usage-header-controls').hidden = mode !== 'overview';
   $('#usage-overview').hidden = mode !== 'overview';
   $('#turn-detail-view').hidden = mode !== 'detail';
   const scroller = $('#usage-scroll');
@@ -388,14 +346,14 @@ function botContributionHtml(detail) {
   const contribution = Array.isArray(detail.bot_breakdown)
     ? detail.bot_breakdown.find(entry => entry.bot_id === botScope) : null;
   const name = botDisplayName(botScope);
-  if (!contribution) return `<section class="panel own-contribution"><h2 class="panel-title">Đóng góp của ${escapeHTML(name)}</h2><p class="card-copy">Không có phần đóng góp được ghi nhận cho bot này.</p></section>`;
+  if (!contribution) return `<section class="paper-card"><h2 class="card-title">Đóng góp của ${escapeHTML(name)}</h2><p class="card-copy">Không có phần đóng góp được ghi nhận cho bot này.</p></section>`;
   const metrics = [
     ['Gọi model', fmtInt(contribution.requests)], ['Gọi tool', fmtInt(contribution.tool_calls)],
     ['Input (gồm Cache)', fmtInt(contribution.prompt_tokens)], ['Cache read', fmtInt(contribution.cached_tokens)],
     ['Output', fmtInt(contribution.completion_tokens)], ['Tổng token', fmtInt(contribution.total_tokens)],
     ['Chi phí đã ghi nhận', fmtCost(contribution.cost_usd)], ['Độ trễ', fmtDur(contribution.latency_ms)],
   ];
-  return `<section class="panel own-contribution"><h2 class="panel-title">Đóng góp của ${escapeHTML(name)}</h2><ul class="meta-list">${metrics.map(([label, value]) => `<li><span>${label}</span><strong>${value}</strong></li>`).join('')}</ul></section>`;
+  return `<section class="paper-card"><h2 class="card-title">Đóng góp của ${escapeHTML(name)}</h2><ul class="fact-list">${metrics.map(([label, value]) => `<li><span>${label}</span><strong>${value}</strong></li>`).join('')}</ul></section>`;
 }
 function renderDetail() {
   const status = $('#detail-status'), message = $('#detail-status-text'), retry = $('#detail-retry'), body = $('#detail-body');
@@ -407,7 +365,7 @@ function renderDetail() {
   }
   status.hidden = true; retry.hidden = true; message.textContent = '';
   body.innerHTML = detailLoading ? '<p class="status-line">Đang đọc lượt…</p>'
-    : detailData ? (botScope ? `<p class="detail-context-note">Ngữ cảnh dưới đây là toàn bộ lượt và có thể chứa hoạt động của bot khác.</p>${botContributionHtml(detailData)}<div class="full-turn-context">${window.ThycaTraceDetail.render(detailData)}</div>` : window.ThycaTraceDetail.render(detailData)) : '';
+    : detailData ? (botScope ? `<p class="page-muted">Ngữ cảnh dưới đây là toàn bộ lượt và có thể chứa hoạt động của bot khác.</p>${botContributionHtml(detailData)}${window.ThycaTraceDetail.render(detailData)}` : window.ThycaTraceDetail.render(detailData)) : '';
 }
 async function loadDetail(ref, turn, force = false) {
   const sid = ref.kind === 'dm' ? dmKey(ref.bot_id) : groupKey(ref.group_id);
@@ -445,7 +403,7 @@ function applyRoute(route, { force = false } = {}) {
     route = ctx.route; routeKey = route.search + route.hash;
   }
   routeKey = route.search + route.hash;
-  ctx.highlightBot(botScope); ctx.renderTeam();
+  ctx.highlightBot(botScope);
   if (selected && !(wasDetail && priorBot !== botScope)) {
     if (!wasDetail) {
       overviewScroll = $('#usage-scroll').scrollTop;
@@ -841,7 +799,7 @@ function renderSeriesLegend(box, { group, metricField, series, total, formatValu
     const pctHtml = pct !== '—' ? `<span class="legend-pct">${pct}</span>` : '';
     const note = seriesLegendNote(item, group, metricField);
     const tip = seriesLegendTip(item, group, metricField);
-    const inner = `<i class="legend-swatch" style="background:${item.color}"></i><span class="legend-body"><span class="legend-top"><span class="legend-label">${escapeHTML(item.label)}</span><span class="legend-value"><strong>${val}</strong>${pctHtml}</span></span>${note ? `<span class="legend-note">${escapeHTML(note)}</span>` : ''}</span>`;
+    const inner = `<i class="legend-swatch" style="background:${item.color}"></i>${item.bot ? avatar(item.bot, 'idle', 'size-sm expression-preview') : ''}<span class="legend-body"><span class="legend-top"><span class="legend-label">${escapeHTML(item.label)}</span><span class="legend-value"><strong>${val}</strong>${pctHtml}</span></span>${note ? `<span class="legend-note">${escapeHTML(note)}</span>` : ''}</span>`;
     if (item.clickable && item.bot) {
       return `<button type="button" class="legend-item legend-bot-btn" data-action="select-bot" data-bot-id="${escapeHTML(item.bot.id)}" data-series-key="${escapeHTML(item.key)}" title="${escapeHTML(tip)}" aria-label="Xem sử dụng của ${escapeHTML(item.bot.name)}">${inner}</button>`;
     }
@@ -1127,11 +1085,8 @@ function queryInput() {
   }, 350);
 }
 function buildPage() {
-  const dashTpl = document.querySelector('template#tpl-dashboard');
-  $('.workspace').insertAdjacentHTML('beforeend', dashTpl ? dashTpl.innerHTML : '');
-  $('#usage-scope-card').addEventListener('click', event => {
-    if (event.target?.closest?.('#scope-clear, .bot-scope-clear')) selectBot('');
-  });
+  root.insertAdjacentHTML('beforeend', document.querySelector('#tpl-dashboard').innerHTML);
+  $('#usage-scope').onclick = event => { if (event.target.closest('button')) selectBot(''); };
   $$('.range-presets .chip').forEach(button => button.onclick = () => setPreset(button.dataset.preset));
   $('#usage-view-tabs').onclick = event => {
     const button = event.target.closest('[data-usage-view]');
@@ -1171,14 +1126,14 @@ async function boot() {
   readRoute(ctx.route, true);
   routeKey = ctx.route.search + ctx.route.hash;
   try { await ctx.shellReady; } catch (err) { toast('Không tải được đội bot: ' + (err.message || '')); }
-  ctx.highlightBot(botScope); ctx.renderTeam(); updateScopeChip();
+  ctx.highlightBot(botScope); updateScopeChip();
   const selected = parseDetailRoute(ctx.route);
   if (selected) { setView('detail'); void loadDetail(selected, selected.turn); }
   else { setView('overview'); ensureOverviewData(false); }
 }
 const ready = boot();
 return { ready, selectBot, loadConversation,
-  sidebarLabel(id, name, status) { return `Xem sử dụng của ${name}`; },
+  actionLabel: (_id, name) => `Xem sử dụng của ${name}`,
   onEnter() {
     if (viewMode === 'overview') ensureOverviewData(false);
   },

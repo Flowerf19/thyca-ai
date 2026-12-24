@@ -7,7 +7,7 @@
   let setupState = 'checking', setupGeneration = 0, startupRoute = null, startupReturn = null;
   let lastVaultStatus = null, vaultUiBound = false;
   const chatWorkspace = document.querySelector('#chat-workspace');
-  if (chatWorkspace) { chatWorkspace.hidden = true; chatWorkspace.inert = true; chatWorkspace.setAttribute('aria-hidden', 'true'); }
+  chatWorkspace.inert = true; chatWorkspace.setAttribute('aria-hidden', 'true');
   const PAGE_IDS = ['chat', 'memories', 'profile', 'provider', 'dashboard'];
   const validPage = id => PAGE_IDS.includes(id);
 
@@ -106,16 +106,11 @@
   function setNavigationLock() {
     const locked = setupState !== 'ready';
     document.documentElement.dataset.setupState = setupState;
-    const sidebar = document.querySelector('#chat-sidebar'), rightSidebar = document.querySelector('#chat-sidebar-right'), menu = document.querySelector('.menu-button');
-    const navToggle = document.querySelector('#nav-toggle'), navSidebar = document.querySelector('#nav-sidebar');
-    if (locked && (sidebar?.classList.contains('mobile-open') || navSidebar?.classList.contains('mobile-open')) && typeof closeMobile === 'function') closeMobile(true);
-    const isNarrow = matchMedia('(max-width:850px)').matches;
-    if (sidebar) sidebar.inert = locked || (isNarrow && !sidebar.classList.contains('mobile-open'));
-    if (rightSidebar) rightSidebar.inert = locked || isNarrow || document.querySelector('.notebook-shell')?.dataset?.rightWing !== 'true';
-    if (menu) menu.disabled = locked;
-    if (navToggle) navToggle.disabled = locked;
-    if (navSidebar) navSidebar.inert = locked || !navSidebar.classList.contains('mobile-open');
-    if (typeof syncSidebarChrome === 'function') syncSidebarChrome();
+    $('#team-open').disabled = locked;
+    $('#menu-open').disabled = locked;
+    $('#group-chips').inert = locked;
+    $('#dock').inert = locked;
+    if (locked) $('#menu').hidePopover();
     for (const link of document.querySelectorAll('[data-page-link]')) {
       const allowLink = !locked || (setupState !== 'vault_locked' && link.dataset.pageLink === 'provider');
       if (!allowLink) {
@@ -130,12 +125,9 @@
         }
       }
     }
-    const vaultBtn = document.querySelector('#vault-open-btn');
-    if (vaultBtn) {
-      const showBtn = Boolean(lastVaultStatus && !lastVaultStatus.locked && setupState !== 'vault_locked');
-      vaultBtn.hidden = !showBtn;
-      vaultBtn.dataset.defaultPass = String(Boolean(lastVaultStatus?.isDefaultPassphrase));
-    }
+    const vaultBtn = $('#vault-open-btn');
+    vaultBtn.hidden = !lastVaultStatus || lastVaultStatus.locked || setupState === 'vault_locked';
+    vaultBtn.dataset.defaultPass = String(Boolean(lastVaultStatus?.isDefaultPassphrase));
   }
   setNavigationLock();
   function renderSetupNotice() {
@@ -198,25 +190,8 @@
     }
     return navigate('provider', next, { replace: true, force: true });
   }
-  const GATE_MASCOT_BOT = { id: 'thyca', name: 'thyca', system: true, avatar: 'sun', planet: 'sun', state: 'idle', ringEnabled: false, moonsEnabled: false };
-  function syncGateMascot(expr = 'idle') {
-    const hostEl = document.querySelector('#vault-gate-mascot');
-    if (!hostEl) return;
-    let svg = hostEl.querySelector('svg.solar-avatar');
-    if (!svg && typeof avatar === 'function') {
-      hostEl.innerHTML = avatar(GATE_MASCOT_BOT, expr, 'expression-preview');
-      svg = hostEl.querySelector('svg.solar-avatar');
-      if (svg) svg.dataset.gateExpr = expr;
-      return;
-    }
-    if (!svg || svg.dataset.gateExpr === expr) return;
-    if (window.SolarAvatarComposer?.applyExpressionToSvg) {
-      try {
-        window.SolarAvatarComposer.applyExpressionToSvg(svg, 'sun', expr);
-        svg.dataset.gateExpr = expr;
-      } catch {}
-    }
-  }
+  const gateMascot = $('#vault-gate-mascot');
+  function syncGateMascot(mood = 'idle') { gateMascot.dataset.expression = mood; }
   function triggerGateShake() {
     const card = document.querySelector('.vault-gate-card');
     if (!card) return;
@@ -229,13 +204,13 @@
     if (!gate) return;
     const locked = setupState === 'vault_locked' && Boolean(vaultInfo?.locked);
     gate.hidden = !locked;
+    $('#app').inert = locked;
     if (!locked) {
       const input = document.querySelector('#vault-passphrase');
       if (input) input.value = '';
       const errEl = document.querySelector('#vault-unlock-error');
       if (errEl) { errEl.hidden = true; errEl.textContent = ''; }
       syncGateMascot('idle');
-      if (typeof syncSolarMotionPause === 'function') syncSolarMotionPause();
       return;
     }
     for (const item of pages.values()) setWorkspace(item, false);
@@ -243,7 +218,6 @@
     const defaultHint = document.querySelector('#vault-default-hint');
     if (defaultHint) defaultHint.hidden = !vaultInfo.isDefaultPassphrase;
     syncGateMascot('idle');
-    if (typeof syncSolarMotionPause === 'function') syncSolarMotionPause();
     const input = document.querySelector('#vault-passphrase');
     if (input) { input.value = ''; input.focus(); }
   }
@@ -258,20 +232,12 @@
   function bindVaultUi() {
     if (vaultUiBound) return;
     vaultUiBound = true;
-    const gateThemeBtn = document.querySelector('#vault-gate-theme-toggle');
-    if (gateThemeBtn) {
-      gateThemeBtn.addEventListener('click', () => {
-        if (typeof setPrefs === 'function') {
-          setPrefs({ theme: document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark' });
-        }
-      });
-    }
     const toggleBtn = document.querySelector('#vault-passphrase-toggle');
     const passInput = document.querySelector('#vault-passphrase');
     const updateMascotForInput = () => {
       if (!passInput) return;
       if (passInput.type === 'text') { syncGateMascot('confused'); return; }
-      syncGateMascot(passInput.value ? 'sleep' : 'idle');
+      syncGateMascot(passInput.value ? 'offline' : 'idle');
     };
     if (passInput) {
       passInput.addEventListener('input', updateMascotForInput);
@@ -358,14 +324,10 @@
     wireReset('#vault-dialog-reset-input', '#vault-dialog-reset-btn', '#vault-dialog-reset-error', vaultDialog);
     const openBtn = document.querySelector('#vault-open-btn');
     if (openBtn && vaultDialog) {
-      vaultDialog.addEventListener('close', () => {
-        if (typeof syncSolarMotionPause === 'function') syncSolarMotionPause();
-      });
       openBtn.addEventListener('click', async () => {
         try { lastVaultStatus = await getJson('/api/vault/status'); } catch {}
         syncVaultDialog(lastVaultStatus);
         vaultDialog.showModal();
-        if (typeof syncSolarMotionPause === 'function') syncSolarMotionPause();
       });
     }
     const lockBtn = document.querySelector('#vault-lock-now');
@@ -539,18 +501,6 @@
     if (shared) shared.media = 'all';
     pageStyle.media = 'all';
     document.body.dataset.activePage = page;
-    const navTitle = document.querySelector('#team-nav-title');
-    if (navTitle) {
-      if (['dashboard', 'memories', 'profile'].includes(page)) {
-        navTitle.setAttribute('role', 'button');
-        navTitle.tabIndex = 0;
-        navTitle.title = 'Xem tất cả / chung';
-      } else {
-        navTitle.removeAttribute('role');
-        navTitle.removeAttribute('tabindex');
-        navTitle.removeAttribute('title');
-      }
-    }
   }
   function syncNavChrome(entry) {
     const page = entry.page;
@@ -559,7 +509,6 @@
       link.classList.toggle('is-current', active);
       if (active) {
         link.setAttribute('aria-current', 'page');
-        link.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       } else link.removeAttribute('aria-current');
     }
   }
@@ -570,7 +519,6 @@
       $: (s, base = view) => base.querySelector(s),
       $$: (s, base = view) => [...base.querySelectorAll(s)],
       route: { page, search: '', hash: '' },
-      sidebar: document.querySelector('#chat-sidebar'),
       shellReady,
       navigate(pageId, parts = {}, options = {}) { return navigate(pageId, parts, options); },
       updateRoute(parts = {}) {
@@ -592,8 +540,7 @@
         if (page === 'dashboard' && origin && origin.search === fallback.search) return history.back();
         return navigate(fallback.page, fallback, { replace: true });
       },
-      highlightBot(id) { const entry = pages.get(page); if (entry) entry.highlighted = id && getBot(id) ? id : ''; if (current?.page === page) renderTeam(); },
-      renderTeam() { if (current?.page === page) renderTeam(); },
+      highlightBot(id) { pages.get(page).highlighted = getBot(id) ? id : ''; if (current?.page === page) updateCards(); },
       isActive() { return current?.page === page; },
       onRoute(listener) { listeners.add(listener); return () => listeners.delete(listener); },
       listeners,
@@ -657,7 +604,6 @@
     if (!sameRoute || replace || Object.hasOwn(options, 'returnTo')) historyWrite(replace ? 'replaceState' : 'pushState', historyState(next, returnMarker));
     if (pageChanged) {
       for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
-      if (typeof closeMobile === 'function') closeMobile();
       previous?.controller?.onLeave?.();
     }
     const ticket = ++generation;
@@ -677,12 +623,8 @@
     }
     entry.ctx.route = { ...next };
     const applyShellChrome = () => {
-      const shell = document.querySelector('.notebook-shell');
-      if (shell) {
-        for (const id of pages.keys()) shell.classList.remove(`${id}-shell`);
-        shell.classList.add(`${page}-shell`);
-        shell.setAttribute('aria-label', `Thyca — ${entry.title}`);
-      }
+      for (const id of pages.keys()) host.classList.toggle(`${id}-shell`, id === page);
+      host.setAttribute('aria-label', `Thyca — ${entry.title}`);
       activateStyles(entry);
     };
     try { await preloadStyles(entry, ticket); }
@@ -714,8 +656,7 @@
       for (const item of pages.values()) setWorkspace(item, item === entry);
       if (destinationRouteChanged) entry.controller?.onRoute?.(entry.ctx.route);
       entry.controller?.onEnter?.(entry.ctx.route);
-      if (typeof syncSidebarCards === 'function') syncSidebarCards();
-      else renderTeam();
+      syncTeamCards();
       syncNavChrome(entry);
       document.title = `Thyca — ${entry.title}`;
     };
@@ -786,7 +727,7 @@
       if (current?.page !== 'chat') return current?.highlighted ?? '';
       return typeof currentConversation === 'string' && currentConversation.startsWith('group:') ? '' : selectedBot;
     },
-    sidebarLabel(id, name, status) { return current?.controller?.sidebarLabel?.(id, name, status) || `Trò chuyện với ${name} · ${status}`; },
+    actionLabel(id, name, status) { return current?.controller?.actionLabel?.(id, name, status) || `Trò chuyện với ${name} · ${status}`; },
     get shellReady() { return shellReady; },
     setupState() { return setupState; },
   };

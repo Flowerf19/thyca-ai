@@ -44,7 +44,7 @@
   const botName = id => { const b = botFor(id); return b ? b.name : (id || '—'); };
   const botSeal = id => {
     const b = botFor(id);
-    return b ? avatar(b, b.state, 'expression-preview') : '';
+    return b ? avatar(b, 'idle', 'size-sm expression-preview') : '';
   };
   const turnBotIds = t => {
     const ids = [];
@@ -55,7 +55,7 @@
   };
   function statusChip(status) {
     const [label, cls] = STATUS_META[status] || [status || 'không rõ', ''];
-    return `<span class="tl-chip ${cls}">${escapeHTML(label)}</span>`;
+    return `<span class="tag ${cls}">${escapeHTML(label)}</span>`;
   }
 
   const isSyntheticStop = m => {
@@ -112,7 +112,7 @@
       ? `<pre class="tl-code${resErr ? ' tl-code-err' : ''}">${escapeHTML(String(res.content ?? '')) || '(trống)'}</pre>`
       : '<p class="tl-step-meta">Chưa ghi nhận output.</p>';
     return `<li class="tl-step${flags.length ? ' s-error' : ''}"><span class="tl-step-num">${String(n).padStart(2, '0')}</span>
-      <div><p class="tl-step-title">${escapeHTML(name)}${flags.map(f => ` <span class="tl-step-flag">${escapeHTML(f)}</span>`).join('')}</p>
+      <div><p class="tl-step-title">${escapeHTML(name)}${flags.map(f => ` <span class="tag s-error">${escapeHTML(f)}</span>`).join('')}</p>
       ${metaBits.length ? `<p class="tl-step-meta">${escapeHTML(metaBits.join(' · '))}</p>` : ''}
       <details class="tl-step-data"><summary>Tham số &amp; kết quả</summary>
         <p class="tl-io-label">Input</p><pre class="tl-code">${escapeHTML(safeJson(call.arguments ?? {}))}</pre>
@@ -123,7 +123,7 @@
   function orphanStepHtml(n, m, time) {
     const resErr = !!(m.meta && m.meta.is_error === true);
     return `<li class="tl-step${resErr ? ' s-error' : ''}"><span class="tl-step-num">${String(n).padStart(2, '0')}</span>
-      <div><p class="tl-step-title">Kết quả tool${resErr ? ' <span class="tl-step-flag">Thực thi lỗi</span>' : ''}</p>
+      <div><p class="tl-step-title">Kết quả tool${resErr ? ' <span class="tag s-error">Thực thi lỗi</span>' : ''}</p>
       <p class="tl-step-meta">${escapeHTML([m.tool_call_id ? 'call ' + m.tool_call_id : '', time].filter(Boolean).join(' · '))}</p>
       <p class="tl-io-label">Output</p>
       <pre class="tl-code${resErr ? ' tl-code-err' : ''}">${escapeHTML(String(m.content ?? '')) || '(trống)'}</pre></div></li>`;
@@ -204,10 +204,10 @@
     const err = d.error && (d.error.message || d.error.code)
       ? `<p class="tl-error-line"><b>Lỗi${d.error.code ? ' · ' + escapeHTML(d.error.code) : ''}</b>${escapeHTML(d.error.message || '')}</p>`
       : '';
-    return `<article class="paper-card tl-detail-head">
-      <div class="eyebrow">Lượt #${d.turn_index} ${statusChip(d.status)}</div>
-      <h2 class="tl-detail-title">${escapeHTML(d.title || convLabel)}</h2>
-      <ul class="meta-list tl-detail-meta">${rows.map(([k, v]) => `<li><span>${k}</span><span>${v}</span></li>`).join('')}</ul>
+    return `<article class="paper-card">
+      <p class="tl-detail-line">Lượt #${d.turn_index} ${statusChip(d.status)}</p>
+      <h2>${escapeHTML(d.title || convLabel)}</h2>
+      <ul class="fact-list">${rows.map(([k, v]) => `<li><span>${k}</span><span>${v}</span></li>`).join('')}</ul>
       ${err}
     </article>`;
   }

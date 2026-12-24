@@ -29,12 +29,12 @@ function selectCanonical(files) {
     .sort((a, b) => (CANONICAL_ORDER[a.name] ?? 9) - (CANONICAL_ORDER[b.name] ?? 9) || a.name.localeCompare(b.name));
 }
 
-const profileTemplate = document.querySelector('template#tpl-profile');
-root.insertAdjacentHTML('beforeend', profileTemplate ? profileTemplate.innerHTML : '');
+root.insertAdjacentHTML('beforeend', document.querySelector('#tpl-profile').innerHTML);
 
 const el = {
   root: $('#profile-root'),
   title: $('#profile-title'),
+  actions: $('#profile-actions'),
   status: $('#profile-status'),
 };
 const state = {
@@ -309,27 +309,25 @@ function botFieldsHtml(modelId, thinking, effective, limitValues, advOpen) {
   const limitsHtml = botLimitDefs.map(item => {
     const val = limitValues?.[item.key] ?? '';
     const placeholder = botEffectiveLimitFallback(item.key, effective);
-    return `<label class="field" for="bot-limit-${item.key}"><span class="field-label-row"><span>${escapeHTML(item.label)}</span><small class="field-range">${item.min} – ${item.max}</small></span><input id="bot-limit-${item.key}" type="number" step="1" min="${item.min}" max="${item.max}" inputmode="numeric" value="${escapeHTML(val)}" placeholder="${escapeHTML(placeholder)}"></label>`;
+    return `<label class="field" for="bot-limit-${item.key}"><span class="bot-model-meta"><span>${escapeHTML(item.label)}</span><small>${item.min} – ${item.max}</small></span><input id="bot-limit-${item.key}" type="number" step="1" min="${item.min}" max="${item.max}" inputmode="numeric" value="${escapeHTML(val)}" placeholder="${escapeHTML(placeholder)}"></label>`;
   }).join('');
   return `
-   <div class="profile-bot-fields">
     <label class="field" for="bot-model"><span>Model</span>
      <select id="bot-model">${list.map(id => `<option value="${escapeHTML(id)}"${id === modelId ? ' selected' : ''}>${escapeHTML(botModelLabel(id) + (!known && id === modelId ? ' (không còn trong danh mục)' : ''))}</option>`).join('')}</select></label>
     <label class="field" for="bot-thinking"><span>Mức suy luận</span>
      <select id="bot-thinking"><option value="">Theo model/provider</option>${choices.map(c => `<option value="${escapeHTML(c)}"${String(thinking) === String(c) ? ' selected' : ''}>${escapeHTML(c)}</option>`).join('')}</select></label>
-   </div>
    <p class="field-hint" id="bot-model-notice"${known ? ' hidden' : ''}>${known ? '' : 'Model đã lưu không còn trong danh mục — chọn model khác rồi lưu.'}</p>
    <div class="bot-model-meta">
-    <span class="bot-provider-line" id="bot-provider-preview">${escapeHTML(initProviderLine)}</span>
-    <span class="bot-effective" id="bot-effective"${showEffective ? '' : ' hidden'}>${escapeHTML(effectiveText)}</span>
+    <span id="bot-provider-preview">${escapeHTML(initProviderLine)}</span>
+    <span id="bot-effective"${showEffective ? '' : ' hidden'}>${escapeHTML(effectiveText)}</span>
    </div>
-   <details class="profile-bot-advanced" id="bot-advanced"${advOpen ? ' open' : ''}>
-    <summary class="profile-adv-toggle"><span>Nâng cao</span><span class="profile-adv-badge" id="bot-limits-badge" data-custom="${custom}">${custom ? 'Tự cấu hình' : 'Mặc định'}</span></summary>
-    <div class="profile-limits-body">
-     <div class="profile-limits-grid" id="bot-limits-fields">${limitsHtml}</div>
-     <div class="profile-limits-foot">
-      <span class="profile-limits-note">Để trống để dùng mặc định hệ thống.</span>
-      <button type="button" class="quiet-button profile-limits-reset" id="bot-limits-reset"${custom ? '' : ' hidden'}>Dùng mặc định</button>
+   <details class="fold" id="bot-advanced"${advOpen ? ' open' : ''}>
+    <summary>${icon('chevron')}<span class="fold-title">Nâng cao</span><span class="tag" id="bot-limits-badge" data-custom="${custom}">${custom ? 'Tự cấu hình' : 'Mặc định'}</span></summary>
+    <div class="fold-body">
+     <div class="profile-form" id="bot-limits-fields">${limitsHtml}</div>
+     <div class="fold-foot">
+      <span class="page-muted">Để trống để dùng mặc định hệ thống.</span>
+      <button type="button" class="quiet-button" id="bot-limits-reset"${custom ? '' : ' hidden'}>Dùng mặc định</button>
      </div>
     </div>
    </details>`;
@@ -568,8 +566,6 @@ async function submitBotSettings() {
     if (live) {
       live.model = data.model;
       live.limits = data.limits;
-      ctx.renderTeam();
-      if (typeof renderHeaderBots === 'function') renderHeaderBots();
     }
     window.dispatchEvent(new CustomEvent('thyca:bot-settings-saved', { detail: { botId: id, model: data.model, limits: data.limits, effective: data.effective } }));
     if (seq !== botCfg.seq || state.tab !== id) return;
@@ -604,16 +600,12 @@ async function submitBotSettings() {
   }
 }
 
-function openBotStudio(id) {
-  if (typeof openExpressionStudio === 'function') openExpressionStudio(id);
-}
-
 function paintEditPreview() {
   const preview = $('#edit-preview'), meta = $('#edit-meta'), dirty = $('#edit-dirty');
   if (preview) {
     preview.innerHTML = state.editDraft.trim()
       ? contentHtml(state.editDraft)
-      : '<p class="profile-preview-empty">Nội dung đang trống.</p>';
+      : '<p class="page-muted">Nội dung đang trống.</p>';
   }
   if (meta) {
     const lines = state.editDraft ? state.editDraft.split(/\r?\n/).length : 0;
@@ -710,13 +702,13 @@ function renderEditCard(file) {
   const modeButton = (mode, label) => `<button type="button" class="chip" data-edit-mode="${mode}" aria-pressed="${state.editMode === mode}">${label}</button>`;
   return `<section class="paper-card profile-doc" data-editing="true" id="file-${escapeHTML(file.name)}" aria-label="${escapeHTML(file.name)}">
     <div class="profile-doc-head">
-      <div class="profile-doc-titles">
-        <div class="profile-doc-title-row"><h2 class="card-title">${escapeHTML(file.title)}</h2><code class="profile-file-badge">${escapeHTML(file.name)}</code></div>
-        <p class="card-copy">${escapeHTML(file.description)}</p>
+      <div>
+        <div class="profile-doc-title"><h2>${escapeHTML(file.title)}</h2><code class="tag">${escapeHTML(file.name)}</code></div>
+        <p class="page-muted">${escapeHTML(file.description)}</p>
       </div>
-      <div class="profile-doc-actions">
-        <span class="profile-dirty-badge" id="edit-dirty"${isEditDirty() ? '' : ' hidden'}>Chưa lưu</span>
-        <div class="profile-edit-modes" role="group" aria-label="Chế độ soạn thảo">${modeButton('write', 'Viết')}${modeButton('split', 'Song song')}${modeButton('preview', 'Xem trước')}</div>
+      <div class="page-actions">
+        <span class="tag is-warn" id="edit-dirty"${isEditDirty() ? '' : ' hidden'}>Chưa lưu</span>
+        <div class="chip-list profile-edit-modes" role="group" aria-label="Chế độ soạn thảo">${modeButton('write', 'Viết')}${modeButton('split', 'Song song')}${modeButton('preview', 'Xem trước')}</div>
       </div>
     </div>
     <form class="profile-inline-editor" id="edit-form" data-mode="${escapeHTML(state.editMode)}">
@@ -727,7 +719,7 @@ function renderEditCard(file) {
           <textarea id="edit-content" spellcheck="false"></textarea>
         </div>
         <div class="profile-editor-preview">
-          <div class="profile-preview-kicker">Xem trước</div>
+          <p class="fold-note">Xem trước</p>
           <article class="markdown-body profile-content" id="edit-preview"></article>
         </div>
       </div>
@@ -742,7 +734,7 @@ function renderEditCard(file) {
 }
 
 function renderSectionEditorForm(isNew) {
-  return `<form class="profile-section-form" id="section-edit-form">
+  return `<form class="profile-form" id="section-edit-form">
     <label class="field">
       <span>Tên mục</span>
       <input id="section-edit-title" type="text" autocomplete="off" placeholder="Ví dụ: Thói quen làm việc">
@@ -752,7 +744,7 @@ function renderSectionEditorForm(isNew) {
       <textarea id="section-edit-body" spellcheck="false" placeholder="Ghi ý chính dạng gạch đầu dòng hoặc đoạn ngắn..."></textarea>
     </label>
     <p class="page-status" id="section-edit-status" role="status" hidden></p>
-    <div class="profile-section-footer">
+    <div class="profile-editor-footer">
       <button class="primary-action" type="submit" id="section-edit-save">${isNew ? 'Thêm mục' : 'Lưu mục'}</button>
       <button class="quiet-button" type="button" id="section-edit-cancel">Hủy</button>
       <span class="profile-editor-hint">Ctrl+S lưu</span>
@@ -762,27 +754,25 @@ function renderSectionEditorForm(isNew) {
 
 function renderSectionCard(sec, isEditingSection) {
   if (isEditingSection) {
-    return `<article class="profile-section-card" data-editing="true" data-section-index="${sec.index}">
-      <div class="profile-section-edit-head">
-        <h3 class="profile-section-title">${escapeHTML(sec.title)}</h3>
-      </div>
+    return `<article class="profile-section-edit" data-editing="true" data-section-index="${sec.index}">
+      <h3>${escapeHTML(sec.title)}</h3>
       ${renderSectionEditorForm(false)}
     </article>`;
   }
   const hasVisible = hasVisibleMarkdown(sec.editBody);
   const isOpen = state.openSections.has(sec.index);
-  return `<details class="profile-section-card"${hasVisible ? '' : ' data-empty="true"'} data-section-index="${sec.index}"${isOpen ? ' open' : ''}>
-    <summary class="profile-section-head">
-      <span class="profile-section-caret" aria-hidden="true">${icon('chevron')}</span>
-      <h3 class="profile-section-title">${escapeHTML(sec.title)}</h3>
-      ${hasVisible ? '' : '<span class="profile-section-tag">Trống</span>'}
+  return `<details class="fold"${hasVisible ? '' : ' data-empty="true"'} data-section-index="${sec.index}"${isOpen ? ' open' : ''}>
+    <summary>
+      ${icon('chevron')}
+      <h3 class="fold-title">${escapeHTML(sec.title)}</h3>
+      ${hasVisible ? '' : '<span class="fold-note">Trống</span>'}
     </summary>
-    <div class="profile-section-content">
+    <div class="fold-body">
       ${hasVisible
-        ? `<div class="markdown-body profile-section-body">${contentHtml(sec.editBody)}</div>`
-        : '<p class="profile-section-empty">Chưa có nội dung — nhấn Sửa để điền.</p>'}
-      <div class="profile-section-foot">
-        <button class="quiet-button profile-section-btn" type="button" data-edit-section="${sec.index}"${state.busy ? ' disabled' : ''}>Sửa</button>
+        ? `<div class="markdown-body">${contentHtml(sec.editBody)}</div>`
+        : '<p class="page-muted">Chưa có nội dung — nhấn Sửa để điền.</p>'}
+      <div class="fold-foot">
+        <button class="quiet-button" type="button" data-edit-section="${sec.index}"${state.busy ? ' disabled' : ''}>Sửa</button>
       </div>
     </div>
   </details>`;
@@ -820,10 +810,10 @@ function renderShared() {
     return;
   }
   state.doc = file.name;
-  const tabsHtml = `<div class="profile-doc-tabs" id="profile-doc-tabs" role="tablist" aria-label="Tài liệu hồ sơ">${
+  const tabsHtml = `<div class="chip-list profile-doc-tabs" id="profile-doc-tabs" role="tablist" aria-label="Tài liệu hồ sơ">${
     state.files.map(item => {
       const active = item.name === file.name;
-      return `<button type="button" class="profile-doc-tab" role="tab" data-doc="${escapeHTML(item.name)}" title="${escapeHTML(item.name)}" aria-selected="${active}" data-active="${active}"><span>${escapeHTML(item.tab)}</span></button>`;
+      return `<button type="button" class="chip" role="tab" data-doc="${escapeHTML(item.name)}" title="${escapeHTML(item.name)}" aria-selected="${active}" data-active="${active}"><span>${escapeHTML(item.tab)}</span></button>`;
     }).join('')
   }</div>`;
 
@@ -846,8 +836,8 @@ function renderShared() {
       ? `<div class="markdown-body profile-doc-intro">${contentHtml(parsed.introBody)}</div>` : '';
     const cardsHtml = parsed.sections.map(sec => renderSectionCard(sec, Boolean(se && se.index === sec.index))).join('');
     const newCardHtml = se && se.index === -1
-      ? `<article class="profile-section-card" data-editing="true" data-section-index="-1">
-           <div class="profile-section-edit-head"><h3 class="profile-section-title">Mục mới</h3></div>
+      ? `<article class="profile-section-edit" data-editing="true" data-section-index="-1">
+           <h3>Mục mới</h3>
            ${renderSectionEditorForm(true)}
          </article>`
       : '';
@@ -856,11 +846,11 @@ function renderShared() {
 
   el.root.innerHTML = `${tabsHtml}<section class="paper-card profile-doc" id="file-${escapeHTML(file.name)}" aria-label="${escapeHTML(file.name)}">
     <div class="profile-doc-head">
-      <div class="profile-doc-titles">
-        <div class="profile-doc-title-row"><h2 class="card-title">${escapeHTML(file.title)}</h2><code class="profile-file-badge">${escapeHTML(file.name)}</code></div>
-        <p class="card-copy">${escapeHTML(file.description)}</p>
+      <div>
+        <div class="profile-doc-title"><h2>${escapeHTML(file.title)}</h2><code class="tag">${escapeHTML(file.name)}</code></div>
+        <p class="page-muted">${escapeHTML(file.description)}</p>
       </div>
-      <div class="profile-doc-actions">
+      <div class="page-actions">
         <button class="quiet-button" data-add-section="${escapeHTML(file.name)}" type="button"${state.busy ? ' disabled' : ''}>+ Thêm mục</button>
         <button class="quiet-button" data-edit="${escapeHTML(file.name)}" type="button"${state.busy ? ' disabled' : ''}>Sửa toàn file</button>
       </div>
@@ -898,8 +888,8 @@ function renderBotKeysBody(botId) {
   if (!data) {
     if (countEl) countEl.textContent = '';
     host.innerHTML = botVault.error
-      ? `<p class="profile-section-empty">${escapeHTML(botVault.error)}</p>`
-      : '<p class="profile-section-empty">Đang tải danh sách chìa khóa…</p>';
+      ? `<p class="page-muted">${escapeHTML(botVault.error)}</p>`
+      : '<p class="page-muted">Đang tải danh sách chìa khóa…</p>';
     return;
   }
   const owned = Array.isArray(data.owned) ? data.owned : [];
@@ -910,53 +900,53 @@ function renderBotKeysBody(botId) {
     ? owned.map(item => {
         const grants = Array.isArray(item.grants) ? item.grants : [];
         const grantsHtml = grants.length
-          ? `<ul class="bot-grant-list">${grants.map(g => `<li><span>Chia sẻ cho <strong>${escapeHTML(g.grantee_bot_id)}</strong> · <code>${escapeHTML((g.targets || []).join(', '))}</code></span><button type="button" class="quiet-button profile-section-btn" data-revoke-grant data-key-id="${escapeHTML(item.key_id)}" data-grantee-id="${escapeHTML(g.grantee_bot_id)}">Thu hồi</button></li>`).join('')}</ul>`
+          ? `<ul class="bot-grant-list">${grants.map(g => `<li><span>Chia sẻ cho <strong>${escapeHTML(g.grantee_bot_id)}</strong> · <code>${escapeHTML((g.targets || []).join(', '))}</code></span><button type="button" class="quiet-button" data-revoke-grant data-key-id="${escapeHTML(item.key_id)}" data-grantee-id="${escapeHTML(g.grantee_bot_id)}">Thu hồi</button></li>`).join('')}</ul>`
           : '';
         const shareFormHtml = botVault.shareTargetKey === item.key_id
-          ? `<form class="bot-share-inline" data-bot-share-form data-key-id="${escapeHTML(item.key_id)}" novalidate>
+          ? `<form class="profile-form" data-bot-share-form data-key-id="${escapeHTML(item.key_id)}" novalidate>
               <label class="field"><span>Chia sẻ cho bot</span><select data-share-grantee>${peerBots.map(p => `<option value="${escapeHTML(p.id)}">${escapeHTML(p.name)} (${escapeHTML(p.id)})</option>`).join('')}</select></label>
               <label class="field"><span>Phạm vi (targets)</span><input type="text" data-share-targets value="${escapeHTML((item.targets || []).join(', '))}"></label>
               <label class="field"><span>Thời hạn</span><select data-share-ttl><option value="">Theo khóa gốc</option><option value="3600">1 giờ</option><option value="28800">8 giờ</option><option value="86400">24 giờ</option><option value="604800">7 ngày</option></select></label>
-              <div class="bot-inline-actions"><button type="submit" class="primary-action">Cấp quyền dùng</button><button type="button" class="quiet-button" data-cancel-share>Hủy</button></div>
+              <div class="inline-row"><button type="submit" class="primary-action">Cấp quyền dùng</button><button type="button" class="quiet-button" data-cancel-share>Hủy</button></div>
             </form>`
           : '';
         return `<article class="bot-key-row">
           <div class="bot-key-top">
-            <div class="bot-key-meta"><strong>${escapeHTML(item.label || item.key_id)}</strong><code>${escapeHTML(item.handle)}</code><span class="bot-key-pill">${item.storage === 'ram' ? 'Chỉ RAM' : 'Két mã hóa'}</span>${item.expires_at ? `<span class="bot-key-pill">Hết hạn: ${escapeHTML(item.expires_at.slice(0, 16).replace('T', ' '))}</span>` : ''}</div>
-            <div class="bot-key-actions">${peerBots.length ? `<button type="button" class="quiet-button profile-section-btn" data-open-share="${escapeHTML(item.key_id)}">Chia sẻ</button>` : ''}<button type="button" class="quiet-button profile-section-btn is-danger" data-delete-key="${escapeHTML(item.key_id)}">Xóa</button></div>
+            <div class="inline-row"><strong>${escapeHTML(item.label || item.key_id)}</strong><code>${escapeHTML(item.handle)}</code><span class="tag">${item.storage === 'ram' ? 'Chỉ RAM' : 'Két mã hóa'}</span>${item.expires_at ? `<span class="tag">Hết hạn: ${escapeHTML(item.expires_at.slice(0, 16).replace('T', ' '))}</span>` : ''}</div>
+            <div class="inline-row">${peerBots.length ? `<button type="button" class="quiet-button" data-open-share="${escapeHTML(item.key_id)}">Chia sẻ</button>` : ''}<button type="button" class="quiet-button is-danger" data-delete-key="${escapeHTML(item.key_id)}">Xóa</button></div>
           </div>
-          <div class="bot-key-targets">${(item.targets || []).map(t => `<span class="bot-target-chip">${escapeHTML(t)}</span>`).join('')}</div>
+          <div class="inline-row">${(item.targets || []).map(t => `<span class="tag">${escapeHTML(t)}</span>`).join('')}</div>
           ${grantsHtml}
           ${shareFormHtml}
         </article>`;
       }).join('')
-    : '<p class="profile-section-empty">Bot này chưa sở hữu chìa khóa nào.</p>';
+    : '<p class="page-muted">Bot này chưa sở hữu chìa khóa nào.</p>';
   const sharedHtml = shared.length
-    ? shared.map(item => `<article class="bot-key-row is-shared">
+    ? shared.map(item => `<article class="bot-key-row">
         <div class="bot-key-top">
-          <div class="bot-key-meta"><strong>${escapeHTML(item.label || item.key_id)}</strong><code>${escapeHTML(item.handle)}</code><span class="bot-key-pill">Chủ sở hữu: ${escapeHTML(item.owner_bot_id)}</span><span class="bot-key-pill">Chỉ được dùng</span></div>
+          <div class="inline-row"><strong>${escapeHTML(item.label || item.key_id)}</strong><code>${escapeHTML(item.handle)}</code><span class="tag">Chủ sở hữu: ${escapeHTML(item.owner_bot_id)}</span><span class="tag">Chỉ được dùng</span></div>
         </div>
-        <div class="bot-key-targets">${(item.targets || []).map(t => `<span class="bot-target-chip">${escapeHTML(t)}</span>`).join('')}</div>
+        <div class="inline-row">${(item.targets || []).map(t => `<span class="tag">${escapeHTML(t)}</span>`).join('')}</div>
       </article>`).join('')
-    : '<p class="profile-section-empty">Chưa có chìa khóa nào được chia sẻ cho bot này.</p>';
+    : '<p class="page-muted">Chưa có chìa khóa nào được chia sẻ cho bot này.</p>';
   host.innerHTML = `
-    <div class="bot-keyring-group"><p class="bot-keyring-title">Sở hữu (Owner)</p>${ownedHtml}</div>
-    <div class="bot-keyring-group"><p class="bot-keyring-title">Được chia sẻ (Shared — chỉ được dùng)</p>${sharedHtml}</div>
-    <details class="bot-add-box" id="bot-add-key-box">
-      <summary>+ Thêm hoặc cập nhật chìa khóa</summary>
-      <form class="bot-inline-form" id="bot-add-key-form" novalidate>
+    <div class="bot-keyring"><p class="page-muted">Sở hữu (Owner)</p>${ownedHtml}</div>
+    <div class="bot-keyring"><p class="page-muted">Được chia sẻ (Shared — chỉ được dùng)</p>${sharedHtml}</div>
+    <details class="fold bot-add-box" id="bot-add-key-box">
+      <summary>${icon('chevron')}<span class="fold-title">Thêm hoặc cập nhật chìa khóa</span></summary>
+      <form class="fold-body profile-form" id="bot-add-key-form" novalidate>
         <div class="bot-inline-grid">
           <label class="field"><span>Mã khóa (key_id)</span><input id="bot-key-id" type="text" autocomplete="off" placeholder="discord_token" required></label>
           <label class="field"><span>Tên hiển thị</span><input id="bot-key-label" type="text" autocomplete="off" placeholder="Discord Bot Token"></label>
         </div>
-        <label class="field"><span>Giá trị bí mật</span><div class="bot-secret-row"><input id="bot-key-val" type="password" autocomplete="new-password" placeholder="Dán mã bí mật…" required><button type="button" class="quiet-button profile-section-btn" id="bot-key-val-toggle">Hiện</button></div></label>
+        <label class="field"><span>Giá trị bí mật</span><div class="bot-secret-row"><input id="bot-key-val" type="password" autocomplete="new-password" placeholder="Dán mã bí mật…" required><button type="button" class="quiet-button" id="bot-key-val-toggle">Hiện</button></div></label>
         <label class="field"><span>Phạm vi được phép (targets)</span><input id="bot-key-targets" type="text" autocomplete="off" placeholder="mcp:discord, tool:web_fetch" required></label>
         <div class="bot-inline-grid">
           <label class="field"><span>Nơi lưu</span><select id="bot-key-storage"><option value="vault">Két mã hóa</option><option value="ram">Chỉ RAM tạm thời</option></select></label>
           <label class="field"><span>Thời hạn (TTL)</span><select id="bot-key-ttl"><option value="">Không giới hạn</option><option value="900">15 phút</option><option value="3600">1 giờ</option><option value="28800">8 giờ</option><option value="86400">24 giờ</option><option value="604800">7 ngày</option></select></label>
         </div>
         <p class="page-status" id="bot-key-form-status" role="status" hidden></p>
-        <div class="bot-inline-actions"><button type="submit" class="primary-action" id="bot-key-save-btn">Lưu chìa khóa</button></div>
+        <div class="inline-row"><button type="submit" class="primary-action" id="bot-key-save-btn">Lưu chìa khóa</button></div>
       </form>
     </details>`;
 }
@@ -969,8 +959,8 @@ function renderBotMcpBody(botId) {
   if (!data) {
     if (countEl) countEl.textContent = '';
     host.innerHTML = botVault.error
-      ? `<p class="profile-section-empty">${escapeHTML(botVault.error)}</p>`
-      : '<p class="profile-section-empty">Đang tải cấu hình MCP riêng…</p>';
+      ? `<p class="page-muted">${escapeHTML(botVault.error)}</p>`
+      : '<p class="page-muted">Đang tải cấu hình MCP riêng…</p>';
     return;
   }
   const servers = data.mcpServers && typeof data.mcpServers === 'object' ? data.mcpServers : {};
@@ -987,19 +977,19 @@ function renderBotMcpBody(botId) {
           : '';
         return `<article class="bot-key-row">
           <div class="bot-key-top">
-            <div class="bot-key-meta"><strong>${escapeHTML(name)}</strong><span class="bot-key-pill ${st.cls}">${escapeHTML(st.text)}</span></div>
-            <div class="bot-key-actions"><button type="button" class="quiet-button profile-section-btn is-danger" data-delete-mcp="${escapeHTML(name)}">Xóa</button></div>
+            <div class="inline-row"><strong>${escapeHTML(name)}</strong><span class="tag ${st.cls}">${escapeHTML(st.text)}</span></div>
+            <div class="inline-row"><button type="button" class="quiet-button is-danger" data-delete-mcp="${escapeHTML(name)}">Xóa</button></div>
           </div>
           <div class="bot-mcp-cmd"><code>${escapeHTML([cfg.command, ...(cfg.args || [])].filter(Boolean).join(' '))}</code></div>
           ${envHtml}
         </article>`;
       }).join('')
-    : '<p class="profile-section-empty">Bot này chưa cấu hình MCP riêng.</p>';
+    : '<p class="page-muted">Bot này chưa cấu hình MCP riêng.</p>';
   host.innerHTML = `
     ${rowsHtml}
-    <details class="bot-add-box" id="bot-add-mcp-box">
-      <summary>+ Thêm hoặc sửa MCP riêng</summary>
-      <form class="bot-inline-form" id="bot-add-mcp-form" novalidate>
+    <details class="fold bot-add-box" id="bot-add-mcp-box">
+      <summary>${icon('chevron')}<span class="fold-title">Thêm hoặc sửa MCP riêng</span></summary>
+      <form class="fold-body profile-form" id="bot-add-mcp-form" novalidate>
         <div class="bot-inline-grid">
           <label class="field"><span>Tên MCP</span><input id="bot-mcp-name" type="text" autocomplete="off" placeholder="discord" required></label>
           <label class="field"><span>Lệnh chạy (command)</span><input id="bot-mcp-cmd" type="text" autocomplete="off" placeholder="uvx hoặc python3" required></label>
@@ -1007,7 +997,7 @@ function renderBotMcpBody(botId) {
         <label class="field"><span>Tham số (args — mỗi đối số cách nhau dấu cách hoặc mảng JSON)</span><input id="bot-mcp-args" type="text" autocomplete="off" placeholder="-m thyca_discord_mcp"></label>
         <label class="field"><span>Biến môi trường (JSON object, hỗ trợ {{key:...}})</span><textarea id="bot-mcp-env" rows="3" spellcheck="false" placeholder='{"DISCORD_TOKEN": "{{key:discord_token}}"}'></textarea></label>
         <p class="page-status" id="bot-mcp-form-status" role="status" hidden></p>
-        <div class="bot-inline-actions"><button type="submit" class="primary-action" id="bot-mcp-save-btn">Lưu MCP</button></div>
+        <div class="inline-row"><button type="submit" class="primary-action" id="bot-mcp-save-btn">Lưu MCP</button></div>
       </form>
     </details>`;
 }
@@ -1034,60 +1024,52 @@ async function loadBotSecurity(botId) {
 
 function renderBotDossier(b) {
   const facts = botFacts(b);
-  el.root.innerHTML = `<section class="paper-card profile-bot">
-    <div class="profile-bot-grid">
-      <aside class="profile-bot-aside">
-        <div class="profile-aside-actions">
-          <button class="quiet-button profile-back-shared" type="button" data-action="show-shared">← Hồ sơ chung</button>
-          <button class="quiet-button profile-studio-btn" type="button" id="open-studio" data-action="open-studio">Biểu cảm</button>
+  el.root.innerHTML = `<div class="profile-bot">
+      <aside class="profile-column">
+        <div class="profile-portrait">
+          ${avatar(b, b.state, 'size-xl', { live: true })}
+          <h2>${escapeHTML(b.name)}</h2>
+          ${b.role ? `<p class="profile-bot-role">${escapeHTML(b.role)}</p>` : ''}
+          ${b.description ? `<p class="profile-bot-desc">${escapeHTML(b.description)}</p>` : ''}
+          ${facts.length ? `<ul class="profile-facts">${facts.map(f => `<li class="tag">${escapeHTML(f)}</li>`).join('')}</ul>` : ''}
         </div>
-        <div class="profile-bot-identity">
-          ${avatar(b)}
-          <div class="profile-bot-titles">
-            <h2 class="card-title">${escapeHTML(b.name)}</h2>
-            ${b.role ? `<div class="profile-bot-role">${escapeHTML(b.role)}</div>` : ''}
-          </div>
-        </div>
-        ${b.description ? `<p class="card-copy profile-bot-desc">${escapeHTML(b.description)}</p>` : ''}
-        ${facts.length ? `<ul class="profile-bot-specs">${facts.map(f => `<li><span class="chip profile-spec-item">${escapeHTML(f)}</span></li>`).join('')}</ul>` : ''}
-        <form id="bot-settings-form" class="profile-bot-settings" novalidate aria-label="Cấu hình bot">
-          <div id="bot-settings-fields"><p class="empty-note">Đang tải cài đặt bot…</p></div>
-          <div class="profile-bot-save-row">
+        <form id="bot-settings-form" class="paper-card profile-form" novalidate aria-label="Cấu hình bot">
+          <div class="profile-form" id="bot-settings-fields"><p class="page-muted">Đang tải cài đặt bot…</p></div>
+          <div class="inline-row">
             <button class="primary-action" type="submit" id="save-bot-settings" disabled>Lưu</button>
             <button class="quiet-button" type="button" id="cancel-bot-settings" hidden>Hủy</button>
-            <span class="form-hint" id="bot-settings-hint"></span>
+            <span class="page-muted" id="bot-settings-hint"></span>
           </div>
         </form>
       </aside>
-      <div class="profile-bot-body">
-        <div class="profile-twin-head">
-          <span class="profile-twin-title" title="TWIN.md">Tính cách</span>
-          <span class="profile-readonly">Chỉ đọc — bot tự cập nhật qua chat</span>
+      <div class="profile-column">
+        <section class="paper-card">
+        <div class="profile-doc-head">
+          <h2 title="TWIN.md">Tính cách</h2>
+          <span class="page-muted">Chỉ đọc. Bot tự cập nhật qua chat.</span>
         </div>
         ${b.persona.trim()
           ? `<article class="markdown-body profile-content">${contentHtml(b.persona)}</article>`
           : '<p class="empty-note"><strong>Chưa có persona.</strong>Bot này chưa có mô tả tính cách.</p>'}
-        <div class="profile-bot-panels" id="bot-security-panels">
-          <details class="profile-section-card" id="bot-keys-panel" data-bot-panel="keys"${botVault.openKeys ? ' open' : ''}>
-            <summary class="profile-section-head">
-              <span class="profile-section-caret" aria-hidden="true">${icon('chevron')}</span>
-              <h3 class="profile-section-title">Chìa khóa</h3>
-              <span class="profile-section-tag" id="bot-keys-count"></span>
+        </section>
+          <details class="fold profile-panel" id="bot-keys-panel" data-bot-panel="keys"${botVault.openKeys ? ' open' : ''}>
+            <summary>
+              ${icon('chevron')}
+              <h3 class="fold-title">Chìa khóa</h3>
+              <span class="fold-note" id="bot-keys-count"></span>
             </summary>
-            <div class="profile-section-content" id="bot-keys-body"><p class="profile-section-empty">Đang tải danh sách chìa khóa…</p></div>
+            <div class="fold-body" id="bot-keys-body"><p class="page-muted">Đang tải danh sách chìa khóa…</p></div>
           </details>
-          <details class="profile-section-card" id="bot-mcp-panel" data-bot-panel="mcp"${botVault.openMcp ? ' open' : ''}>
-            <summary class="profile-section-head">
-              <span class="profile-section-caret" aria-hidden="true">${icon('chevron')}</span>
-              <h3 class="profile-section-title">MCP riêng</h3>
-              <span class="profile-section-tag" id="bot-mcp-count"></span>
+          <details class="fold profile-panel" id="bot-mcp-panel" data-bot-panel="mcp"${botVault.openMcp ? ' open' : ''}>
+            <summary>
+              ${icon('chevron')}
+              <h3 class="fold-title">MCP riêng</h3>
+              <span class="fold-note" id="bot-mcp-count"></span>
             </summary>
-            <div class="profile-section-content" id="bot-mcp-body"><p class="profile-section-empty">Đang tải cấu hình MCP riêng…</p></div>
+            <div class="fold-body" id="bot-mcp-body"><p class="page-muted">Đang tải cấu hình MCP riêng…</p></div>
           </details>
-        </div>
       </div>
-    </div>
-  </section>`;
+    </div>`;
   if (!botCatalog) void loadBotCatalog();
   if (botCfg.bot === b.id && (botCfg.settings || botCfg.loading)) {
     const draft = botDrafts.get(b.id) || null;
@@ -1100,18 +1082,16 @@ function renderBotDossier(b) {
 }
 
 function renderUnknownBot(id) {
-  el.root.innerHTML = `<section class="paper-card profile-bot">
-    <div class="profile-bot-bar">
-      <button class="quiet-button profile-back-shared" type="button" data-action="show-shared">← Hồ sơ chung</button>
-    </div>
-    <div class="eyebrow">Không tìm thấy bot</div>
-    <h2 class="card-title">Bot “${escapeHTML(id || '')}” không tồn tại</h2>
-    <p class="card-copy">Bot có thể đã bị xóa — trang không bao giờ hiển thị bot khác thay thế. Chọn một bot trong thanh bên, hoặc về Hồ sơ chung.</p>
-  </section>`;
+  el.root.innerHTML = `<section class="empty-note"><strong>Bot “${escapeHTML(id)}” không tồn tại</strong>Bot có thể đã bị xóa. Chọn một bot trên thanh nhân vật, hoặc về Hồ sơ chung.</section>`;
 }
 
+function renderHead(b) {
+  el.title.textContent = b ? `Hồ sơ của ${b.name}` : state.tab ? 'Không tìm thấy bot' : 'Hồ sơ chung';
+  el.actions.innerHTML = `${state.tab ? `<button class="quiet-button profile-back-shared" type="button" data-action="show-shared">${icon('arrow')}Hồ sơ chung</button>` : ''}${b ? `<button class="quiet-button" type="button" id="open-studio">${icon('spark')}Biểu cảm</button>` : ''}`;
+}
 function renderContent() {
   const b = getBot(state.tab);
+  renderHead(b);
   if (b) renderBotDossier(b);
   else if (state.tab) renderUnknownBot(state.tab);
   else renderShared();
@@ -1142,11 +1122,8 @@ function showShared(anchor = '') {
     const fileName = anchor.replace(/^file-/, '');
     if (state.files.some(f => f.name === fileName)) state.doc = fileName;
   }
-  el.title.textContent = 'Hồ sơ chung';
   selectedBot = '';
   ctx.highlightBot('');
-  ctx.renderTeam();
-  fixSidebarLabels();
   renderContent();
   ctx.updateRoute({ search: '', hash: anchor ? '#' + encodeURIComponent(anchor.replace(/^file-/, '')) : '' });
   routeKey = ctx.route.search + ctx.route.hash;
@@ -1163,42 +1140,21 @@ function showTab(id, anchor = '') {
   state.editing = ''; state.editBase = ''; state.editDraft = '';
   state.sectionEdit = null;
   state.tab = id;
-  el.title.textContent = 'Bạn và ' + b.name;
   selectedBot = id;
   ctx.highlightBot(id);
-  ctx.renderTeam();
-  fixSidebarLabels();
   renderContent();
   ctx.updateRoute({ search: '?bot=' + encodeURIComponent(id), hash: '' });
   routeKey = ctx.route.search + ctx.route.hash;
-  closeMobile();
   if (anchor) requestAnimationFrame(() => document.getElementById(anchor)?.scrollIntoView({ block: 'start' }));
   return true;
 }
-
-function fixSidebarLabels() {
-  if (!ctx.isActive()) return;
-  const rightWing = document.querySelector('#chat-sidebar-right');
-  const buttons = [
-    ...(ctx.sidebar?.querySelectorAll('[data-action="select"]') || []),
-    ...(rightWing?.querySelectorAll('[data-action="select"]') || []),
-  ];
-  for (const btn of buttons) {
-    const b = getBot(btn.dataset.botId);
-    if (b) btn.setAttribute('aria-label', `Hồ sơ của ${b.name}`);
-  }
-}
-const labelObserver = new MutationObserver(() => fixSidebarLabels());
-labelObserver.observe(ctx.sidebar, { childList: true, subtree: true });
-const rightWingEl = document.querySelector('#chat-sidebar-right');
-if (rightWingEl) labelObserver.observe(rightWingEl, { childList: true, subtree: true });
 
 function selectBot(id) {
   if (!id) { showShared(); return; }
   if (getBot(id)) showTab(id);
 }
 function loadConversation(id, botId) {
-  const parts = typeof convParts === 'function' ? convParts(id) : null;
+  const parts = convParts(id);
   if (parts?.kind === 'group') {
     void ctx.navigate('chat', { search: '?g=' + encodeURIComponent(parts.group_id), hash: '' });
     return;
@@ -1395,7 +1351,7 @@ window.addEventListener('thyca:config-saved', () => {
 });
 el.root.addEventListener('toggle', e => {
   const details = e.target;
-  if (!details || details.tagName !== 'DETAILS' || !details.classList?.contains('profile-section-card')) return;
+  if (!details || details.tagName !== 'DETAILS' || !details.classList?.contains('fold')) return;
   if (details.dataset?.botPanel === 'keys') { botVault.openKeys = details.open; return; }
   if (details.dataset?.botPanel === 'mcp') { botVault.openMcp = details.open; return; }
   const idx = Number(details.dataset?.sectionIndex);
@@ -1416,7 +1372,6 @@ el.root.addEventListener('click', async e => {
   if (editBtn) { openEdit(editBtn.dataset.edit, editBtn); return; }
   const actionBtn = e.target.closest('[data-action]');
   if (actionBtn?.dataset.action === 'show-shared') { showShared(); return; }
-  if (actionBtn?.dataset.action === 'open-studio') { openBotStudio(state.tab); return; }
   const valToggle = e.target.closest('#bot-key-val-toggle');
   if (valToggle) {
     const inp = $('#bot-key-val');
@@ -1478,12 +1433,16 @@ el.root.addEventListener('click', async e => {
       await postJson(`/api/bots/${encodeURIComponent(state.tab)}/mcp`, { mcpServers: current });
       toast(`Đã xóa MCP riêng “${name}”.`);
       await loadBotSecurity(state.tab);
-      if (typeof scheduleRosterSync === 'function') scheduleRosterSync();
+      scheduleRosterSync();
     } catch (err) {
       delMcpBtn.disabled = false;
       toast(err?.message || 'Xóa MCP thất bại.');
     }
   }
+});
+el.actions.addEventListener('click', e => {
+  if (e.target.closest('[data-action="show-shared"]')) showShared();
+  else if (e.target.closest('#open-studio')) openExpressionStudio(state.tab);
 });
 el.root.addEventListener('submit', async e => {
   const addKeyForm = e.target.closest('#bot-add-key-form');
@@ -1573,7 +1532,7 @@ el.root.addEventListener('submit', async e => {
       await postJson(`/api/bots/${encodeURIComponent(state.tab)}/mcp`, { mcpServers: next });
       toast(`Đã lưu MCP riêng “${name}”.`);
       await loadBotSecurity(state.tab);
-      if (typeof scheduleRosterSync === 'function') scheduleRosterSync();
+      scheduleRosterSync();
     } catch (err) {
       setStatus(stEl, err?.message || 'Lưu MCP thất bại.', 's-error');
     } finally {
@@ -1590,8 +1549,7 @@ function applyRoute(nextTab = state.tab, hash = decodeHash()) {
     state.editing = ''; state.editBase = ''; state.editDraft = '';
     state.sectionEdit = null;
     state.tab = nextTab;
-    selectedBot = ''; ctx.highlightBot(''); ctx.renderTeam(); fixSidebarLabels();
-    el.title.textContent = 'Không tìm thấy bot';
+    selectedBot = ''; ctx.highlightBot('');
     renderContent();
     routeKey = ctx.route.search + ctx.route.hash;
     return true;
@@ -1629,5 +1587,5 @@ async function boot() {
   applyRoute(initialTab, decodeHash());
 }
   const ready = boot();
-  return { ready, selectBot, loadConversation, sidebarLabel(_id, name) { return `Hồ sơ của ${name}`; }, onLeave() { retainBotSettingsDraft(); }, onEnter() { if (botCatalogDirty && !botCfg.savingFor) { botCatalogDirty = false; void loadBotCatalog(); } }, onRoute(route) { handleRoute(route); } };
+  return { ready, selectBot, loadConversation, actionLabel: (_id, name) => `Hồ sơ của ${name}`, onLeave() { retainBotSettingsDraft(); }, onEnter() { if (botCatalogDirty && !botCfg.savingFor) { botCatalogDirty = false; void loadBotCatalog(); } }, onRoute(route) { handleRoute(route); } };
 } });

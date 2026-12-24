@@ -1,11 +1,12 @@
 <!doctype html>
 <html lang="vi" data-theme="light">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><base href="/ui/chat/">
-<meta name="theme-color" content="#f7f3ea"><title>Thyca — Sổ trò chuyện</title><link rel="icon" href="data:,">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"><base href="/ui/chat/">
+<meta name="theme-color" content="#f8e5cc"><title>Thyca — Sổ trò chuyện</title><link rel="icon" href="data:,">
 <link rel="stylesheet" href="../share/fonts.css">
 <link rel="stylesheet" href="../share/base.css">
-<link rel="stylesheet" href="../share/sidebar.css">
+<link rel="stylesheet" href="../share/dock.css">
+<link rel="stylesheet" href="../share/team.css">
 <link rel="stylesheet" href="../share/avatars/avatars.css">
 <link rel="stylesheet" href="../share/avatars/studio.css">
 <link rel="stylesheet" href="../share/markdown.css">
@@ -14,46 +15,52 @@
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
-
-<symbol id="i-sidebar-left" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></symbol><symbol id="i-sidebar-right" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M15 4v16"/></symbol><symbol id="i-menu" viewBox="0 0 24 24"><path d="m16.5 7-5 5 5 5M11 7l-5 5 5 5"/></symbol><symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></symbol><symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a6.8 6.8 0 0 0 10.5 10.5Z"/></symbol><symbol id="i-nav-chat" viewBox="0 0 24 24"><path d="M5 18.5 4 21l3.2-.8A8.8 8.8 0 1 0 5 18.5Z"/></symbol><symbol id="i-nav-memories" viewBox="0 0 24 24"><path d="M5 4.5h11a3 3 0 0 1 3 3V20H7.5A2.5 2.5 0 0 1 5 17.5V4.5Z"/><path d="M9 9h6M9 13h4"/></symbol><symbol id="i-nav-profile" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5a7 7 0 0 1 14 0"/></symbol><symbol id="i-nav-provider" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol><symbol id="i-nav-dashboard" viewBox="0 0 24 24"><path d="M5 19V11M12 19V6M19 19v-8M3 19h18"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol><symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v.2"/></symbol><symbol id="i-list" viewBox="0 0 24 24"><path d="M7 6h13M7 12h13M7 18h13M3 6h.1M3 12h.1M3 18h.1"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol><symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-5-5 5 5-5 5"/></symbol><symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol><symbol id="i-clip" viewBox="0 0 24 24"><path d="m8 12 6.5-6.5a3 3 0 0 1 4.2 4.2l-9 9a5 5 0 0 1-7.1-7.1l9-9a2 2 0 0 1 2.8 2.8L6 14a1 1 0 0 0 1.4 1.4l8-8"/></symbol><symbol id="i-retry" viewBox="0 0 24 24"><path d="M4 9a8 8 0 1 1 0 6M4 4v5h5"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7Z"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol><symbol id="i-face" viewBox="0 0 24 24"><path d="M12 2 15 4l4 .5.5 4 2 3.5-2 3-.5 4-4 .5-3 2-3-2-4-.5-.5-4-2-3 2-3.5.5-4L9 4Z"/><circle cx="12" cy="12" r="5"/></symbol><symbol id="i-leaf" viewBox="0 0 24 24"><path d="M5 19C1 8 9 3 20 4c1 12-6 17-15 15Zm0 0L16 8"/></symbol><symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol><symbol id="i-send" viewBox="0 0 24 24"><path d="m4 12 16-8-5 16-4-6-7-2Zm7 2 9-10"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V3H3v13h5"/></symbol><symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8Z"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol><symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="12" r="4"/><path d="M12 12h9M18 12v3M21 12v2"/></symbol>
+<symbol id="i-seat" viewBox="0 0 64 64"><path d="M14 22 13.5 8.5Q13.7 6.5 15.5 7.5L25 14.8Q32 13 39 14.8L48.5 7.5Q50.3 6.5 50.5 8.5L50 22A24 24 0 1 1 14 22Z"/></symbol><symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7.5h16M4 12h16M4 16.5h16"/></symbol><symbol id="i-team" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(-24 12 12)"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4.5v15M5.5 13l6.5 6.5L18.5 13"/></symbol><symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></symbol><symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a6.8 6.8 0 0 0 10.5 10.5Z"/></symbol><symbol id="i-nav-chat" viewBox="0 0 24 24"><path d="M5 18.5 4 21l3.2-.8A8.8 8.8 0 1 0 5 18.5Z"/></symbol><symbol id="i-nav-memories" viewBox="0 0 24 24"><path d="M5 4.5h11a3 3 0 0 1 3 3V20H7.5A2.5 2.5 0 0 1 5 17.5V4.5Z"/><path d="M9 9h6M9 13h4"/></symbol><symbol id="i-nav-profile" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5a7 7 0 0 1 14 0"/></symbol><symbol id="i-nav-provider" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol><symbol id="i-nav-dashboard" viewBox="0 0 24 24"><path d="M5 19V11M12 19V6M19 19v-8M3 19h18"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol><symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v.2"/></symbol><symbol id="i-list" viewBox="0 0 24 24"><path d="M7 6h13M7 12h13M7 18h13M3 6h.1M3 12h.1M3 18h.1"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol><symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-5-5 5 5-5 5"/></symbol><symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol><symbol id="i-clip" viewBox="0 0 24 24"><path d="m8 12 6.5-6.5a3 3 0 0 1 4.2 4.2l-9 9a5 5 0 0 1-7.1-7.1l9-9a2 2 0 0 1 2.8 2.8L6 14a1 1 0 0 0 1.4 1.4l8-8"/></symbol><symbol id="i-retry" viewBox="0 0 24 24"><path d="M4 9a8 8 0 1 1 0 6M4 4v5h5"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7Z"/></symbol><symbol id="i-face" viewBox="0 0 24 24"><path d="M12 2 15 4l4 .5.5 4 2 3.5-2 3-.5 4-4 .5-3 2-3-2-4-.5-.5-4-2-3 2-3.5.5-4L9 4Z"/><circle cx="12" cy="12" r="5"/></symbol><symbol id="i-leaf" viewBox="0 0 24 24"><path d="M5 19C1 8 9 3 20 4c1 12-6 17-15 15Zm0 0L16 8"/></symbol><symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol><symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19.5v-15M5.5 11L12 4.5 18.5 11"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V3H3v13h5"/></symbol><symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8Z"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol><symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="12" r="4"/><path d="M12 12h9M18 12v3M21 12v2"/></symbol>
 </defs></svg>
-<main class="notebook-shell chat-shell" data-right-wing="false" aria-label="Thyca — sổ trò chuyện">
-<div class="shell-constellation" aria-hidden="true"><svg viewBox="0 0 1200 760" preserveAspectRatio="xMidYMid slice"><g fill="none" stroke="var(--ornament-stroke)" stroke-width="1"><circle cx="140" cy="110" r="88" stroke-dasharray="3 6"/><circle cx="1070" cy="640" r="118" stroke-dasharray="4 7"/><path d="M980 96 L1044 134 L1112 108 L1148 168" stroke-dasharray="2 5"/></g><g fill="var(--ornament-stroke)"><circle cx="980" cy="96" r="2.2"/><circle cx="1044" cy="134" r="2.6"/><circle cx="1112" cy="108" r="2"/><circle cx="1148" cy="168" r="2.4"/><circle cx="140" cy="22" r="2.2"/><circle cx="228" cy="110" r="2"/></g></svg></div>
-<header class="site-header"><div class="header-left"><button class="icon-button menu-button" id="sidebar-toggle" type="button" aria-label="Thu gọn thanh bot" aria-controls="chat-sidebar" aria-expanded="true" title="Thu gọn/Mở rộng thanh bot"><svg class="icon"><use href="#i-sidebar-left"/></svg></button><div class="header-rail-wrap" id="header-rail-wrap"><span class="header-rule"></span><nav class="rail-avatar-list" id="rail-avatar-list" aria-label="Bot trong đội"></nav></div></div><div class="header-right"><button class="icon-button vault-header-btn" id="vault-open-btn" type="button" aria-label="Két bảo mật" title="Két bảo mật" hidden><svg class="icon"><use href="#i-lock"/></svg></button><div class="nav-menu-anchor"><aside class="nav-sidebar" id="nav-sidebar" aria-label="Điều hướng trang"><nav class="page-links" id="page-links-nav" data-page-nav="chat" aria-label="Điều hướng"></nav></aside><button class="icon-button nav-toggle" id="nav-toggle" type="button" aria-label="Mở điều hướng" aria-controls="nav-sidebar" aria-expanded="false" title="Mở điều hướng"><svg class="icon"><use href="#i-menu"/></svg></button></div></div></header>
-<div class="main-grid">
-<aside class="sidebar" id="chat-sidebar" aria-label="Đội bot và hội thoại">
- <div class="sessions-heading"><h2 id="team-nav-title">Đội</h2><span class="bot-count">0 người bạn</span><button class="new-session chat-only" id="team-shared-create" type="button" aria-label="Tạo nhóm chat" title="Tạo nhóm chat"><svg class="icon"><use href="#i-plus"/></svg></button></div>
- <div class="side-scroll"><nav class="session-list" id="team-bot-list" aria-label="Bot trong đội"></nav></div>
- <footer class="sidebar-footer" id="left-wing-footer"><div class="footer-brand"><span class="version-brand">thyca</span><span class="version-tag">v0.90.0.dev0</span></div><button type="button" class="theme-toggle-btn" id="theme-toggle" data-dock="left" aria-pressed="false" aria-label="Chuyển sang giao diện Tối" title="Chuyển sang giao diện Tối"><svg class="icon theme-icon-sun"><use href="#i-sun"/></svg><svg class="icon theme-icon-moon"><use href="#i-moon"/></svg></button></footer>
-</aside>
-<div id="thyca-page-host"><section class="workspace chat-workspace" id="chat-workspace" data-page-workspace="chat" aria-label="Nội dung trò chuyện" hidden>
- <header class="chat-title-head"><div class="screen-title"><div class="eyebrow" id="conversation-eyebrow">Sổ trò chuyện · 01</div><h1 id="chat-title">Kế hoạch tuần</h1></div></header>
- <section class="chat-canvas" aria-label="Tin nhắn"><div class="conversation-scroll" id="conversation-scroll"><div class="conversation-content"><div class="day-divider">Hôm nay, một khởi đầu mới</div><div class="message-list" id="message-list" aria-live="polite"></div></div></div><button class="to-bottom" id="to-bottom" aria-label="Xuống cuối cuộc trò chuyện" hidden><svg class="icon"><use href="#i-chevron"/></svg></button></section>
- <footer class="site-footer"><div class="composer-hint"><span>Đang kết nối máy chủ Thyca</span><span>Enter gửi · Shift + Enter xuống dòng</span></div><form class="composer" id="composer"><label class="letter-label" for="message" id="composer-label-text">Gửi thyca,</label><div class="file-chip" id="file-chip" hidden><span></span><button type="button" id="remove-file" aria-label="Bỏ tệp">×</button></div><textarea id="message" name="message" rows="2" maxlength="4000" placeholder="Viết vài dòng cho thyca…"></textarea><div class="composer-toolbar"><div class="composer-tools"><button class="attach-button" type="button" id="attach-file" title="Chọn tệp để thử giao diện"><svg class="icon"><use href="#i-clip"/></svg><span>Tệp</span></button><span class="composer-team-hint">Gõ <kbd>@</kbd> để gọi một bot</span></div><div class="head-actions"><button class="quiet-button" id="run-demo"><svg class="icon"><use href="#i-play"/></svg><span>Chạy mẫu</span></button></div><div class="composer-send"><button class="send-button" id="send-message" type="submit">Gửi<svg class="icon"><use href="#i-send"/></svg></button><button class="stop-button" id="stop-button" type="button" hidden><svg class="icon"><use href="#i-stop"/></svg>Dừng</button></div></div><div class="mention-popup" id="mention-popup" role="listbox" aria-label="Chọn bot" hidden></div><input type="file" id="file-input" hidden></form></footer>
-</section></div>
-<aside class="sidebar sidebar-right" id="chat-sidebar-right" aria-label="Đội bot mở rộng">
- <div class="sessions-heading"><h2>Mở rộng</h2><span class="bot-count" id="right-wing-count">0</span></div>
- <div class="side-scroll"><nav class="session-list" id="team-bot-list-right" aria-label="Bot mở rộng"></nav></div>
- <footer class="sidebar-footer sidebar-footer-right" id="right-wing-footer"></footer>
-</aside>
+<div class="app" id="app">
+ <div class="dawn" id="dawn"></div>
+ <svg class="night" id="night" aria-hidden="true"></svg>
+ <header class="sky">
+  <div class="sky-start"><button class="tool" id="team-open" type="button" aria-haspopup="dialog"><svg class="icon"><use href="#i-team"/></svg><span>Đội</span></button><div class="group-chips chat-only" id="group-chips" role="group" aria-label="Nhóm chat"></div></div>
+  <p class="now" id="now"><b></b><span></span></p>
+  <nav class="dock" id="dock" aria-label="Bot trong đội"></nav>
+  <button class="tool tool-end" id="menu-open" type="button" popovertarget="menu" aria-label="Mở điều hướng"><svg class="icon"><use href="#i-menu"/></svg></button>
+ </header>
+ <main class="sheet" id="thyca-page-host" aria-label="Thyca — Sổ trò chuyện">
+  <section class="workspace chat-workspace" id="chat-workspace" data-page-workspace="chat" aria-label="Nội dung trò chuyện" hidden>
+   <header class="chat-title-head"><div class="chat-title-text"><p class="eyebrow" id="conversation-eyebrow">Sổ trò chuyện</p><h1 id="chat-title">Thyca</h1><p class="group-status" id="group-status"></p></div><button class="icon-button" id="group-pin" type="button" aria-pressed="false"><svg class="icon"><use href="#i-star"/></svg></button><button class="icon-button" id="group-about" type="button" aria-label="Thông tin nhóm"><svg class="icon"><use href="#i-info"/></svg></button></header>
+   <section class="chat-canvas" aria-label="Tin nhắn"><div class="conversation-scroll" id="conversation-scroll" tabindex="0" role="log" aria-label="Đoạn trò chuyện"><div class="conversation-content"><p class="day-divider">Hôm nay, một khởi đầu mới</p><div class="message-list" id="message-list" aria-live="polite"></div><section class="hello" id="hello" hidden><div class="hello-body" id="hello-body" aria-hidden="true"></div><h2 id="hello-name"></h2><p class="hello-about" id="hello-about"></p><p class="hello-state" id="hello-state"></p></section></div></div></section>
+   <footer class="site-footer">
+    <div class="perch" id="perch" aria-hidden="true"><div class="perch-seat" id="perch-seat"></div></div><p class="doing" id="doing" aria-hidden="true"></p>
+    <button class="to-bottom" id="to-bottom" type="button" aria-label="Xuống cuối cuộc trò chuyện" hidden><svg class="icon"><use href="#i-down"/></svg></button>
+    <form class="composer" id="composer"><label class="sr-only" for="message" id="composer-label-text">Gửi thyca,</label><div class="file-chip" id="file-chip" hidden><span></span><button type="button" id="remove-file" aria-label="Bỏ tệp"><svg class="icon"><use href="#i-close"/></svg></button></div><textarea id="message" name="message" rows="1" maxlength="4000" placeholder="Viết vài dòng cho thyca…"></textarea><div class="composer-toolbar"><button class="attach-button" type="button" id="attach-file" aria-label="Chọn tệp"><svg class="icon"><use href="#i-clip"/></svg><span>Tệp</span></button><span class="composer-team-hint">Gõ <kbd>@</kbd> để gọi một bot</span><button class="send-button" id="send-message" type="submit">Gửi<svg class="icon"><use href="#i-send"/></svg></button><button class="stop-button" id="stop-button" type="button" hidden><svg class="icon"><use href="#i-stop"/></svg>Dừng</button></div><div class="mention-popup" id="mention-popup" role="listbox" aria-label="Chọn bot" hidden></div><input type="file" id="file-input" hidden></form>
+   </footer>
+  </section>
+ </main>
 </div>
-</main>
+<div class="menu" id="menu" popover>
+ <nav class="page-links" id="page-links" aria-label="Điều hướng"></nav>
+ <button class="menu-row" id="vault-open-btn" type="button" hidden><svg class="icon"><use href="#i-lock"/></svg><span>Két bảo mật</span></button>
+ <button class="menu-row" id="theme-toggle" type="button" role="switch" aria-checked="false"><svg class="icon"><use href="#i-moon"/></svg><span>Giao diện tối</span><i class="switch"></i></button>
+ <button class="menu-row" id="menu-shows" type="button" role="switch" aria-checked="true"><svg class="icon"><use href="#i-spark"/></svg><span>Diễn khi rảnh</span><i class="switch"></i></button>
+ <p class="version"><span class="version-brand">thyca</span><span class="version-tag">v0.90.0.dev0</span></p>
+</div>
 <section class="vault-gate" id="vault-unlock-gate" aria-label="Mở khóa két bảo mật" hidden>
- <div class="vault-gate-constellation" aria-hidden="true"><svg viewBox="0 0 1200 760" preserveAspectRatio="xMidYMid slice"><g fill="none" stroke="var(--ornament-stroke)" stroke-width="1"><circle cx="150" cy="120" r="96" stroke-dasharray="3 6"/><circle cx="1050" cy="630" r="126" stroke-dasharray="4 7"/><path d="M960 96 L1030 138 L1106 112 L1144 176" stroke-dasharray="2 5"/><path d="M84 590 L146 544 L218 572" stroke-dasharray="2 5"/></g><g fill="var(--ornament-stroke)"><circle cx="960" cy="96" r="2.2"/><circle cx="1030" cy="138" r="2.6"/><circle cx="1106" cy="112" r="2"/><circle cx="1144" cy="176" r="2.4"/><circle cx="150" cy="24" r="2.2"/><circle cx="246" cy="120" r="2"/><circle cx="84" cy="590" r="2"/><circle cx="146" cy="544" r="2.4"/><circle cx="218" cy="572" r="2"/></g></svg></div>
+ <svg class="gate-orbit" viewBox="0 0 1200 760" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path d="M-40 470Q600 210 1240 470M-40 560Q600 300 1240 560"/></svg>
  <div class="vault-gate-topbar">
   <div class="vault-gate-brand"><span class="version-brand">thyca</span><span class="version-tag">v0.90.0.dev0</span></div>
-  <button type="button" class="theme-toggle-btn vault-gate-theme-btn" id="vault-gate-theme-toggle" aria-pressed="false" aria-label="Chuyển sang giao diện Tối" title="Chuyển sang giao diện Tối"><svg class="icon theme-icon-sun"><use href="#i-sun"/></svg><svg class="icon theme-icon-moon"><use href="#i-moon"/></svg></button>
+  <button type="button" class="icon-button" id="vault-gate-theme-toggle" role="switch" aria-checked="false" aria-label="Giao diện tối" title="Giao diện tối"><svg class="icon theme-icon-sun"><use href="#i-sun"/></svg><svg class="icon theme-icon-moon"><use href="#i-moon"/></svg></button>
  </div>
  <div class="vault-gate-stage">
   <div class="vault-gate-card">
    <div class="vault-gate-hero">
-    <div class="vault-gate-mascot" id="vault-gate-mascot" aria-hidden="true"><svg class="icon vault-mascot-fallback"><use href="#i-lock"/></svg></div>
+    <planet-cat class="size-xl" id="vault-gate-mascot" data-planet="sun" data-variant="compact" data-expression="idle" aria-hidden="true"></planet-cat>
     <h1 id="vault-gate-title">Mở khóa két</h1>
     <p class="vault-gate-copy">Nhập mật khẩu để tiếp tục.</p>
     <p class="vault-default-note" id="vault-default-hint" hidden>Mật khẩu mặc định: <code>thyca</code></p>
    </div>
    <form class="vault-unlock-form" id="vault-unlock-form" novalidate>
-    <label class="vault-field" for="vault-passphrase"><span class="sr-only">Mật khẩu</span><div class="vault-input-group"><input id="vault-passphrase" name="passphrase" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu…" required><button type="button" class="vault-reveal-btn" id="vault-passphrase-toggle" aria-pressed="false">Hiện</button></div></label>
+    <label class="field" for="vault-passphrase"><span class="sr-only">Mật khẩu</span><div class="vault-input-group"><input id="vault-passphrase" name="passphrase" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu…" required><button type="button" class="vault-reveal-btn" id="vault-passphrase-toggle" aria-pressed="false">Hiện</button></div></label>
     <p class="vault-error" id="vault-unlock-error" role="alert" hidden></p>
     <div class="vault-gate-actions"><button class="primary-action vault-submit-btn" id="vault-unlock-submit" type="submit"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg><span id="vault-unlock-submit-label">Mở khóa</span></button></div>
    </form>
@@ -61,7 +68,7 @@
     <summary>Quên mật khẩu? Đặt lại két trống</summary>
     <div class="vault-reset-panel">
      <p class="vault-reset-warn">Đặt lại sẽ xóa toàn bộ khóa đang lưu và đưa mật khẩu về mặc định <code>thyca</code>. Lịch sử hội thoại và bộ nhớ vẫn giữ nguyên.</p>
-     <div class="vault-reset-row"><input id="vault-gate-reset-input" type="text" autocomplete="off" placeholder="Gõ RESET_VAULT để xác nhận"><button type="button" class="quiet-button vault-danger-btn" id="vault-gate-reset-btn">Đặt lại két</button></div>
+     <div class="vault-reset-row"><input class="inline-field" id="vault-gate-reset-input" type="text" autocomplete="off" placeholder="Gõ RESET_VAULT để xác nhận"><button type="button" class="quiet-button vault-danger-btn" id="vault-gate-reset-btn">Đặt lại két</button></div>
      <p class="vault-error" id="vault-gate-reset-error" role="alert" hidden></p>
     </div>
    </details>
@@ -78,7 +85,7 @@
   <section class="vault-section">
    <h3>Tự động khóa</h3>
    <div class="vault-autolock-row">
-    <select id="vault-autolock-select" aria-label="Thời gian tự động khóa">
+    <select class="inline-field" id="vault-autolock-select" aria-label="Thời gian tự động khóa">
      <option value="">Tắt (chỉ khóa khi tắt máy chủ)</option>
      <option value="3600">Sau 1 giờ</option>
      <option value="28800">Sau 8 giờ</option>
@@ -91,75 +98,87 @@
   <section class="vault-section">
    <h3>Đổi mật khẩu két</h3>
    <form class="vault-pass-form" id="vault-passphrase-form" novalidate>
-    <label class="vault-field" for="vault-cur-pass"><span>Mật khẩu hiện tại</span><input id="vault-cur-pass" type="password" autocomplete="current-password" required></label>
-    <label class="vault-field" for="vault-new-pass"><span>Mật khẩu mới</span><input id="vault-new-pass" type="password" autocomplete="new-password" required></label>
-    <label class="vault-field" for="vault-confirm-pass"><span>Nhập lại mật khẩu mới</span><input id="vault-confirm-pass" type="password" autocomplete="new-password" required></label>
+    <label class="field" for="vault-cur-pass"><span>Mật khẩu hiện tại</span><input id="vault-cur-pass" type="password" autocomplete="current-password" required></label>
+    <label class="field" for="vault-new-pass"><span>Mật khẩu mới</span><input id="vault-new-pass" type="password" autocomplete="new-password" required></label>
+    <label class="field" for="vault-confirm-pass"><span>Nhập lại mật khẩu mới</span><input id="vault-confirm-pass" type="password" autocomplete="new-password" required></label>
     <div class="vault-pass-actions"><button type="submit" class="quiet-button" id="vault-pass-submit">Đổi mật khẩu</button><span class="vault-feedback" id="vault-pass-status" role="status" hidden></span></div>
    </form>
   </section>
   <details class="vault-reset-box" id="vault-dialog-reset">
    <summary>Đặt lại két (xóa toàn bộ chìa khóa)</summary>
    <p class="vault-reset-warn">Gõ <code>RESET_VAULT</code> để xóa sạch <code>secrets.db</code> và tạo lại két trống.</p>
-   <div class="vault-reset-row"><input id="vault-dialog-reset-input" type="text" autocomplete="off" placeholder="RESET_VAULT"><button type="button" class="quiet-button vault-danger-btn" id="vault-dialog-reset-btn">Đặt lại két</button></div>
+   <div class="vault-reset-row"><input class="inline-field" id="vault-dialog-reset-input" type="text" autocomplete="off" placeholder="RESET_VAULT"><button type="button" class="quiet-button vault-danger-btn" id="vault-dialog-reset-btn">Đặt lại két</button></div>
    <p class="vault-error" id="vault-dialog-reset-error" role="alert" hidden></p>
   </details>
  </div>
 </dialog>
-<div class="mobile-overlay" id="mobile-overlay" hidden></div>
-<dialog class="screen-dialog" id="expressions-dialog" aria-label="Xưởng Hành Tinh">
-<button class="icon-button dialog-close expressions-close" aria-label="Đóng"><svg class="icon"><use href="#i-close"/></svg></button>
-<div class="dialog-body"><div class="dialog-controls"><label for="expression-bot">Người bạn</label><select id="expression-bot"><option value="thyca">thyca</option><option value="coder">Coder</option><option value="researcher">Researcher</option></select><div class="astro-toggles"><label><input type="checkbox" id="studio-ring-toggle">Vành đai</label><label><input type="checkbox" id="studio-moons-toggle" checked>Vệ tinh</label></div></div>
-<div class="planet-row"><span class="shape-label" id="planet-label">Thiên thể (Hệ Mặt Trời)</span><div class="planet-picker" id="planet-picker" role="group" aria-labelledby="planet-label"></div></div>
-<div class="studio-tabs" role="tablist" aria-label="Nhóm biểu cảm"><button type="button" class="studio-tab" id="work-tab" role="tab" aria-selected="true" aria-controls="lifecycle-panel">Khi làm việc <small>11</small></button><button type="button" class="studio-tab" id="sig-tab" role="tab" aria-selected="false" aria-controls="signature-panel" tabindex="-1">Thiên văn <small>2</small></button><button type="button" class="studio-tab" id="idle-tab" role="tab" aria-selected="false" aria-controls="idle-panel" tabindex="-1">Lúc rảnh &amp; Tương tác <small>17</small></button></div>
-<section class="expression-stage" id="expression-stage" aria-label="Biểu cảm đang xem"><div class="stage-portrait" id="lab-portrait"></div><div class="stage-copy"><div class="stage-kicker"><span class="status-dot"></span><span id="lab-bot-name">thyca</span><span>·</span><span>Xưởng Hành Tinh</span></div><h3 id="lab-state"></h3><p id="lab-description"></p><p class="lab-speech" id="lab-speech"></p></div></section>
-<div class="lab-actions"><button type="button" class="lab-primary" id="lab-play"><svg class="icon"><use href="#i-play"/></svg>Chạy trọn một lượt</button><button type="button" id="lab-replay"><svg class="icon"><use href="#i-retry"/></svg>Phát lại biểu cảm</button><button type="button" id="lab-done"><svg class="icon"><use href="#i-star"/></svg>Thử hoàn tất</button><button type="button" id="lab-stop" hidden>Dừng</button><span id="lab-playback-note">Chọn biểu cảm để xem chuyển động trực tiếp.</span></div>
-<div id="lifecycle-panel" role="tabpanel" aria-labelledby="work-tab"><h3 class="expression-section-title">Tám nhịp làm việc <small>Gắn với trạng thái của bot</small></h3><div class="expression-grid" id="expression-grid"></div>
-<h3 class="expression-section-title">Những phản xạ nhỏ <small>Khi được gọi, cần hỏi và cùng làm</small></h3><div class="expression-grid" id="expression-extras"></div>
-<section class="group-preview" id="group-preview" hidden><p class="group-preview-title">Cùng một nhịp trên Hệ Mặt Trời. Chọn cả đội hoặc từng hành tinh đang nói.</p><div class="group-preview-members" id="group-preview-members"></div></section>
-</div>
-<section id="signature-panel" role="tabpanel" aria-labelledby="sig-tab" hidden><h3 class="expression-section-title">Tuyệt chiêu thiên văn <small>2 biểu cảm đặc trưng riêng cho thiên thể đang chọn</small></h3><div class="expression-grid" id="signature-expression-grid"></div></section>
-<section id="idle-panel" role="tabpanel" aria-labelledby="idle-tab" hidden><h3 class="idle-panel-heading">Rảnh rỗi &amp; Tương tác hành tinh</h3><p class="idle-panel-copy">Chỉ hành tinh đang rảnh mới tự tung chiêu comic hoặc tuyệt chiêu thiên văn; nhận việc thật là ngắt tức thì.</p><div class="idle-controls"><label><input type="checkbox" id="idle-auto-toggle" checked>Tự động khi rảnh</label><label><input type="checkbox" id="rare-idle-toggle" checked>Tuyệt chiêu rảnh</label><label><input type="checkbox" id="comic-auto-toggle" checked>Tương tác comic</label><label><input type="checkbox" id="comic-captions-toggle" checked>Lời thoại bong bóng</label><button type="button" class="idle-random-button" id="idle-random"><svg class="icon"><use href="#i-retry"/></svg>Ngẫu nhiên ngay</button></div><h3 class="expression-section-title">17 sự kiện tương tác thiên thể <small>Bấm để xem trực tiếp trên thanh đội</small></h3><div class="comic-event-grid" id="comic-event-grid"></div><h3 class="expression-section-title">Cử chỉ nghỉ ngơi</h3><div id="idle-expression-grid"></div></section>
-<p class="dialog-note">Mỗi bot hóa thân thành một thiên thể trong Hệ Mặt Trời với vành đai, vệ tinh quay 360°, biểu cảm theo trạng thái làm việc và hướng mắt nhìn nhau khi trao đổi.</p></div></dialog>
+<dialog class="screen-dialog" id="expressions-dialog" aria-labelledby="studio-title">
+ <div class="dialog-heading"><div><h2 id="studio-title">Xưởng Hành Tinh</h2><p>Đổi thiên thể cho từng bạn và xem thử mọi biểu cảm, cảnh diễn.</p></div><button class="icon-button dialog-close" type="button" aria-label="Đóng"><svg class="icon"><use href="#i-close"/></svg></button></div>
+ <div class="dialog-body">
+  <div class="studio-top">
+   <section class="expression-stage" id="expression-stage" aria-label="Biểu cảm đang xem"><div class="stage-portrait" id="lab-portrait"></div><div class="stage-copy"><p class="stage-kicker" id="lab-bot-name">thyca</p><h3 id="lab-state"></h3><p id="lab-description"></p><p class="lab-speech" id="lab-speech"></p></div></section>
+   <div class="studio-look">
+    <label class="field" for="expression-bot"><span>Người bạn</span><select id="expression-bot"></select></label>
+    <p class="shape-label" id="planet-label">Thiên thể</p>
+    <div class="planet-picker" id="planet-picker" role="group" aria-labelledby="planet-label"></div>
+    <div class="astro-toggles"><label class="checkbox-row"><input type="checkbox" id="studio-ring-toggle">Vành đai</label><label class="checkbox-row"><input type="checkbox" id="studio-moons-toggle">Vệ tinh</label></div>
+   </div>
+  </div>
+  <div class="studio-tabs" role="tablist" aria-label="Nhóm biểu cảm"><button type="button" class="chip" id="work-tab" role="tab" aria-selected="true" aria-controls="lifecycle-panel">Khi làm việc</button><button type="button" class="chip" id="scene-tab" role="tab" aria-selected="false" aria-controls="scene-panel" tabindex="-1">Cảnh diễn</button></div>
+  <div id="lifecycle-panel" role="tabpanel" aria-labelledby="work-tab">
+   <div class="lab-actions"><button type="button" class="primary-action" id="lab-play"><svg class="icon"><use href="#i-play"/></svg>Chạy trọn một lượt</button><button type="button" class="quiet-button" id="lab-replay"><svg class="icon"><use href="#i-retry"/></svg>Phát lại biểu cảm</button><button type="button" class="quiet-button" id="lab-stop" hidden>Dừng</button><span id="lab-playback-note">Chọn biểu cảm để xem chuyển động trực tiếp.</span></div>
+   <h3 class="expression-section-title">Tám nhịp làm việc <small>Gắn với trạng thái của bot</small></h3><div class="expression-grid" id="expression-grid"></div>
+   <h3 class="expression-section-title">Những phản xạ nhỏ <small>Khi được gọi, cần hỏi và cùng làm</small></h3><div class="expression-grid" id="expression-extras"></div>
+   <section class="group-preview" id="group-preview" hidden><p class="group-preview-title">Chọn cả đội hoặc từng hành tinh đang nói.</p><div class="group-preview-members" id="group-preview-members"></div></section>
+   <h3 class="expression-section-title">Tâm trạng trong cảnh diễn <small>Chỉ có khi các hành tinh trêu nhau</small></h3><div class="expression-grid" id="expression-moods"></div>
+  </div>
+  <section id="scene-panel" role="tabpanel" aria-labelledby="scene-tab" hidden>
+   <p class="scene-copy">Bấm một cảnh để xem ngay trên thanh nhân vật. Chỉ hành tinh đang rảnh mới diễn; nhận việc thật là ngắt tức thì.</p>
+   <div class="scene-options"><label class="checkbox-row"><input type="checkbox" id="comic-auto-toggle">Tự diễn khi rảnh</label><label class="checkbox-row"><input type="checkbox" id="comic-captions-toggle">Lời thoại bong bóng</label></div>
+   <div class="scene-grid" id="scene-grid"></div>
+  </section>
+ </div>
+</dialog>
 <dialog class="screen-dialog" id="bot-drawer" aria-labelledby="bot-drawer-name"><div class="dialog-heading"><div><h2 id="bot-drawer-name">Thông tin bot</h2><p id="bot-drawer-subtitle">Một người bạn trong đội.</p></div><button class="icon-button dialog-close" aria-label="Đóng"><svg class="icon"><use href="#i-close"/></svg></button></div><div class="dialog-body" id="bot-drawer-body"></div></dialog>
 <dialog class="screen-dialog" id="exchange-modal" aria-labelledby="exchange-modal-title"><div class="dialog-heading"><h2 id="exchange-modal-title">Trao đổi giữa các bot</h2><button class="icon-button dialog-close" aria-label="Đóng"><svg class="icon"><use href="#i-close"/></svg></button></div><div class="dialog-body" id="exchange-modal-body"></div></dialog>
-<dialog class="screen-dialog" id="group-dialog" aria-labelledby="group-dialog-title"><div class="dialog-heading"><div><h2 id="group-dialog-title">Một cuộc trò chuyện chung.</h2><p>Chọn những người bạn sẽ cùng tham gia.</p></div><button class="icon-button dialog-close" aria-label="Đóng"><svg class="icon"><use href="#i-close"/></svg></button></div><form class="dialog-body group-form" id="group-form"><label class="group-name-label" for="group-name">Tên nhóm (không bắt buộc, nên 3–5 từ)</label><input type="text" id="group-name" name="group-name" maxlength="80" placeholder="Ví dụ: Đội hỗ trợ Discord" autocomplete="off"><small class="group-name-hint">Tên ngắn 3–5 từ; để trống nhóm sẽ hiện “Hội thoại chung”.</small><div id="group-options"></div><div class="dialog-actions"><button class="primary-action" type="submit">Tạo hội thoại</button></div></form></dialog>
+<dialog class="screen-dialog" id="group-dialog" aria-labelledby="group-dialog-title"><div class="dialog-heading"><div><h2 id="group-dialog-title">Một cuộc trò chuyện chung.</h2><p>Chọn những người bạn sẽ cùng tham gia.</p></div><button class="icon-button dialog-close" aria-label="Đóng"><svg class="icon"><use href="#i-close"/></svg></button></div><form class="dialog-body group-form" id="group-form"><label class="group-name-label" for="group-name">Tên nhóm (không bắt buộc, nên 3–5 từ)</label><input class="inline-field" type="text" id="group-name" name="group-name" maxlength="80" placeholder="Ví dụ: Đội hỗ trợ Discord" autocomplete="off"><small class="group-name-hint">Tên ngắn 3–5 từ; để trống nhóm sẽ hiện “Hội thoại chung”.</small><div id="group-options"></div><div class="dialog-actions"><button class="primary-action" type="submit">Tạo hội thoại</button></div></form></dialog>
+<dialog class="screen-dialog team" id="team-dialog" aria-labelledby="team-title">
+ <header class="dialog-heading team-head"><h2 id="team-title">Đội</h2><p class="bot-count">0 người bạn</p><button class="quiet-button chat-only" id="team-shared-create" type="button"><svg class="icon"><use href="#i-plus"/></svg><span>Tạo nhóm</span></button><button class="icon-button dialog-close" type="button" aria-label="Đóng"><svg class="icon"><use href="#i-close"/></svg></button></header>
+ <div class="team-list" id="team-bot-list"></div>
+</dialog>
+<dialog class="screen-dialog is-small" id="live-list-dialog" aria-labelledby="live-list-title"><div class="dialog-heading"><div><h2 id="live-list-title">Việc đang chạy</h2><p id="live-list-sub"></p></div><button class="icon-button dialog-close" type="button" aria-label="Đóng"><svg class="icon"><use href="#i-close"/></svg></button></div><div class="dialog-body"><ul class="live-list" id="live-list-rows"></ul></div></dialog>
 <div class="toast" role="status" id="toast" hidden></div><div class="sr-only" role="status" aria-live="polite" id="announcer"></div>
 <template id="tpl-provider">
-<header class="page-nav">
-  <div class="page-title"><h1 id="provider-title">Kết nối AI</h1></div>
-</header>
 <div class="page-scroll"><div class="page-inner">
+  <header class="page-head"><h1 id="provider-title">Kết nối AI</h1><div class="page-actions current-default" id="current-default" aria-live="polite"></div></header>
   <p class="page-status" id="page-status" role="status" aria-live="polite" hidden></p>
   <section class="paper-card connection-editor" id="connection-editor" aria-labelledby="provider-title">
     <fieldset id="editor-controls">
-      <div class="provider-bar">
-        <div class="provider-tabs-wrap">
+      <div class="provider-tabs">
           <div class="connection-tabs" id="connection-tabs" role="tablist" aria-label="Kết nối đã lưu" tabindex="-1"></div>
-          <button class="conn-tab conn-tab-new" id="new-connection" type="button" role="tab" aria-selected="false"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg> Thêm kết nối</button>
-        </div>
-        <div class="current-default" id="current-default" aria-live="polite"></div>
+          <button class="chip conn-tab" id="new-connection" type="button" role="tab" aria-selected="false"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg> Thêm kết nối</button>
       </div>
       <form class="editor-form" id="connection-form" aria-label="Cấu hình kết nối và model" novalidate>
         <div class="connection-fields" data-mode="existing">
           <label class="field" id="pv-id-field"><span>Tên kết nối</span><input id="pv-id" maxlength="64" autocomplete="off" spellcheck="false" placeholder="Không dấu, không khoảng trắng" required></label>
           <label class="field"><span>URL API</span><input id="pv-base-url" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://api.example.com/v1" required></label>
-          <label class="field"><span>API key <em id="pv-key-note"></em></span><div class="secret-input-wrap"><input id="pv-key" type="password" autocomplete="new-password" maxlength="200" placeholder="Nhập API key" title="Key được lưu trên máy này và gửi tới URL API khi kết nối."><button type="button" class="pill-action secret-toggle" id="pv-key-toggle" aria-pressed="false" aria-label="Hiện API key đang nhập">Hiện</button></div></label>
+          <label class="field"><span>API key <em class="tag is-ok" id="pv-key-note"></em></span><div class="secret-input-wrap"><input id="pv-key" type="password" autocomplete="new-password" maxlength="200" placeholder="Nhập API key" title="Key được lưu trên máy này và gửi tới URL API khi kết nối."><button type="button" class="secret-toggle" id="pv-key-toggle" aria-pressed="false" aria-label="Hiện API key đang nhập">Hiện</button></div></label>
           <label class="field"><span>Kiểu API</span><select id="pv-api"><optgroup label="Chính hãng"><option value="openai">OpenAI</option><option value="google_gemini">Google</option><option value="anthropic_messages">Anthropic</option></optgroup><optgroup label="Custom API"><option value="openai_chat">Custom API — Chat completions</option><option value="openai_responses">Custom API — Responses</option></optgroup></select></label>
         </div>
         <div class="model-editor">
           <div class="model-pick-row">
-            <label class="field model-picker-field"><span>Model để dùng <em class="model-mode-tag" id="model-editor-mode" hidden></em></span><select id="m-picker" aria-label="Chọn model"><option value="__choose__">Chọn model…</option></select></label>
+            <label class="field model-picker-field"><span>Model để dùng <em class="tag" id="model-editor-mode" hidden></em></span><select id="m-picker" aria-label="Chọn model"><option value="__choose__">Chọn model…</option></select></label>
             <button class="quiet-button" id="v-submit" type="button" title="Chỉ tải danh sách, không gọi model hay lưu cấu hình."><svg class="icon" aria-hidden="true"><use href="#i-list"/></svg> Tải model</button>
           </div>
           <p class="discovery-status" id="discovery-status" role="status" aria-live="polite" hidden></p>
           <p class="ownership-warning" id="ownership-warning" role="status" hidden></p>
           <p class="legacy-url-warning" id="legacy-url-warning" role="status" hidden></p>
-          <details class="model-advanced" id="model-advanced">
-            <summary class="model-advanced-toggle"><span class="model-advanced-label">Tùy chỉnh nâng cao</span></summary>
-            <div class="model-advanced-body">
+          <details class="fold model-advanced" id="model-advanced">
+            <summary><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg><span class="fold-title">Tùy chỉnh nâng cao</span></summary>
+            <div class="fold-body">
               <div class="advanced-row">
                 <div class="advanced-group">
-                  <div class="price-heading" title="Giá chỉ dùng để ước tính chi phí; API không trả giá này. Điền đủ ba mức hoặc để trống cả ba."><strong>Giá (USD / 1M token)</strong></div>
+                  <div title="Giá chỉ dùng để ước tính chi phí; API không trả giá này. Điền đủ ba mức hoặc để trống cả ba."><strong>Giá (USD / 1M token)</strong></div>
                   <div class="price-fields">
                     <label class="field"><span>Input</span><input id="m-in" type="number" min="0" step="any" inputmode="decimal" placeholder="0.00"></label>
                     <label class="field"><span>Cache</span><input id="m-cache" type="number" min="0" step="any" inputmode="decimal" placeholder="0.00"></label>
@@ -167,7 +186,7 @@
                   </div>
                 </div>
                 <div class="advanced-group">
-                  <div class="limits-heading"><strong>Giới hạn (token)</strong></div>
+                  <div><strong>Giới hạn (token)</strong></div>
                   <div class="model-limits-grid">
                     <label class="field"><span>Ngữ cảnh</span><input id="m-context" type="number" min="32000" max="1000000" step="16000" inputmode="numeric" placeholder="Kế thừa"></label>
                     <label class="field"><span>Output tối đa</span><input id="m-max" type="number" min="1" max="2000000" step="16000" inputmode="numeric" placeholder="16384"></label>
@@ -190,36 +209,23 @@
 </div></div>
 </template>
 <template id="tpl-profile">
-<header class="page-nav">
-  <div class="page-title">
-    <div class="eyebrow">Hồ sơ</div>
-    <h1 id="profile-title">Bạn và đội</h1>
-    <p class="page-sub">Hồ sơ người dùng, giọng nói và cài đặt từng bot.</p>
-  </div>
-</header>
 <div class="page-scroll">
-  <div class="page-inner section-stack">
+  <div class="page-inner">
+    <header class="page-head"><h1 id="profile-title">Hồ sơ</h1><div class="page-actions" id="profile-actions"></div></header>
     <p class="page-status" id="profile-status" role="status" aria-live="polite" hidden></p>
     <div id="profile-root"></div>
   </div>
 </div>
 </template>
 <template id="tpl-memories">
-<header class="page-nav">
-  <div class="page-title">
-    <div class="eyebrow">Nhật ký</div>
-    <h1 id="memory-title">Bộ nhớ</h1>
-    <p class="page-sub">Bộ nhớ các bot ghi lại</p>
-  </div>
-</header>
 <div class="page-scroll">
-  <div class="page-inner section-stack">
+  <div class="page-inner">
+    <header class="page-head"><h1 id="memory-title">Nhật ký</h1><div id="memory-scope"></div></header>
     <p class="page-status" id="memory-status" hidden></p>
-    <article class="paper-card" id="memory-scope-card" hidden></article>
-    <div class="mem-filter-row" id="memory-filter-row">
-      <div class="mem-use-tabs" id="memory-stats" role="group" aria-label="Lọc trạng thái"></div>
+    <div class="filter-row">
+      <div class="chip-list" id="memory-stats" role="group" aria-label="Lọc trạng thái"></div>
       <div class="mem-filter-tools">
-        <select class="inline-field mem-kind-field" id="memory-kind" aria-label="Lọc loại kí ức">
+        <select class="inline-field" id="memory-kind" aria-label="Lọc loại kí ức">
           <option value="">Tất cả loại</option>
           <option value="none">Ghi nhớ</option>
           <option value="habit">Thói quen</option>
@@ -229,7 +235,7 @@
           placeholder="Tìm trong nhật ký…" aria-label="Tìm trong nhật ký">
       </div>
     </div>
-    <article class="paper-card mem-journal-card" aria-label="Các lá nhớ">
+    <article class="mem-journal" aria-label="Các lá nhớ">
       <div class="mem-list-top">
         <span class="mem-count" id="memory-count"></span>
         <span class="status-line" id="memory-loading">Đang đọc bộ nhớ…</span>
@@ -258,26 +264,21 @@
 </dialog>
 </template>
 <template id="tpl-dashboard">
-<header class="page-nav">
-  <div class="page-title"><p class="eyebrow" id="usage-scope-eyebrow">Tổng quan</p><h1 id="usage-view-title">Sử dụng</h1></div>
-</header>
-<div class="page-scroll" id="usage-scroll"><div class="page-inner section-stack">
-  <div id="usage-overview">
-    <article class="paper-card bot-scope-card" id="usage-scope-card" hidden></article>
-    <div class="usage-filter-row" id="usage-filter-row">
-      <div class="usage-view-tabs" id="usage-view-tabs" role="group" aria-label="Nội dung Usage">
+<div class="page-scroll" id="usage-scroll"><div class="page-inner">
+  <header class="page-head"><h1 id="usage-view-title">Sử dụng</h1><div id="usage-scope"></div></header>
+  <div class="page-inner" id="usage-overview">
+    <div class="filter-row">
+      <div class="chip-list" id="usage-view-tabs" role="group" aria-label="Nội dung Usage">
         <button class="chip" type="button" data-usage-view="usage" aria-pressed="true">Sử dụng</button>
         <button class="chip" type="button" data-usage-view="cost" aria-pressed="false">Chi phí</button>
         <button class="chip" type="button" data-usage-view="trace" aria-pressed="false">Trace</button>
       </div>
-      <div class="usage-header-controls" id="usage-header-controls">
+      <div class="usage-range">
         <p class="range-note" id="range-note"></p>
-        <div class="page-actions">
-          <span class="range-presets" role="group" aria-label="Chọn nhanh kỳ">
-            <button class="chip" type="button" data-preset="1">1 ngày</button>
-            <button class="chip" type="button" data-preset="7" aria-pressed="true">7 ngày</button>
-            <button class="chip" type="button" data-preset="30">30 ngày</button>
-          </span>
+        <div class="chip-list range-presets" role="group" aria-label="Chọn nhanh kỳ">
+          <button class="chip" type="button" data-preset="1">1 ngày</button>
+          <button class="chip" type="button" data-preset="7" aria-pressed="true">7 ngày</button>
+          <button class="chip" type="button" data-preset="30">30 ngày</button>
         </div>
       </div>
     </div>
@@ -285,16 +286,14 @@
     <section class="usage-view-panel" id="usage-panel-usage" aria-label="Sử dụng token">
       <article class="paper-card">
         <div class="card-head">
-          <div><h2 class="card-title"><span id="usage-chart-title">Token theo ngày</span><strong class="card-head-total" id="usage-chart-total">—</strong></h2><p class="card-copy" id="usage-chart-sub" hidden></p></div>
-          <div class="chart-controls">
-            <select class="chart-mode-select" id="usage-chart-mode" aria-label="Chế độ biểu đồ sử dụng">
+          <div><h2><span id="usage-chart-title">Token theo ngày</span><strong class="card-head-total" id="usage-chart-total">—</strong></h2><p class="page-muted" id="usage-chart-sub" hidden></p></div>
+            <select class="inline-field" id="usage-chart-mode" aria-label="Chế độ biểu đồ sử dụng">
               <option value="tokens:parts">Token · Input / Cache / Output</option>
               <option value="tokens:model">Token · Theo model</option>
               <option value="tokens:bot">Token · Theo bot</option>
               <option value="requests:model">Lần gọi · Theo model</option>
               <option value="requests:bot">Lần gọi · Theo bot</option>
             </select>
-          </div>
         </div>
         <div id="chart-day"></div>
         <div class="chart-footer" id="usage-chart-footer">
@@ -306,13 +305,11 @@
     <section class="usage-view-panel" id="usage-panel-cost" aria-label="Chi phí" hidden>
       <article class="paper-card">
         <div class="card-head">
-          <div><h2 class="card-title"><span id="cost-chart-title">Chi phí theo ngày</span><strong class="card-head-total" id="cost-chart-total">—</strong></h2><p class="card-copy" id="cost-coverage" hidden></p></div>
-          <div class="chart-controls">
-            <select class="chart-mode-select" id="cost-chart-mode" aria-label="Chế độ biểu đồ chi phí">
+          <div><h2><span id="cost-chart-title">Chi phí theo ngày</span><strong class="card-head-total" id="cost-chart-total">—</strong></h2><p class="page-muted" id="cost-coverage" hidden></p></div>
+            <select class="inline-field" id="cost-chart-mode" aria-label="Chế độ biểu đồ chi phí">
               <option value="model">Chi phí · Theo model</option>
               <option value="bot">Chi phí · Theo bot</option>
             </select>
-          </div>
         </div>
         <div id="chart-cost"></div>
         <div class="chart-footer" id="cost-chart-footer">
@@ -322,18 +319,16 @@
       </article>
     </section>
     <section class="usage-view-panel" id="usage-panel-trace" aria-label="Trace" hidden>
-      <article class="paper-card usage-turn-list">
-        <div class="list-head">
-          <div class="list-title-row">
-            <h2 class="card-title">Lịch sử lượt<span class="trace-head-summary" id="trace-head-summary"></span></h2>
+      <article class="paper-card">
+          <div class="card-head">
+            <h2>Lịch sử lượt<span class="trace-head-summary" id="trace-head-summary"></span></h2>
             <button class="icon-button" id="trace-refresh" type="button" title="Tải lại lượt" aria-label="Tải lại lượt"><svg class="icon" aria-hidden="true"><use href="#i-retry"/></svg></button>
           </div>
           <div class="list-filters">
-            <input id="filter-q" type="search" autocomplete="off" placeholder="Tìm tên hoặc mã phiên" aria-label="Tìm lượt">
-            <select id="filter-model" aria-label="Lọc theo model"><option value="">Tất cả model</option></select>
-            <select id="filter-status" aria-label="Lọc theo trạng thái"></select>
+            <input class="inline-field" id="filter-q" type="search" autocomplete="off" placeholder="Tìm tên hoặc mã phiên" aria-label="Tìm lượt">
+            <select class="inline-field" id="filter-model" aria-label="Lọc theo model"><option value="">Tất cả model</option></select>
+            <select class="inline-field" id="filter-status" aria-label="Lọc theo trạng thái"></select>
           </div>
-        </div>
         <p class="page-status s-error" id="trace-status" hidden><span id="trace-status-text"></span><button class="quiet-button" id="trace-retry" type="button">Thử lại danh sách</button></p>
         <div id="trace-wrap"><ul class="tl-flat-turns" id="trace-conversations" aria-live="polite"></ul></div>
         <div class="empty-note" id="trace-empty" hidden><strong>Không có lượt nào khớp.</strong><span id="trace-empty-hint">Đổi khoảng ngày hoặc nới bộ lọc để xem thêm.</span></div>
@@ -341,35 +336,41 @@
       </article>
     </section>
   </div>
-  <section id="turn-detail-view" aria-label="Chi tiết lượt" hidden>
-    <div class="detail-toolbar"><button class="quiet-button tl-back" id="detail-back" type="button"><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg><span id="detail-back-label">Trace</span></button><button class="quiet-button" id="detail-refresh" type="button"><svg class="icon" aria-hidden="true"><use href="#i-retry"/></svg><span>Tải lại lượt</span></button></div>
+  <section class="page-inner" id="turn-detail-view" aria-label="Chi tiết lượt" hidden>
+    <div class="inline-row"><button class="quiet-button tl-back" id="detail-back" type="button"><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg><span id="detail-back-label">Trace</span></button><button class="quiet-button" id="detail-refresh" type="button"><svg class="icon" aria-hidden="true"><use href="#i-retry"/></svg><span>Tải lại lượt</span></button></div>
     <p class="page-status s-error" id="detail-status" role="status" hidden><span id="detail-status-text"></span><button class="quiet-button" id="detail-retry" type="button">Thử lại lượt</button></p>
-    <div id="detail-body"></div>
+    <div class="page-inner" id="detail-body"></div>
   </section>
 </div></div>
 </template>
 <script src="../share/util.js"></script>
 <script type="module" src="../share/markdown.js"></script>
+<script src="../share/theme.js"></script>
 <script src="../share/data.js"></script>
 <script src="js/data.js"></script>
+<script src="../share/avatars/planets/kit.js"></script>
+<script src="../share/avatars/planets/globe.js"></script>
+<script src="../share/avatars/planets/body.js"></script>
+<script src="../share/avatars/planets/weather.js"></script>
+<script src="../share/avatars/planets/wind.js"></script>
+<script src="../share/avatars/planets/features.js"></script>
+<script src="../share/avatars/planets/planets.js"></script>
+<script src="../share/avatars/planets/expressions.js"></script>
+<script src="../share/avatars/planets/effects.js"></script>
+<script src="../share/avatars/planets/comet.js"></script>
+<script src="../share/avatars/planets/engine.js"></script>
+<script src="../share/avatars/planets/scenes.js"></script>
+<script src="../share/avatars/planets/director.js"></script>
 <script src="../share/shell.js"></script>
-<script src="../share/avatars/solar/base-svgs.js"></script>
-<script src="../share/avatars/solar/shared-expressions.js"></script>
-<script src="../share/avatars/solar/orbits.js"></script>
-<script src="../share/avatars/solar/rings.js"></script>
-<script src="../share/avatars/solar/packs-inner.js"></script>
-<script src="../share/avatars/solar/packs-outer.js"></script>
-<script src="../share/avatars/solar/composer.js"></script>
-<script src="../share/avatars/solar/motion-presets.js"></script>
-<script src="../share/avatars/solar/motion.js"></script>
-<script src="../share/avatars/solar/interactions-catalog.js"></script>
-<script src="../share/avatars/solar/interactions.js"></script>
+<script src="../share/avatars/planet-cat.js"></script>
 <script src="../share/avatars/avatars.js"></script>
 <script src="../share/avatars/idle.js"></script>
-<script src="../share/sidebar.js"></script>
+<script src="../share/dock.js"></script>
+<script src="../share/team.js"></script>
 <script src="../share/avatars/studio.js"></script>
 <script src="../share/shell-app.js"></script>
 <script src="js/chat.js"></script>
+<script src="js/stage.js"></script>
 <script src="../share/router.js"></script>
 <script src="js/app.js"></script>
 <script src="../trace/js/trace.js"></script>

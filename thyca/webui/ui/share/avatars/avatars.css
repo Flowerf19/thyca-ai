@@ -1,194 +1,21 @@
-.solar-host{display:inline-grid;place-items:center;width:var(--bot-avatar);height:var(--bot-avatar);flex-shrink:0;position:relative;vertical-align:middle;user-select:none;overflow:visible}
-.solar-host.variant-stage,.solar-host.is-stage,.solar-host.is-group-stage{width:100%;height:100%;display:grid;place-items:center}
-.solar-host.size-xl{width:136px;height:136px}
-.solar-host:where(.size-md){width:64px;height:64px}
-.solar-host.size-sm{width:34px;height:34px}
-.solar-host.size-xs{width:26px;height:26px}
-.solar-host.size-pick{width:52px;height:52px}
-.solar-host.size-tile{width:76px;height:76px}
-.expression-tile .solar-host{width:76px;height:76px}
-.info-lockup .solar-host{width:92px;height:92px}
-.solar-host svg.solar-avatar,.solar-host svg.away-orbit-svg{display:block;width:100%;height:100%;overflow:visible}
-.solar-avatar[data-moons="off"] .permanent-moon,.solar-avatar[data-moons="off"] .earth-companion-moon{display:none}
-.solar-host[data-state=offline]{opacity:.68}
-.solar-host.just-returned svg.solar-avatar{animation:solar-return .42s cubic-bezier(.24,1.45,.48,1) both}
-.bot-card .card-stage .away-orbit-svg{width:86px;height:86px}
-.away-orbit-ring{fill:none;stroke:color-mix(in srgb,var(--bot-color,var(--muted)) 52%,transparent);stroke-width:1.6;stroke-dasharray:5 5}
-.away-orbit-core{fill:color-mix(in srgb,var(--bot-color,var(--muted)) 10%,transparent);stroke:color-mix(in srgb,var(--bot-color,var(--muted)) 40%,transparent);stroke-width:1.4;stroke-dasharray:4 4}
-.group-lineup{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;height:100%;padding:0 4px}
-.group-lineup[data-count="4"]{gap:3px}
-.group-lineup[data-count="5"],.group-lineup[data-count="6"]{gap:2px}
-.group-slot{position:relative;width:52px;height:52px;display:grid;place-items:center;flex-shrink:0;transition:transform .2s ease,opacity .2s ease}
-.group-lineup[data-count="4"] .group-slot{width:44px;height:44px}
-.group-lineup[data-count="5"] .group-slot{width:36px;height:36px}
-.group-lineup[data-count="6"] .group-slot{width:31px;height:31px}
-.group-slot.is-sun{width:58px;height:58px}
-.group-lineup[data-count="4"] .group-slot.is-sun{width:48px;height:48px}
-.group-lineup[data-count="5"] .group-slot.is-sun{width:40px;height:40px}
-.group-lineup[data-count="6"] .group-slot.is-sun{width:35px;height:35px}
-.group-slot svg.solar-avatar{width:100%;height:100%;display:block;overflow:visible}
-.group-slot.is-speaker{transform:translateY(-4px) scale(1.1);z-index:3}
-.group-slot.is-speaker::after{content:'';position:absolute;bottom:-5px;left:50%;width:16px;height:3px;transform:translateX(-50%);border-radius:999px;background:var(--bot-color,var(--forest))}
-.group-slot.is-listener{opacity:.86}
-.group-slot-empty{width:28px;height:28px;border-radius:50%;border:1.5px dashed color-mix(in srgb,var(--bot-color,var(--muted)) 55%,transparent);background:color-mix(in srgb,var(--bot-color,var(--muted)) 8%,transparent)}
-.group-slot.is-sun .group-slot-empty{width:34px;height:34px}
-.group-slot-more{display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:26px;padding:0 6px;border-radius:999px;border:1px solid var(--border);background:var(--surface-subtle);color:var(--ink-soft);font:600 var(--fs-2xs)/1 var(--sans);flex-shrink:0}
-.stream-interruption{font:italic var(--fs-xs)/1.5 var(--serif);color:var(--danger-ink);margin:8px 0 0}
-@keyframes solar-return{0%{transform:translateY(14px) scale(.92);opacity:.28}65%{transform:translateY(-3px) scale(1.02,.98);opacity:1}100%{transform:translateY(0) scale(1);opacity:1}}
-.solar-avatar .face-ink{fill:var(--avatar-ink)}
-.solar-avatar .face-stroke{fill:none;stroke:var(--avatar-ink);stroke-width:var(--avatar-face-stroke-w,2.6);stroke-linecap:round;stroke-linejoin:round}
-.solar-avatar .face-detail-stroke{fill:none;stroke:var(--avatar-ink);stroke-width:var(--avatar-face-detail-w,2.0);stroke-linecap:round;stroke-linejoin:round}
-.solar-avatar .face-badge-stroke{fill:none;stroke:var(--avatar-outer-ink);stroke-linecap:round;stroke-linejoin:round}
-.solar-avatar .face-badge-fill{fill:var(--avatar-outer-ink)}
-.solar-avatar .face-micro{opacity:var(--avatar-face-micro-opacity,1)}
-.solar-avatar .char-outline{fill:none;stroke:var(--avatar-ink);stroke-width:var(--avatar-stroke-w,3.2);stroke-linecap:round;stroke-linejoin:round}
-.solar-avatar .char-outer-stroke{fill:none;stroke:var(--avatar-outer-ink);stroke-linecap:round;stroke-linejoin:round}
-.solar-avatar .char-outer-fill{fill:var(--avatar-outer-ink)}
-.solar-avatar .char-micro{opacity:var(--avatar-face-micro-opacity,1)}
-.solar-avatar .planet-ring{fill:none;stroke:var(--avatar-ring-stroke);stroke-linecap:round;stroke-linejoin:round}
-.solar-avatar .planet-ring-gap{fill:none;stroke:var(--avatar-ring-gap);stroke-linecap:round;stroke-linejoin:round}
-.solar-avatar .planet-ring.planet-ring-ice{fill:none;stroke:var(--avatar-ring-ice-stroke);stroke-linecap:round;stroke-linejoin:round}
-.solar-avatar .planet-ring-dust{fill:none;stroke:var(--avatar-ring-dust-stroke);stroke-linecap:round;stroke-linejoin:round}
-.solar-avatar .planet-ring-arc{fill:none;stroke:var(--avatar-ring-arc-stroke);stroke-linecap:round;stroke-linejoin:round}
-.solar-avatar .planet-ring-debris{fill:none;stroke:var(--avatar-ring-debris-stroke);stroke-linecap:round;stroke-linejoin:round}
-.solar-avatar .planet-micro{opacity:var(--avatar-micro-opacity,1)}
-.solar-avatar[data-motion="on"]{transform-origin:50% 62%;will-change:filter,opacity;transition:filter .35s ease,opacity .45s ease}
-.solar-avatar[data-motion="on"] .face-blush{transition:fill-opacity .35s ease}
-.solar-avatar[data-motion="on"] .earth-moon-face{transition:opacity .32s ease}
-.solar-avatar[data-motion="on"] .permanent-moon{transition:opacity .24s ease}
-.solar-avatar[data-hidden-moons~="phobos"] .orbit-actor[data-orbit-id="phobos"]{opacity:0;transition:opacity .22s ease}
-.solar-avatar[data-motion="on"][data-thyca-state="done"] .face-sparks{transform-box:fill-box;transform-origin:50% 50%;animation:solar-spark-pop .95s ease-in-out infinite alternate}
-.solar-avatar[data-motion="on"][data-thyca-state="confused"] .face-sweat-group{animation:solar-sweat-bob 1.8s ease-in-out infinite}
-.solar-avatar[data-motion="on"][data-thyca-state="mention"] .badge-motion{transform-box:fill-box;transform-origin:50% 50%;animation:solar-badge-pop .9s ease-in-out infinite alternate}
-.solar-avatar[data-motion="on"][data-expression="angry"] .face-anger-vein{transform-box:fill-box;transform-origin:50% 50%;animation:solar-badge-pop .65s ease-in-out infinite alternate}
-.solar-avatar[data-motion="on"][data-expression="love"] .face-heart-eye{transform-box:fill-box;transform-origin:50% 50%;animation:solar-spark-pop .85s ease-in-out infinite alternate}
-.solar-avatar[data-motion="on"][data-expression="focused"] .face-typing-dots circle:nth-child(1){animation:solar-typing-dot 1.1s ease-in-out infinite}
-.solar-avatar[data-motion="on"][data-expression="focused"] .face-typing-dots circle:nth-child(2){animation:solar-typing-dot 1.1s ease-in-out .2s infinite}
-.solar-avatar[data-motion="on"][data-expression="focused"] .face-typing-dots circle:nth-child(3){animation:solar-typing-dot 1.1s ease-in-out .4s infinite}
-.solar-avatar[data-motion="on"][data-thyca-state="offline"]{opacity:.76}
-.solar-avatar[data-motion="on"][data-thyca-state="offline"] .badge-motion{animation:solar-zzz-float 2.6s ease-in-out infinite}
-.solar-avatar[data-motion="on"][data-thyca-state="idle"][data-idle="shy"] .face-blush{fill-opacity:.78}
-.solar-avatar[data-pet="on"] .face-blush{fill-opacity:.88}
-.solar-avatar[data-pet="on"]{filter:drop-shadow(0 0 8px rgba(244,114,182,.38))}
-@keyframes solar-spark-pop{0%{transform:scale(.9);opacity:.72}100%{transform:scale(1.12);opacity:1}}
-@keyframes solar-sweat-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(2.2px)}}
-@keyframes solar-badge-pop{0%{transform:translateY(0) scale(.94)}100%{transform:translateY(-2.4px) scale(1.1)}}
-@keyframes solar-typing-dot{0%,100%{opacity:.35;transform:translateY(0)}45%{opacity:1;transform:translateY(-2.2px)}}
-@keyframes solar-zzz-float{0%,100%{transform:translate(0,0);opacity:.72}50%{transform:translate(2px,-3.2px);opacity:1}}
-.solar-avatar[data-motion="on"] .face-sweat-group{transform-box:fill-box;transform-origin:center;animation:solar-sweat-bob 1.8s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .sun-base-aura{transform-box:view-box;transform-origin:100px 100px;animation:solar-sun-aura-breathe 3.4s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .sun-rays-major{transform-box:view-box;transform-origin:100px 100px;animation:solar-sun-rays-major 3.8s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .sun-rays-minor{transform-box:view-box;transform-origin:100px 100px;animation:solar-sun-rays-minor 2.9s ease-in-out -1.1s infinite}
-.solar-avatar[data-motion="on"] .planet-flame-fill{transition:fill .4s ease}
-.solar-avatar[data-expression="sun/flare"] .planet-flame-fill{fill:var(--avatar-corona-hot)}
-.solar-avatar[data-expression="sun/diamond-eclipse"] .planet-flame-fill{fill:var(--avatar-corona-core)}
-.solar-avatar[data-motion="on"] .sun-corona-glow{transform-box:fill-box;transform-origin:center;animation:solar-s3-corona-pulse 3.2s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .sun-flare-ribbon{transform-box:fill-box;transform-origin:center;animation:solar-s3-flare-pulse 2.2s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .sun-spot-pulse{transform-box:fill-box;transform-origin:center;animation:solar-s3-diamond-gleam 2.4s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .mercury-speed-lines{transform-box:fill-box;transform-origin:center;animation:solar-s3-speed-flash 1.05s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .mercury-frost-aura{transform-box:fill-box;transform-origin:center;animation:solar-s3-frost-pulse 3s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .mercury-heat-shimmer{transform-box:fill-box;transform-origin:center;animation:solar-s3-heat-rise 1.9s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .venus-towel-group{transform-box:fill-box;transform-origin:center;animation:solar-s3-towel-bob 3.8s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .venus-steam-group{transform-box:fill-box;transform-origin:center;animation:solar-s3-steam-rise 2.4s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .venus-retro-swirl{transform-box:fill-box;transform-origin:center;animation:solar-s3-retro-glide 2.6s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .earth-aurora-arc{transform-box:fill-box;transform-origin:center;animation:solar-s3-aurora-shimmer 3.6s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .earth-starlink{transform-box:fill-box;transform-origin:center;animation:solar-s3-starlink-twinkle 1.7s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .earth-sat-beacon{animation:solar-s3-beacon-blink 1.2s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .earth-sat-ping{animation:solar-s3-ping-pulse 1.5s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .earth-shield-halo{animation:solar-s3-veil-breathe 3.8s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .mars-dust-swirl{transform-box:fill-box;transform-origin:center;animation:solar-s3-mars-swirl 2.1s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .mars-dust-ribbon{transform-box:fill-box;transform-origin:center;animation:solar-s3-mars-ribbon 1.75s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .mars-shard-n{animation:solar-s3-mars-shard-n 2.4s ease-out infinite}
-.solar-avatar[data-motion="on"] .mars-shard-ne{animation:solar-s3-mars-shard-ne 2.4s ease-out -.4s infinite}
-.solar-avatar[data-motion="on"] .mars-shard-se{animation:solar-s3-mars-shard-se 2.4s ease-out -.8s infinite}
-.solar-avatar[data-motion="on"] .mars-shard-s{animation:solar-s3-mars-shard-s 2.4s ease-out -1.2s infinite}
-.solar-avatar[data-motion="on"] .mars-shard-sw{animation:solar-s3-mars-shard-sw 2.4s ease-out -1.6s infinite}
-.solar-avatar[data-motion="on"] .mars-shard-nw{animation:solar-s3-mars-shard-nw 2.4s ease-out -2s infinite}
-.solar-avatar[data-motion="on"] .jupiter-bruise-group{transform-box:fill-box;transform-origin:center;animation:solar-s3-bruise-throb 2.6s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .jupiter-bandaid-group{transform-box:fill-box;transform-origin:center;animation:solar-s3-towel-bob 3.2s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .saturn-ring-glimmer{transform-box:fill-box;transform-origin:center;animation:solar-s3-ring-glimmer 2.8s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .saturn-hex-crown{transform-box:fill-box;transform-origin:center;animation:solar-s3-hex-float 3.2s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .saturn-hex-swirl{transform-box:fill-box;transform-origin:center;animation:solar-s3-hex-swirl 2.6s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .uranus-frost-aura{transform-box:fill-box;transform-origin:center;animation:solar-s3-frost-pulse 3.4s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .uranus-breath-group{transform-box:fill-box;transform-origin:center;animation:solar-s3-breath-puff 3.6s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .uranus-pillow-group{transform-box:fill-box;transform-origin:center;animation:solar-s3-pillow-squish 4.8s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .uranus-stink-group{transform-box:fill-box;transform-origin:center;animation:solar-s3-stink-waft 2.6s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .uranus-stink-wisps{transform-box:fill-box;transform-origin:center;animation:solar-s3-steam-rise 2s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .neptune-diamond-a{transform-box:fill-box;transform-origin:center;animation:solar-s3-diamond-fall 2.1s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .neptune-diamond-b{transform-box:fill-box;transform-origin:center;animation:solar-s3-diamond-fall 2.1s ease-in-out -1.05s infinite}
-.solar-avatar[data-motion="on"] .neptune-wind-back-group{transform-box:fill-box;transform-origin:center;animation:solar-s3-wind-rush .95s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .neptune-wind-front-group{transform-box:fill-box;transform-origin:center;animation:solar-s3-wind-rush .85s ease-in-out -.4s infinite}
-.solar-avatar[data-motion="on"] .pluto-heart-pulse{animation:solar-s3-heart-beat 1.9s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .pluto-frost-group{transform-box:fill-box;transform-origin:center;animation:solar-s3-veil-breathe 3.2s ease-in-out infinite}
-.solar-avatar[data-motion="on"] .pluto-puff-group{transform-box:fill-box;transform-origin:center;animation:solar-s3-puff-huff 2.4s ease-in-out infinite}
-@keyframes solar-sun-aura-breathe{0%,100%{transform:scale(.99);opacity:.72}50%{transform:scale(1.04);opacity:1}}
-@keyframes solar-sun-rays-major{0%,100%{transform:scale(.985) rotate(-2.2deg)}50%{transform:scale(1.04) rotate(2.2deg)}}
-@keyframes solar-sun-rays-minor{0%,100%{transform:scale(.95) rotate(2.6deg);opacity:.84}50%{transform:scale(1.06) rotate(-2.6deg);opacity:1}}
-@keyframes solar-s3-corona-pulse{0%,100%{transform:scale(1);opacity:.88}50%{transform:scale(1.038);opacity:1}}
-@keyframes solar-s3-flare-pulse{0%,100%{transform:scale(.975);opacity:.78}50%{transform:scale(1.022);opacity:1}}
-@keyframes solar-s3-diamond-gleam{0%,100%{transform:scale(.95) rotate(0deg);opacity:.88}50%{transform:scale(1.09) rotate(4deg);opacity:1}}
-@keyframes solar-s3-veil-breathe{0%,100%{opacity:.84}50%{opacity:1}}
-@keyframes solar-s3-speed-flash{0%,100%{transform:translate(0,0);opacity:.78}50%{transform:translate(-1.8px,-1px);opacity:1}}
-@keyframes solar-s3-frost-pulse{0%,100%{transform:scale(.97) rotate(0deg);opacity:.86}50%{transform:scale(1.05) rotate(6deg);opacity:1}}
-@keyframes solar-s3-heat-rise{0%,100%{transform:translateY(.8px) scaleY(.96);opacity:.72}50%{transform:translateY(-2.6px) scaleY(1.06);opacity:1}}
-@keyframes solar-s3-towel-bob{0%,100%{transform:translateY(0) rotate(0deg)}50%{transform:translateY(-1.2px) rotate(-1.2deg)}}
-@keyframes solar-s3-steam-rise{0%,100%{transform:translateY(1.2px) scaleY(.94);opacity:.65}50%{transform:translateY(-2.8px) scaleY(1.06);opacity:1}}
-@keyframes solar-s3-retro-glide{0%,100%{transform:translateX(1.4px);opacity:.88}50%{transform:translateX(-2px);opacity:1}}
-@keyframes solar-s3-aurora-shimmer{0%,100%{transform:translateY(0) scaleX(1);opacity:.85}50%{transform:translateY(-1.6px) scaleX(1.03);opacity:1}}
-@keyframes solar-s3-starlink-twinkle{0%,100%{transform:scale(.92);opacity:.72}50%{transform:scale(1.14);opacity:1}}
-@keyframes solar-s3-beacon-blink{0%,100%{opacity:.35}50%{opacity:1}}
-@keyframes solar-s3-ping-pulse{0%,100%{opacity:.32}50%{opacity:.96}}
-@keyframes solar-s3-mars-swirl{0%,100%{transform:translate(0,0) scale(1);opacity:.84}50%{transform:translate(2px,-1.6px) scale(1.035);opacity:1}}
-@keyframes solar-s3-mars-ribbon{0%,100%{transform:translate(0,0);opacity:.86}50%{transform:translate(2.6px,-1.4px);opacity:1}}
-@keyframes solar-s3-mars-shard-n{0%{transform:translate(0,0);opacity:.96}70%{transform:translate(0,-6.5px);opacity:.56}100%{transform:translate(0,-9px);opacity:.14}}
-@keyframes solar-s3-mars-shard-ne{0%{transform:translate(0,0);opacity:.96}70%{transform:translate(5.8px,-3.4px);opacity:.56}100%{transform:translate(8px,-4.8px);opacity:.14}}
-@keyframes solar-s3-mars-shard-se{0%{transform:translate(0,0);opacity:.96}70%{transform:translate(5.8px,3.4px);opacity:.56}100%{transform:translate(8px,4.8px);opacity:.14}}
-@keyframes solar-s3-mars-shard-s{0%{transform:translate(0,0);opacity:.96}70%{transform:translate(0,6.5px);opacity:.56}100%{transform:translate(0,9px);opacity:.14}}
-@keyframes solar-s3-mars-shard-sw{0%{transform:translate(0,0);opacity:.96}70%{transform:translate(-5.8px,3.4px);opacity:.56}100%{transform:translate(-8px,4.8px);opacity:.14}}
-@keyframes solar-s3-mars-shard-nw{0%{transform:translate(0,0);opacity:.96}70%{transform:translate(-5.6px,-3.6px);opacity:.56}100%{transform:translate(-7.8px,-5px);opacity:.14}}
-@keyframes solar-s3-bruise-throb{0%,100%{transform:scale(.97);opacity:.82}50%{transform:scale(1.05);opacity:1}}
-@keyframes solar-s3-ring-glimmer{0%,100%{transform:scale(.99);opacity:.82}50%{transform:scale(1.022);opacity:1}}
-@keyframes solar-s3-hex-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-2.4px)}}
-@keyframes solar-s3-hex-swirl{0%,100%{transform:scale(.95) rotate(-7deg);opacity:.84}50%{transform:scale(1.06) rotate(7deg);opacity:1}}
-@keyframes solar-s3-breath-puff{0%,100%{transform:translate(0,0) scale(.92);opacity:.64}50%{transform:translate(2.4px,-2px) scale(1.08);opacity:1}}
-@keyframes solar-s3-pillow-squish{0%,100%{transform:scale(1,1)}50%{transform:scale(1.03,.96)}}
-@keyframes solar-s3-stink-waft{0%,100%{transform:translate(0,.8px) scale(.96);opacity:.78}50%{transform:translate(1.8px,-2.4px) scale(1.05);opacity:1}}
-@keyframes solar-s3-diamond-fall{0%,100%{transform:translateY(-2.2px) scale(.94);opacity:.72}50%{transform:translateY(2.8px) scale(1.08);opacity:1}}
-@keyframes solar-s3-wind-rush{0%,100%{transform:translateX(2px);opacity:.76}50%{transform:translateX(-3.2px);opacity:1}}
-@keyframes solar-s3-heart-beat{0%,100%{opacity:.78}28%{opacity:1}48%{opacity:.86}68%{opacity:.98}}
-@keyframes solar-s3-puff-huff{0%,100%{transform:translate(0,0) scale(.92);opacity:.68}50%{transform:translate(2.6px,-1.6px) scale(1.09);opacity:1}}
-.solar-avatar[data-moon-mood="blood"] .earth-moon-blood-wash{opacity:1}
-.solar-avatar[data-moon-mood="blood"] .earth-moon-face-happy,.solar-avatar[data-moon-mood="cozy"] .earth-moon-face-happy,.solar-avatar[data-moon-mood="panic"] .earth-moon-face-happy{opacity:0}
-.solar-avatar[data-moon-mood="blood"] .earth-moon-face-blood,.solar-avatar[data-moon-mood="cozy"] .earth-moon-face-cozy,.solar-avatar[data-moon-mood="panic"] .earth-moon-face-panic{opacity:var(--avatar-micro-opacity,1)}
-.solar-avatar[data-motion="on"][data-moon-mood="cozy"] .planet-ocean-shadow{animation:solar-s4-tide-swell 3.6s ease-in-out infinite}
-.solar-avatar[data-impact="tremble"]{animation:solar-s4-tremble .24s ease-in-out infinite!important}
-.solar-avatar[data-impact="hot"]{filter:sepia(.55) saturate(3.2) hue-rotate(-34deg) brightness(1.06) drop-shadow(0 0 10px rgba(239,68,68,.55));animation:solar-s4-impact-shake .42s ease-out infinite!important;transition:filter .16s ease-out}
-.solar-avatar[data-impact="cooling"]{filter:none;transition:filter 2.1s ease-out}
-.solar-avatar[data-impact="frozen"]{filter:saturate(1.35) hue-rotate(12deg) brightness(1.08) drop-shadow(0 0 8px rgba(56,189,248,.52));animation:solar-s4-tremble .28s ease-in-out infinite!important;transition:filter .35s ease}
-.solar-avatar[data-impact="stink"]{filter:hue-rotate(48deg) saturate(1.25) brightness(.97);animation:solar-s4-dodge .8s ease-in-out infinite!important;transition:filter .35s ease}
-.solar-avatar[data-impact="warm"]{filter:sepia(.32) saturate(1.9) hue-rotate(-14deg) brightness(1.04);transition:filter .45s ease}
-.solar-avatar[data-impact="dizzy"]{animation:solar-s4-dizzy .72s ease-in-out infinite!important}
-.solar-avatar[data-impact="love"]{filter:saturate(1.18) drop-shadow(0 0 8px rgba(244,114,182,.45));animation:solar-s4-happy-hop .65s ease-in-out infinite!important;transition:filter .3s ease}
-.solar-avatar[data-impact="shielded"]{filter:drop-shadow(0 0 10px rgba(56,189,248,.6));transition:filter .25s ease}
-.solar-avatar[data-impact="eclipse-dim"]{filter:brightness(.76) contrast(1.06) saturate(.92) drop-shadow(0 0 8px rgba(99,102,241,.34));transition:filter .55s ease}
-.solar-avatar[data-impact="ring-craft"] .planet-ring-group{animation:solar-s4-ring-pop .38s ease-out forwards}
-.solar-avatar[data-impact="ring-fade"] .planet-ring-group{opacity:.14;transition:opacity .6s ease-out}
-.solar-fx-stage{position:fixed;inset:0;pointer-events:none;z-index:9999;overflow:hidden}
-.solar-fx-node{position:fixed;left:0;top:0;pointer-events:none;will-change:transform,opacity}
-.solar-pet-heart{position:fixed;left:0;top:0;pointer-events:none;z-index:9999;animation:solar-s4-pet-heart 1.05s ease-out forwards}
-.solar-comic-callout{position:fixed;left:0;top:0;transform:translate(-50%,-100%);padding:4px 10px;border-radius:999px;border:2px solid var(--callout-border);background:var(--callout-bg);color:var(--callout-ink);font-family:var(--sans);font-size:var(--fs-2xs);font-weight:800;letter-spacing:.02em;white-space:nowrap;box-shadow:2px 2px 0 var(--callout-border);pointer-events:none;animation:solar-s4-callout-pop .24s cubic-bezier(.22,1.4,.36,1) forwards}
-.solar-comic-callout[data-tone="hot"]{background:var(--callout-hot-bg);color:var(--callout-hot-ink)}
-.solar-comic-callout[data-tone="cool"]{background:var(--callout-cool-bg);color:var(--callout-cool-ink)}
-.solar-comic-callout[data-tone="stink"]{background:var(--callout-stink-bg);color:var(--callout-stink-ink)}
-.solar-comic-callout[data-tone="love"]{background:var(--callout-love-bg);color:var(--callout-love-ink)}
-.solar-comic-callout[data-tone="sun"]{background:var(--callout-sun-bg);color:var(--callout-sun-ink)}
-@keyframes solar-s4-tide-swell{0%,100%{transform:translateY(0)}50%{transform:translateY(-2.4px)}}
-@keyframes solar-s4-tremble{0%,100%{transform:translate(0,0) rotate(0deg)}25%{transform:translate(-2.2px,.6px) rotate(-2.2deg)}75%{transform:translate(2.2px,-.6px) rotate(2.2deg)}}
-@keyframes solar-s4-impact-shake{0%{transform:translate(0,0) scale(1.12,.88)}25%{transform:translate(-5px,-2px) rotate(-5deg) scale(.95,1.06)}50%{transform:translate(4px,2px) rotate(4deg) scale(1.04,.96)}75%{transform:translate(-3px,-1px) rotate(-2deg) scale(.98,1.02)}100%{transform:translate(0,0) scale(1,1)}}
-@keyframes solar-s4-dodge{0%,100%{transform:translateX(0) rotate(0deg)}50%{transform:translateX(6px) rotate(7deg)}}
-@keyframes solar-s4-dizzy{0%,100%{transform:rotate(0deg) translateX(0)}25%{transform:rotate(-8deg) translateX(-3px)}75%{transform:rotate(8deg) translateX(3px)}}
-@keyframes solar-s4-happy-hop{0%,100%{transform:translateY(0) scale(1,1)}45%{transform:translateY(-6px) scale(.96,1.06)}}
-@keyframes solar-s4-callout-pop{0%{opacity:0;transform:translate(-50%,-70%) scale(.65)}100%{opacity:1;transform:translate(-50%,-100%) scale(1)}}
-@keyframes solar-s4-ring-pop{0%{opacity:0}100%{opacity:.92}}
-@keyframes solar-s4-pet-heart{0%{opacity:0;transform:translate(-50%,0) scale(.55)}20%{opacity:1;transform:translate(-50%,-10px) scale(1.06)}100%{opacity:0;transform:translate(-50%,-36px) scale(.86)}}
-@media(prefers-reduced-motion:reduce){.solar-avatar[data-motion="on"],.solar-avatar[data-motion="on"] *,.solar-avatar[data-impact],.solar-pet-heart,.solar-comic-callout{animation:none!important;transition:none!important}}
+planet-cat{display:inline-block;width:var(--cat,110px);flex-shrink:0;position:relative;vertical-align:middle;user-select:none;-webkit-user-select:none;pointer-events:none}
+planet-cat.size-xs{--cat:26px}
+planet-cat.size-sm{--cat:36px}
+planet-cat.size-pick{--cat:54px}
+planet-cat.size-xl{--cat:200px}
+planet-cat[data-state="offline"]:not(.expression-preview){opacity:.72}
+planet-cat:empty{aspect-ratio:1}
+.empty-seat{display:block;width:62%;aspect-ratio:1;margin:0 auto;fill:var(--bubble);stroke:var(--edge);stroke-width:2;stroke-dasharray:.1 5;stroke-linecap:round}
+.group-lineup{display:flex;align-items:flex-end;justify-content:center;width:100%;padding-bottom:3px}
+.group-slot{--cat:54px;position:relative;margin:0 -2px}
+.group-slot[data-planet="sun"]{--cat:60px}
+.group-lineup:is([data-count="4"],[data-count="5"],[data-count="6"]) .group-slot{--cat:40px}
+.group-lineup:is([data-count="4"],[data-count="5"],[data-count="6"]) .group-slot[data-planet="sun"]{--cat:46px}
+.group-slot planet-cat{width:var(--cat)}
+.group-slot.is-speaker{z-index:1;transform:translateY(-5px) scale(1.18);transform-origin:50% 100%}
+.group-slot .empty-seat{width:calc(var(--cat)*.72);margin:0 calc(var(--cat)*.14) 5px;stroke-width:2.4}
+.group-slot-more,.group-mini-more{display:inline-grid;place-items:center;min-width:26px;height:22px;padding:0 6px;border-radius:11px;background:var(--bubble);color:var(--name);font-size:var(--fs-2xs);font-weight:600}
+.group-slot-more{margin:0 0 9px 4px}
+.group-cluster{display:inline-flex;align-items:center;flex-shrink:0}
+.group-cluster planet-cat+planet-cat{margin-left:-9px}
+.group-mini-more{min-width:22px;height:18px;padding:0 5px;margin-left:-3px;position:relative}

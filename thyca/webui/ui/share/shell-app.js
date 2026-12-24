@@ -1,11 +1,6 @@
 'use strict';
 
-function selectBot(id) { return ThycaRouter.dispatch('selectBot', id); }
-function loadConversation(id, botId) { return ThycaRouter.dispatch('loadConversation', id, botId); }
-
-function setupLocked() {
-  return window.ThycaRouter?.setupState() !== 'ready';
-}
+const setupLocked = () => ThycaRouter.setupState() !== 'ready';
 
 function rebuildExpressionBots() {
   $('#expression-bot').replaceChildren(...bots.map(b => Object.assign(document.createElement('option'), { value: b.id, textContent: b.name })));

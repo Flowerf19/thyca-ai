@@ -196,7 +196,6 @@ function renderGroupLineup(members, { groupId, speakerId = null, coordinating = 
   return `<span class="group-lineup" data-group-stage="${escapeHTML(groupId)}" data-coordinating="${coordinating}" data-count="${shown.length + (extra ? 1 : 0)}" aria-hidden="true">${slots}${more}</span>`;
 }
 
-
 function setState(id, st, summary, elapsed) {
   const b = getBot(id);
   const mapped = internalStateAliases[st] || st;

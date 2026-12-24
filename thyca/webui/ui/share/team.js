@@ -68,16 +68,14 @@ function setPeerExchange(exchange) {
 }
 
 function activeBot() {
-  if (window.ThycaRouter?.currentPage?.()) return window.ThycaRouter.highlightedBot();
+  if (ThycaRouter.currentPage()) return ThycaRouter.highlightedBot();
   return openGroupForView() ? '' : selectedBot;
 }
-const onChatPage = () => (window.ThycaRouter?.currentPage?.() || 'chat') === 'chat';
-const goToBot = id => (window.ThycaRouter ? window.ThycaRouter.dispatch('selectBot', id) : selectBot(id));
+const onChatPage = () => (ThycaRouter.currentPage() || 'chat') === 'chat';
+const goToBot = id => ThycaRouter.dispatch('selectBot', id);
 function goToGroup(id) {
   const g = groups.find(x => x.id === id);
-  if (!g?.bots.length) return;
-  const target = [groupKey(g.id), primaryGroupBotId(g)];
-  if (window.ThycaRouter) window.ThycaRouter.dispatch('loadConversation', ...target); else loadConversation(...target);
+  if (g?.bots.length) ThycaRouter.dispatch('loadConversation', groupKey(g.id), primaryGroupBotId(g));
 }
 function pickBot(id) {
   if (setupLocked()) return;
@@ -107,10 +105,7 @@ function botView(b) {
   };
 }
 
-function actionLabel(b) {
-  const status = states[expressionFor(b)][1];
-  return window.ThycaRouter?.currentPage?.() ? window.ThycaRouter.actionLabel(b.id, b.name, status) : `Trò chuyện với ${b.name} · ${status}`;
-}
+const actionLabel = b => ThycaRouter.actionLabel(b.id, b.name, states[expressionFor(b)][1]);
 const pinLabel = b => (b.system ? `Bot hệ thống ${b.name} — luôn được ghim` : b.favorite ? `Bỏ ghim ${b.name}` : `Ghim ${b.name} lên đầu`);
 const groupPinLabel = g => (g.favorite ? `Bỏ ghim nhóm ${g.title}` : `Ghim nhóm ${g.title}`);
 function pinBot(b) {
@@ -234,7 +229,7 @@ function groupDisplayBots(g) {
 }
 function groupClusterMarkup(g) {
   const shown = groupDisplayBots(g), extra = g.bots.length - shown.length;
-  return `<span class="group-cluster" data-count="${g.bots.length}" data-shown="${shown.length}" aria-hidden="true">${shown.map(b => avatar(b, b.state, 'size-xs expression-preview')).join('')}${extra > 0 ? `<span class="group-mini-more">+${extra}</span>` : ''}</span>`;
+  return `<span class="group-cluster" data-count="${g.bots.length}" data-shown="${shown.length}" aria-hidden="true">${shown.map(b => avatar(b, 'idle', 'size-xs expression-preview', { expression: 'idle' })).join('')}${extra > 0 ? `<span class="group-mini-more">+${extra}</span>` : ''}</span>`;
 }
 const groupSpeakerId = g => (activeGroup?.id === g.id ? activeGroup.speaker : g.activeSpeaker || null);
 function groupStatusLabel(g) {
@@ -282,7 +277,9 @@ function syncGroupAvatars() {
 function renderGroupChips() {
   const win = currentChatWindow(), list = teamEntries().filter(e => e.type === 'group').map(e => e.group), open = list.find(g => win === groupKey(g.id));
   const shown = open && list.indexOf(open) >= CHIP_LIMIT ? [...list.slice(0, CHIP_LIMIT - 1), open] : list.slice(0, CHIP_LIMIT);
-  setMarkup($('#group-chips'), shown.map(g => `<button type="button" class="group-chip" data-group-id="${escapeHTML(g.id)}" data-coordinating="${isGroupWorking(g)}"${g === open ? ' aria-current="true"' : ''} aria-label="${escapeHTML(`Mở nhóm ${g.title}`)}">${groupClusterMarkup(g)}<span>${escapeHTML(g.title)}</span></button>`).join(''));
+  const held = document.activeElement.closest('.group-chip')?.dataset.groupId;
+  const redrawn = setMarkup($('#group-chips'), shown.map(g => `<button type="button" class="group-chip" data-group-id="${escapeHTML(g.id)}" data-coordinating="${isGroupWorking(g)}"${g === open ? ' aria-current="true"' : ''} aria-label="${escapeHTML(`Mở nhóm ${g.title}`)}">${groupClusterMarkup(g)}<span>${escapeHTML(g.title)}</span></button>`).join(''));
+  if (redrawn && held) $(`.group-chip[data-group-id="${held}"]`)?.focus();
 }
 function setGroupActivity(groupId, speakerId = null) {
   if (groupId === null) {
@@ -438,8 +435,7 @@ $('#bot-drawer-body').addEventListener('click', e => {
   if (!profile && !session) return;
   $('#bot-drawer').close();
   $('#team-dialog').close();
-  if (profile) { void window.ThycaRouter?.navigate('profile', { search: '?bot=' + encodeURIComponent(profile.dataset.openProfile), hash: '' }); return; }
-  const target = [session.dataset.conversation, session.dataset.bot];
-  if (window.ThycaRouter) window.ThycaRouter.dispatch('loadConversation', ...target); else loadConversation(...target);
+  if (profile) void ThycaRouter.navigate('profile', { search: '?bot=' + encodeURIComponent(profile.dataset.openProfile), hash: '' });
+  else ThycaRouter.dispatch('loadConversation', session.dataset.conversation, session.dataset.bot);
 });
 dock = Dock.create($('#dock'), { onPick: pickBot, onPeek: announceNow, onDark: darkenPage, captions: () => idleOptions.captions });

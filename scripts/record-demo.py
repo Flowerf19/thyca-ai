@@ -1,4 +1,4 @@
-"""Record a scripted WebUI demo video of Thyca's Solar System & Cozy Observatory UI via Chrome CDP and ffmpeg."""
+"""Record a scripted demo video of the Thyca WebUI via Chrome CDP and ffmpeg."""
 
 from __future__ import annotations
 
@@ -1754,16 +1754,9 @@ PREROLL_JS = r"""
       'solar chat ready'
     );
     if (document.documentElement.dataset.theme === 'dark') $('#theme-toggle')?.click();
-    const shell = $('.notebook-shell');
-    if (shell?.dataset.sidebarCollapsed === 'true') $('#sidebar-toggle')?.click();
-    if ($('#nav-sidebar')?.classList.contains('mobile-open')) $('#nav-toggle')?.click();
     await sleep(450);
     const sc = $('#conversation-scroll');
     if (sc) sc.scrollTop = sc.scrollHeight;
-    const leftSide = $('#chat-sidebar .side-scroll');
-    if (leftSide) leftSide.scrollTop = 0;
-    const rightSide = $('#chat-sidebar-right .side-scroll');
-    if (rightSide) rightSide.scrollTop = 0;
     await sleep(300);
     window.__prerollDone = { ok: true };
   } catch (err) {
@@ -1801,18 +1794,14 @@ CHOREOGRAPHY_JS = r"""
     #demo-caption, #demo-cursor {
       position: fixed; pointer-events: none; margin: 0; inset: auto; overflow: hidden;
     }
+    .app { height: calc(100dvh - 36px); }
     #demo-caption {
-      left: 50%; top: 9px; transform: translateX(-50%); max-width: 560px;
-      background: rgba(24, 30, 42, 0.92); color: #f7f3ea; padding: 5px 15px; border-radius: 999px;
-      font: 500 12px/1.35 system-ui, -apple-system, sans-serif; letter-spacing: 0.01em;
-      box-shadow: 0 6px 18px rgba(0, 0, 0, .20); border: 1px solid rgba(255, 255, 255, .20);
-      white-space: nowrap; text-overflow: ellipsis;
-      transition: left .22s cubic-bezier(.22,1,.36,1), transform .22s cubic-bezier(.22,1,.36,1);
+      left: 0; bottom: 0; width: 100%; height: 36px; box-sizing: border-box; padding: 0 20px;
+      display: grid; place-items: center; border: 0; border-top: 2px solid #181e2a;
+      background: #181e2a; color: #f7f3ea;
+      font: 500 14px/1.35 system-ui, -apple-system, sans-serif; letter-spacing: 0.01em; white-space: nowrap;
     }
-    #demo-caption.is-nav-open {
-      left: 60px; transform: translateX(0);
-    }
-    #demo-caption.is-fast { border-color: #f2b449; }
+    #demo-caption.is-fast { border-top-color: #f2b449; }
     #demo-cursor {
       left: 720px; top: 450px; width: 20px; height: 20px; margin: -10px 0 0 -10px;
       border-radius: 50%; padding: 0; border: 2px solid #2c597d;
@@ -1894,24 +1883,18 @@ CHOREOGRAPHY_JS = r"""
     await sleep(140);
   };
   const page = () => window.ThycaRouter?.currentPage();
-  const goPage = async (name, readyFn, label) => {
-    const navSidebar = $('#nav-sidebar');
-    if (navSidebar && !navSidebar.classList.contains('mobile-open')) {
-      captionEl.classList.add('is-nav-open');
-      await clickEl($('#nav-toggle'));
-      await sleep(170);
-    }
-    const link = await waitFor(() => $(`#nav-sidebar [data-page-link="${name}"]`), 8000, 'nav link ' + name);
-    await clickEl(link);
-    await waitFor(() => page() === name && (!readyFn || readyFn()), 20000, label || name);
-    if ($('#nav-sidebar')?.classList.contains('mobile-open')) {
-      $('#nav-toggle')?.click();
-      captionEl.classList.remove('is-nav-open');
-      await sleep(110);
-    } else {
-      captionEl.classList.remove('is-nav-open');
-    }
+  const openMenu = async () => {
+    await clickEl($('#menu-open'));
+    await waitFor(() => $('#menu').matches(':popover-open'), 4000, 'menu open');
+    raise();
+    await sleep(260);
   };
+  const goPage = async (name, readyFn, label) => {
+    await openMenu();
+    await clickEl($(`#page-links [data-page-link="${name}"]`));
+    await waitFor(() => page() === name && (!readyFn || readyFn()), 20000, label || name);
+  };
+  const pickOnBar = id => clickEl($(`#dock button[data-bot-id="${id}"]`));
 
   const watchTurn = async (label, maxMs) => {
     await waitFor(() => $('#send-message')?.hidden === true, 15000, label + ' start');
@@ -1938,20 +1921,28 @@ CHOREOGRAPHY_JS = r"""
     await waitFor(() => page() === 'chat' && $('#bot-thyca') && $('#bot-searcher') && $('#bot-march7th'), 20000, 'chat ready');
     toBottom();
 
-    caption('Thyca · Đài thiên văn ấm cúng — 6 hành tinh Hệ Mặt Trời với vành đai & vệ tinh 360°');
+    caption('Thyca · Cả đội trên một thanh · Chọn ai thì trang mang màu của người đó, cả đội cùng nhìn sang');
     await sleep(1600);
 
-    caption('Tương tác thiên thể trực tiếp · Sao Thổ tung mưa băng trên thanh đội');
-    window.ThycaShell?.triggerComic?.('saturn/ice-shower', { force: true });
-    await sleep(2300);
+    await pickOnBar('coder');
+    await waitFor(() => $('#dock [aria-current]')?.dataset.botId === 'coder', 8000, 'coder chosen');
+    await sleep(1200);
+    await pickOnBar('thyca');
+    await waitFor(() => $('#dock [aria-current]')?.dataset.botId === 'thyca' && $('[data-mcp-approve]'), 8000, 'thyca chosen');
+    await sleep(900);
+
+    caption('Cảnh diễn trên thanh nhân vật · Sao Thổ tung mưa băng');
+    window.ThycaShell.playScene('ice');
+    await sleep(4200);
 
     caption('1 · Két bảo mật Vault · Duyệt 1 chạm gắn MCP riêng + chia sẻ khóa chỉ-dùng');
     const approveBtn = await waitFor(() => $('[data-mcp-approve]'), 10000, 'mcp approve button');
     await clickEl(approveBtn);
     await waitFor(() => $('.card-mcp-approval.is-resolved'), 8000, 'mcp resolved card');
-    await sleep(1100);
+    await watchTurn('mcp-wake', TURN_MS);
+    await sleep(600);
 
-    caption('2 · Giao việc đa bot (A2A) · Các hành tinh xoay ánh nhìn về phía trao đổi');
+    caption('2 · Giao việc giữa các bot (A2A) · Bot đang trao đổi quay sang nhìn nhau');
     await typeComposer('Nhờ @searcher tra nhanh top model AI tuần này rồi gửi @march7th chốt bản tin Discord nhé!', 120);
     await clickEl($('#send-message'));
     await watchTurn('dm-a2a', TURN_MS);
@@ -1968,15 +1959,19 @@ CHOREOGRAPHY_JS = r"""
       await sleep(220);
     }
 
+    caption('3 · Bảng "Đội" và phòng nhóm “Discord News” · Mỗi bot chỉ có mặt ở một nơi');
+    await clickEl($('#team-open'));
+    await waitFor(() => $('#team-dialog')?.open, 4000, 'team panel');
+    raise();
+    await sleep(1500);
     const grpCard = await waitFor(
-      () => $$('.group-card').find(el => ($('.conversation-name', el)?.textContent || '').trim().toLowerCase() === 'discord news') || $('.group-card'),
+      () => $$('.group-card').find(el => $('.bot-name', el).textContent.trim().toLowerCase() === 'discord news'),
       10000,
       'Discord News card'
     );
-    caption('3 · Phòng nhóm “Discord News” · Dàn hành tinh hoàng đạo & hiện diện 1-bot-1-chỗ');
-    await clickEl($('button.group-select', grpCard));
+    await clickEl($('.group-select', grpCard));
     await waitFor(() => $('#chat-title')?.textContent.includes('Discord News'), 10000, 'group title');
-    await waitFor(() => $('#bot-searcher')?.dataset.away === 'group' && $('#bot-march7th')?.dataset.away === 'group', 6000, 'away mode active');
+    await waitFor(() => $('#bot-searcher')?.dataset.away === 'true' && $('#bot-march7th')?.dataset.away === 'true', 6000, 'members are in the group');
     toBottom();
     await sleep(750);
 
@@ -1988,7 +1983,7 @@ CHOREOGRAPHY_JS = r"""
     caption('4 · Hồ sơ bot · Cài đặt model, Két chìa khóa Vault & MCP riêng vừa kích hoạt');
     await goPage('profile', () => $('#profile-root')?.children.length, 'profile');
     await sleep(300);
-    await clickEl($('#bot-march7th [data-action="select"]'));
+    await pickOnBar('march7th');
     await waitFor(() => $('#open-studio') && $('#bot-keys-panel') && $('#bot-mcp-panel'), 10000, 'march7th profile');
     await sleep(250);
     await clickEl($('#bot-keys-panel summary'));
@@ -1996,7 +1991,7 @@ CHOREOGRAPHY_JS = r"""
     await clickEl($('#bot-mcp-panel summary'));
     await sleep(1100);
 
-    caption('4 · Xưởng Hành Tinh · Vành đai, biểu cảm thiên văn & 17 sự kiện comic');
+    caption('4 · Xưởng Hành Tinh · Đổi thiên thể, xem biểu cảm và 14 cảnh diễn');
     await clickEl($('#open-studio'));
     await waitFor(() => $('#expressions-dialog')?.open, 8000, 'studio open');
     await sleep(400);
@@ -2007,29 +2002,16 @@ CHOREOGRAPHY_JS = r"""
     }
     const thinkBtn = $('#expression-grid button[data-expression="thinking"]');
     if (thinkBtn) { await clickEl(thinkBtn); await sleep(500); }
-    const sigTab = $('#sig-tab');
-    if (sigTab) {
-      await clickEl(sigTab);
-      await sleep(250);
-      const firstSig = $('#signature-expression-grid [data-signature-choice]');
-      if (firstSig) { await clickEl(firstSig); await sleep(750); }
-    }
-    const idleTab = $('#idle-tab');
-    if (idleTab) {
-      await clickEl(idleTab);
-      await sleep(750);
-      await clickEl($('#expressions-dialog .dialog-close'));
-      await sleep(250);
-    }
+    await clickEl($('#scene-tab'));
+    await sleep(1200);
+    await clickEl($('#expressions-dialog .dialog-close'));
+    await sleep(250);
 
     caption('5 · Nhật ký bộ nhớ · Thói quen và quy chuẩn dài hạn của đội hành tinh');
     await goPage('memories', () => $('#memory-loading')?.hidden === true, 'memories loaded');
     await sleep(320);
-    const firstLeafSummary = $('#memory-leaves details.mem-leaf summary');
-    if (firstLeafSummary) {
-      await clickEl(firstLeafSummary);
-      await sleep(1000);
-    }
+    await clickEl($('#memory-leaves .fold summary'));
+    await sleep(1000);
 
     caption('5 · Sử dụng & Trace · Phân tách token theo bot & chi tiết lượt đa hành tinh');
     await goPage('dashboard', () => $('#usage-chart-mode') && $('[data-usage-view="trace"]'), 'dashboard');
@@ -2045,11 +2027,13 @@ CHOREOGRAPHY_JS = r"""
     await waitFor(() => !$('#turn-detail-view').hidden, 10000, 'trace detail');
     await sleep(850);
 
-    caption('6 · Chế độ Không gian sâu (Dark Mode) · Thyca — Đài thiên văn cục bộ của bạn');
+    caption('6 · Giao diện tối · Thyca chạy ngay trên máy của bạn');
+    await openMenu();
     await clickEl($('#theme-toggle'));
     await sleep(850);
-    await goPage('chat', () => $('#bot-thyca'), 'dark chat finale');
-    await clickEl($('#bot-thyca [data-action="select"]'));
+    await clickEl($('#page-links [data-page-link="chat"]'));
+    await waitFor(() => page() === 'chat', 20000, 'dark chat finale');
+    await pickOnBar('thyca');
     cursorEl.style.opacity = '0';
     await sleep(300);
     toBottom();

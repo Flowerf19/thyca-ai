@@ -58,7 +58,7 @@ _PAGES = {
 
 _RUNNER = r"""
 import { installDom, mountPage, runScripts, inPage, sleep, CHAT_CHAIN } from __DOM__;
-const { page, app, scripts, body } = __TEST__;
+const { page, app, scripts, setup, body } = __TEST__;
 
 installDom();
 const view = page ? mountPage(page) : document.querySelector('#chat-workspace');
@@ -89,13 +89,16 @@ Object.assign(globalThis, {
     route: { page, search: '', hash: '' },
     navigate(name, parts = {}) { this.lastNavigation = { page: name, ...parts }; },
     updateRoute(parts = {}) { Object.assign(this.route, parts); history.replaceState({ thycaSpa: { ...this.route } }, '', '/'); },
+    returnTo(parts = {}) { this.lastReturn = parts; },
     highlightBot(id) { ThycaRouter.highlighted = id || ''; },
     isActive: () => true,
     onRoute() {},
   },
 });
 installFetch(() => ({}));
-runScripts([...CHAT_CHAIN, ...scripts]);
+runScripts(CHAT_CHAIN);
+await inPage(setup, 'test setup');
+runScripts(scripts);
 if (app) { globalThis.__controller = ThycaRouter.pages.chat.mount(ctx); await __controller.ready; }
 const value = await inPage(body, 'test body');
 process.stdout.write(JSON.stringify(value === undefined ? null : value) + '\n', () => process.exit(0));
@@ -160,8 +163,11 @@ def _unit_renderer_source(path: Path, source: str) -> str:
     return source[start:end]
 
 
-def _run(node: str, body: str, via: str = "chat", timeout: int = 30):
-    """Evaluate <body> as an async function in the page's own scope after its scripts load."""
+def _run(node: str, body: str, via: str = "chat", timeout: int = 30, setup: str = ""):
+    """Evaluate <body> as an async function in the page's own scope after its scripts load.
+
+    <setup> runs the same way, before the script of the page or app: it picks the route and the answers it starts with.
+    """
     page = via if via in _PAGES else ""
     test = {
         "page": page,
@@ -170,6 +176,7 @@ def _run(node: str, body: str, via: str = "chat", timeout: int = 30):
             {"file": f.relative_to(ROOT).as_posix(), "source": _unit_factory_source(f, f.read_text(encoding="utf-8"))}
             for f in (_PAGES[page] if page else (APP_JS,) if via == "app" else ())
         ],
+        "setup": setup,
         "body": body,
     }
     script = _RUNNER.replace("__DOM__", json.dumps(WEBUI_DOM.as_uri())).replace("__TEST__", json.dumps(test))

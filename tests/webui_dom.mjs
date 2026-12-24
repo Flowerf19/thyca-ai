@@ -366,7 +366,7 @@ export function parseHTML(html) {
 
 function storage() {
   const items = new Map();
-  return { getItem: key => items.get(String(key)) ?? null, setItem(key, value) { items.set(String(key), String(value)); }, removeItem(key) { items.delete(String(key)); }, clear() { items.clear(); } };
+  return { getItem: key => items.get(String(key)) ?? null, setItem(key, value) { items.set(String(key), String(value)); }, removeItem(key) { items.delete(String(key)); }, clear() { items.clear(); }, entries: () => [...items] };
 }
 /** Keeps the callback and the targets, so a test can report a change by hand with `cb`. */
 const watcher = () => class { static made = []; constructor(cb) { this.cb = cb; this.targets = new Set(); this.constructor.made.push(this); } observe(el) { this.targets.add(el); } unobserve(el) { this.targets.delete(el); } disconnect() { this.targets.clear(); } };
@@ -424,14 +424,11 @@ function standInRouter() {
   };
 }
 
-/** Shows a page the way the router does: its template becomes a workspace inside the page host. */
+/** Opens an empty workspace inside the page host, as the router does; the script of the page fills it from its own template. */
 export function mountPage(name) {
   const view = document.createElement('section');
   view.className = 'workspace app-workspace';
   view.dataset.pageWorkspace = name;
-  view.append(document.querySelector(`#tpl-${name}`).content.cloneNode(true));
-  const dialogs = document.querySelector(`#tpl-${name}-dialog`);
-  if (dialogs) document.body.append(dialogs.content.cloneNode(true));
   document.querySelector('#thyca-page-host').append(view);
   return view;
 }

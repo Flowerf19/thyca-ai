@@ -2,7 +2,6 @@ ThycaRouter.register('provider', { title: 'Provider', stylesheet: '/ui/provider/
   const root = ctx.root;
   const $ = (selector, base = root) => selector === '.workspace' ? root : base.querySelector(selector);
   const $$ = (selector, base = root) => [...base.querySelectorAll(selector)];
-  let selectedBot = '';
 
 const PROVIDER_ID_RE = /^[A-Za-z0-9_-]+$/;
 const FALLBACK_LIMITS = { loopMax: [1, 200], hotTailKB: [1, 64], contextTokens: [32000, 1000000], maxTokens: [1, 2000000] };

@@ -1,6 +1,7 @@
 """Focused Usage dashboard scope/view behavior tests."""
 from __future__ import annotations
 
+import json
 import shutil
 from pathlib import Path
 
@@ -22,8 +23,8 @@ def test_bot_selection_is_stable_and_preserves_content_view(node: str) -> None:
         "__controller.selectBot('coder'); const first = { ...ctx.route };"
         "ctx.route.hash = '#s/0'; activeView = 'trace'; __controller.selectBot('coder'); const sameId = { ...ctx.route };"
         "__controller.loadConversation('group', 'coder');"
-        "console.log(JSON.stringify({ first, sameId, route: ctx.route, botScope, activeView }))",
-        "location.search = '?range=all&view=cost'; location.hash = '';"
+        "return { first, sameId, route: ctx.route, botScope, activeView };",
+        "ctx.route.search = '?range=all&view=cost';"
     )
     assert out["first"]["search"] == "?bot=coder&range=all&view=cost"
     assert out["sameId"]["hash"] == ""
@@ -39,7 +40,7 @@ def test_content_view_is_excluded_from_authoritative_request_keys(node: str) -> 
         "const usage = [statsRequestKey(), listRequestKey()];"
         "readRoute({ page: 'dashboard', search: '?bot=coder&from=2026-09-01&to=2026-09-30&view=cost', hash: '' });"
         "const cost = [statsRequestKey(), listRequestKey()];"
-        "console.log(JSON.stringify({ usage, cost, activeView }))",
+        "return { usage, cost, activeView }",
     )
     assert out["usage"] == out["cost"]
     assert out["activeView"] == "cost"
@@ -51,13 +52,13 @@ def test_bot_group_controls_hide_when_scoped_and_unknown_is_informational(node: 
         "statsData = { totals: { total_tokens: 3, cost_usd: 0.3 }, by_bot: [{ bot_id: 'coder', total_tokens: 2, cost_usd: 0.1 },"
         "{ bot_id: 'unknown', total_tokens: 1, cost_usd: 0.2 }] };"
         "setUsageGroup('bot'); setCostGroup('bot');"
-        "const overviewUsage = document.querySelector('#usage-chart-legend').innerHTML;"
-        "const overviewCost = document.querySelector('#cost-chart-legend').innerHTML;"
+        "const overviewUsage = $('#usage-chart-legend').innerHTML;"
+        "const overviewCost = $('#cost-chart-legend').innerHTML;"
         "botScope = 'coder'; updateViewShell(); renderDayChart(); renderCostChart();"
-        "console.log(JSON.stringify({ costToggleHidden: document.querySelector('#cost-chart-mode').hidden,"
-        " usageModeValues: document.querySelector('#usage-chart-mode').options.map(o => o.value),"
+        "return { costToggleHidden: $('#cost-chart-mode').hidden,"
+        " usageModeValues: $('#usage-chart-mode').options.map(o => o.value),"
         " usageGroup: effectiveUsageGroup(), costGroup: effectiveCostGroup(),"
-        " overviewUsage, overviewCost }))",
+        " overviewUsage, overviewCost }",
     )
     assert out["costToggleHidden"] is True
     assert out["usageModeValues"] == ["tokens:parts", "tokens:model", "requests:model"]
@@ -68,19 +69,21 @@ def test_bot_group_controls_hide_when_scoped_and_unknown_is_informational(node: 
 
 
 def test_explicit_bot_contribution_and_full_turn_context_are_distinguished(node: str) -> None:
+    turn = {"conversation_id": "s", "turn_index": 0, "bot_breakdown": [{"bot_id": "coder"}],
+            "messages": [{"role": "user", "content": "full canonical turn"}]}
     out = _eval_dash(
         node,
         "botScope = 'coder'; const contribution = botContributionHtml({ bot_breakdown: [{ bot_id: 'coder',"
         " requests: 1, tool_calls: 1, prompt_tokens: 10, cached_tokens: 2, completion_tokens: 3,"
         " total_tokens: 13, cost_usd: 0.1, latency_ms: null }] });"
-        "detailData = { conversation_id: 's', turn_index: 0, bot_breakdown: [{ bot_id: 'coder' }], messages: [] };"
+        f"detailData = {json.dumps(turn)};"
         "detailLoading = false; renderDetail();"
-        "console.log(JSON.stringify({ contribution, detail: document.querySelector('#detail-body').innerHTML }))",
-        "globalThis.__roster.coder = { id: 'coder', name: 'Coder', color: '#123', state: 'idle' };"
-        "window.ThycaTraceDetail = { render: () => '<p>full canonical turn</p>' };",
+        "return { contribution, detail: $('#detail-body').innerHTML };",
+        "team = [{ id: 'coder', name: 'Coder' }];",
     )
     assert "Đóng góp của Coder" in out["contribution"]
     assert "toàn bộ lượt" in out["detail"] and "Đóng góp của Coder" in out["detail"]
+    assert "full canonical turn" in out["detail"]
 
 
 def test_dashboard_structure_and_scope_lifecycle_guards() -> None:
@@ -91,32 +94,36 @@ def test_dashboard_structure_and_scope_lifecycle_guards() -> None:
     assert "usage-overview-scope" not in source
     assert "usage-overview-scope" not in css
     assert "ctx.navigate('dashboard', { search: pageQuery(view), hash: '' })" in source
-    assert "sidebarLabel(id, name, status) { return `Xem sử dụng của ${name}`; }" in source
-    assert ".dashboard-shell .workspace{display:flex;flex-direction:column}" in css
-    assert ".dashboard-shell #usage-overview{display:grid;grid-template-columns:minmax(0,1fr);" in css
-    assert ".dashboard-shell .usage-view-panel{display:grid;grid-template-columns:minmax(0,1fr);" in css
+    assert "actionLabel: (_id, name) => `Xem sử dụng của ${name}`," in source
+    shell = (root / "thyca/webui/ui/share/app-shell.css").read_text(encoding="utf-8")
+    page = (root / "thyca/webui/ui/chat/index.html").read_text(encoding="utf-8")
+    assert ".page-scroll{height:100%;overflow:auto;" in shell
+    assert ".page-inner{display:grid;grid-template-columns:minmax(0,1fr);" in shell
+    assert '<div class="page-inner" id="usage-overview">' in page
+    assert ".usage-view-panel{display:grid;grid-template-columns:minmax(0,1fr);" in css
     assert "repeat(7,minmax(0,1fr))" not in css
 
 
-def test_usage_scope_card_renders_and_clears_bot_scope(node: str) -> None:
+def test_usage_scope_button_names_the_bot_and_clears_the_scope(node: str) -> None:
     out = _eval_dash(
         node,
-        "globalThis.__roster.coder = { id: 'coder', name: 'Coder', role: 'Lập trình', color: '#123', state: 'idle' };"
-        "statsData = { totals: { conversations: 4, turns: 12 } };"
-        "botScope = 'coder'; updateScopeChip();"
-        "const scoped = { hidden: document.querySelector('#usage-scope-card').hidden, html: document.querySelector('#usage-scope-card').innerHTML };"
-        "document.querySelector('#usage-scope-card').listeners.click[0]({ target: { closest: s => s.includes('scope-clear') ? {} : null } });"
-        "const cleared = { botScope, hidden: document.querySelector('#usage-scope-card').hidden, html: document.querySelector('#usage-scope-card').innerHTML };"
-        "botScope = 'unknown-bot'; statsData = null; updateScopeChip();"
-        "const unknown = { hidden: document.querySelector('#usage-scope-card').hidden, html: document.querySelector('#usage-scope-card').innerHTML };"
-        "console.log(JSON.stringify({ scoped, cleared, unknown }));",
+        "const seen = () => ({ text: $('#usage-scope').textContent, clears: $('#usage-scope button')?.getAttribute('aria-label') ?? null,"
+        " cat: $('#usage-scope planet-cat')?.dataset.botAvatar ?? null, highlighted: ThycaRouter.highlighted, stats: asked.filter(url => url.includes('/stats')).at(-1) });"
+        "const scoped = { ...seen(), totals: $('#trace-head-summary').textContent };"
+        "$('#usage-scope button').click(); await tick();"
+        "const cleared = { botScope, ...seen() };"
+        "botScope = 'unknown-bot'; updateScopeChip();"
+        "return { scoped, cleared, unknown: seen() };",
+        "team = [{ id: 'coder', name: 'Coder', role: 'Lập trình' }];"
+        "ctx.route.search = '?bot=coder&range=all';"
+        "answer = url => (url.includes('/stats') ? { totals: { conversations: 4, turns: 12 } } : { traces: [], total: 0 });",
     )
-    assert out["scoped"]["hidden"] is False
-    assert "Coder" in out["scoped"]["html"]
-    assert "Lập trình" in out["scoped"]["html"]
-    assert "4 phiên · 12 lượt" in out["scoped"]["html"]
-    assert "<ava:coder/>" in out["scoped"]["html"]
-    assert 'id="scope-clear"' in out["scoped"]["html"] and "Bỏ lọc" in out["scoped"]["html"]
-    assert out["cleared"] == {"botScope": "", "hidden": True, "html": ""}
-    assert out["unknown"]["hidden"] is False
-    assert 'class="id-chip"' in out["unknown"]["html"] and "Đang lọc theo bot" in out["unknown"]["html"]
+    assert out["scoped"] == {
+        "text": "Coder", "clears": "Bỏ lọc Coder, xem cả đội", "cat": "coder", "highlighted": "coder",
+        "stats": "/api/traces/stats?bot_id=coder", "totals": "4 phiên · 12 lượt",
+    }
+    assert out["cleared"] == {
+        "botScope": "", "text": "Cả đội", "clears": None, "cat": None, "highlighted": "", "stats": "/api/traces/stats?",
+    }
+    assert out["unknown"]["text"] == "unknown-bot" and out["unknown"]["cat"] is None
+    assert out["unknown"]["clears"] == "Bỏ lọc unknown-bot, xem cả đội"

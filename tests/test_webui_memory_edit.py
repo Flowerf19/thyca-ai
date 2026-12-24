@@ -1,442 +1,231 @@
-"""Execute ui/memories/js/memories.js with a minimal DOM harness.
+"""The Nhật ký page (ui/memories/js/memories.js) on the shared page runner.
 
-The streamlined Nhật ký page uses one compact status tab strip + kind/search
-controls (no reload button or duplicate dropdown) above a collapsed-by-default
-`<details>` leaf list grouped by day and paged 60 leaves at a time. Flagged
-leaves (expiring / suggest-removal) highlight in red (`is-alert`), clicking a
-row expands its content + clean metadata (no technical ID) + actions, and
-typing a search auto-expands matching rows.
+The page uses one compact status tab strip + kind/search controls (no reload
+button or duplicate dropdown) above a collapsed-by-default `<details>` leaf
+list grouped by day and paged 60 leaves at a time. Flagged leaves (expiring /
+suggest-removal) highlight in red (`is-alert`), clicking a row expands its
+content + clean metadata (no technical ID) + actions, and typing a search
+auto-expands matching rows.
 """
 from __future__ import annotations
 
-import json
-import os
 import shutil
-import subprocess
-from pathlib import Path
 
 import pytest
+from test_team_frontend import _run
 
-ROOT = Path(__file__).resolve().parents[1]
-MEM_JS = ROOT / "thyca" / "webui" / "ui" / "memories" / "js" / "memories.js"
-INDEX_HTML = ROOT / "thyca" / "webui" / "ui" / "chat" / "index.html"
-
-_HARNESS = r"""
-import fs from 'node:fs';
-const elementRegistry = new Map();
-function makeEl(tag = 'div') {
-  const classes = new Set();
-  return {
-    tag, attrs: {}, dataset: {}, listeners: {}, children: [],
-    style: {}, value: '', hidden: false, disabled: false, open: false,
-    _html: '', _text: '', _qs: new Map(),
-    classList: {
-      add(c) { classes.add(c); },
-      remove(c) { classes.delete(c); },
-      contains(c) { return classes.has(c); },
-      toggle(c, force) {
-        const on = force === undefined ? !classes.has(c) : Boolean(force);
-        if (on) classes.add(c); else classes.delete(c);
-        return on;
-      },
-    },
-    setAttribute(k, v) { this.attrs[k] = String(v); },
-    getAttribute(k) { return this.attrs[k] ?? null; },
-    removeAttribute(k) { delete this.attrs[k]; },
-    addEventListener(t, fn) { (this.listeners[t] ??= []).push(fn); },
-    insertAdjacentHTML(_p, h) { this._html += h; },
-    append(...n) { this.children.push(...n); },
-    replaceChildren(...n) { this.children = [...n]; this._html = ''; },
-    showModal() { this.open = true; },
-    close() { this.open = false; },
-    focus() {},
-    querySelector(s) { if (!elementRegistry.has(s)) elementRegistry.set(s, makeEl()); return elementRegistry.get(s); },
-    querySelectorAll() { return []; },
-    closest() { return null; },
-    get options() { return this.children; },
-    get innerHTML() { return this._html; },
-    set innerHTML(v) { this._html = String(v); this.children = []; },
-    get textContent() { return this._text; },
-    set textContent(v) { this._text = String(v); this.children = []; },
-  };
-}
-const document = makeEl('document');
-document.body = makeEl('body');
-document.documentElement = makeEl('html');
-document.createElement = t => makeEl(t);
-document.createElementNS = (_n, t) => makeEl(t);
-const indexHtml = fs.readFileSync(process.env.INDEX_HTML, 'utf8');
-for (const match of indexHtml.matchAll(/<template id="([^"]+)">([\s\S]*?)<\/template>/g)) {
-  const tpl = makeEl('template');
-  tpl._html = match[2];
-  elementRegistry.set(`template#${match[1]}`, tpl);
-}
-
-const calls = { gets: [], posts: [], toasts: [], confirms: 0, urls: [], teamRenders: 0 };
-const hooks = {
-  getJson: async () => ({ bot_id: null, total: 0, leaves: [] }),
-  postJson: async () => ({ ok: true }),
-};
-const ROSTER = [
-  { id: 'coder', name: 'Coder', role: 'dev', state: 'idle', palette: {} },
-  { id: 'researcher', name: 'Researcher', role: 'research', state: 'idle', palette: {} },
-];
-const deps = {
-  $: (s, root) => (root || document).querySelector(s),
-  $$: () => [],
-  document,
-  window: {},
-  /* Sidebar globals the page drives: scope clicks mark the selected card
-     (selectedBot) and re-render the roster (renderTeam). */
-  selectedBot: '',
-  renderTeam: () => { calls.teamRenders += 1; },
-  /* selectBot() deep-links ?bot= via history/location — the stub records it. */
-  location: { pathname: '/memories/index.html', search: '' },
-  history: { replaceState(_s, _t, u) { calls.urls.push(u); } },
-  icon: () => '',
-  escapeHTML: s => String(s)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;').replace(/'/g, '&#39;'),
-  bots: ROSTER,
-  getBot: id => ROSTER.find(b => b.id === id) || null,
-  states: { idle: ['idle', 'Rảnh'] },
-  avatar: () => '',
-  paletteStyle: () => '',
-  getJson: async (u, o) => { calls.gets.push(u); return hooks.getJson(u, o); },
-  postJson: async (u, b) => { calls.posts.push({ url: u, body: b }); return hooks.postJson(u, b); },
-  toast: t => calls.toasts.push(t),
-  confirm: () => { calls.confirms += 1; return true; },
-  bootShell: async () => {},
-};
-const settle = async () => { for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r)); };
-const fire = (el, type, event = {}) => {
-  event.preventDefault ??= () => {};
-  for (const fn of el.listeners[type] ?? []) fn(event);
-};
-/* Leaf-action delegation lives on #memory-leaves; the scenario fabricates
-   the clicked button + owning article, like a real event target would. */
-const fireAct = act => {
-  const article = { dataset: { chunk: 'c1' } };
-  const btn = { dataset: { act }, disabled: false,
-    closest: s => (s === '[data-act]' ? btn : s === '[data-chunk]' ? article : null) };
-  fire(document.querySelector('#memory-leaves'), 'click', { target: btn });
-  return btn;
-};
-const LEAF = {
-  chunk_id: 'c1', memory_id: 's1', heading: '## 09:30 — Trang một',
-  snippet: '- Nội dung một', timeline_day: '2026-09-20',
-  get_count: 1, search_count: 2, bots: ['coder'], kind: 'habit',
-  habit: 'viết', status: 'open',
-};
-"""
-
-_EVAL = r"""
-const source = fs.readFileSync(process.env.MEM_JS, 'utf8');
-const marker = 'mount(ctx) {';
-const start = source.indexOf(marker) + marker.length;
-const end = source.lastIndexOf('\n} });');
-const body = source.slice(start, end);
-const tail = /\n\s*const ready = boot\(\);\n\s*return \{ ready,[\s\S]*?\};\s*$/.exec(body);
-if (!tail) throw new Error('unrecognized retained memories factory tail');
-const ctx = {
-  root: document.querySelector('.workspace'),
-  route: { page: 'memories', search: deps.location.search, hash: '' },
-  shellReady: Promise.resolve(),
-  updateRoute(parts = {}) { if ('search' in parts) this.route.search = parts.search; if ('hash' in parts) this.route.hash = parts.hash; deps.history.replaceState({ thycaSpa: this.route }, '', '/'); },
-  highlighted: '',
-  highlightBot(id) { this.highlighted = id || ''; deps.selectedBot = this.highlighted; },
-  renderTeam: deps.renderTeam,
-  isActive: () => true,
-  onRoute() { return () => {}; },
-};
-const depNames = Object.keys(deps).filter(key => !['$', '$$', 'selectedBot'].includes(key));
-const depValues = depNames.map(key => deps[key]);
-const page = new Function(...depNames, 'ctx', body.slice(0, tail.index) + `
-  boot();
-  return { memState, loadStats, mutate, openEdit, selectBot, loadConversation,
-           renderAll, renderLeaves, renderScopeCard, filteredLeaves,
-           splitHeading };
-`)(...depValues, ctx);
+_KIT = r"""
+/* What the memory endpoints answer, and what the page asked for, said and wrote in the address. */
+Object.assign(globalThis, {
+  team: [{ id: 'coder', name: 'Coder', role: 'dev' }, { id: 'researcher', name: 'Researcher', role: 'research' }],
+  LEAF: {
+    chunk_id: 'c1', memory_id: 's1', heading: '## 09:30 — Trang một',
+    snippet: '- Nội dung một', timeline_day: '2026-09-20',
+    get_count: 1, search_count: 2, bots: ['coder'], kind: 'habit',
+    habit: 'viết', status: 'open',
+  },
+  answer: () => ({ bot_id: null, total: 0, leaves: [] }),
+  save: () => ({ ok: true }),
+  calls: { gets: [], posts: [], toasts: [], confirms: 0, routes: [] },
+  scope: () => ({
+    scope: memState.scope, highlighted: ThycaRouter.highlighted, url: ctx.route.search,
+    chip: $('#memory-scope').textContent, clears: $('#memory-scope button')?.getAttribute('aria-label') ?? null,
+  }),
+  press: act => { $(`#memory-leaves [data-act="${act}"]`).click(); return tick(); },
+  tab: filter => $(`#memory-stats [data-stat-filter="${filter}"]`).click(),
+  search: text => { $('#memory-search').value = text; $('#memory-search').fire('input'); },
+});
+installFetch((url, options) => {
+  if (url === '/api/bots') return { bots: team };
+  if (!url.startsWith('/api/memory/')) return {};
+  if (options.method !== 'POST') { calls.gets.push(url); return answer(url); }
+  calls.posts.push({ url, body: JSON.parse(options.body) });
+  return save(url);
+});
+toast = text => { calls.toasts.push(text); };
+confirm = () => { calls.confirms += 1; return true; };
+const update = ctx.updateRoute;
+ctx.updateRoute = parts => { calls.routes.push(parts); update.call(ctx, parts); };
 """
 
 _SCENARIOS = {
     "stats": (r"""
-hooks.getJson = async url => (url === '/api/memory/stats'
-  ? { bot_id: null, total: 3, used: 2, unused: 1, searched: 1, untouched: 1,
-      expiring: [], suggest_removal: [], leaves: [LEAF] }
-  : {});
+answer = () => ({ bot_id: null, total: 3, used: 2, unused: 1, searched: 1, untouched: 1,
+  expiring: [], suggest_removal: [], leaves: [LEAF] });
 """, r"""
-await settle();
-console.log(JSON.stringify({
+return {
   gets: calls.gets,
-  stats: document.querySelector('#memory-stats').innerHTML,
-  leaves: document.querySelector('#memory-leaves').innerHTML,
-  count: document.querySelector('#memory-count').textContent,
-  scopeCardHidden: document.querySelector('#memory-scope-card').hidden,
-  workspace: document.querySelector('.workspace').innerHTML,
-}));
+  stats: $('#memory-stats').innerHTML,
+  leaves: $('#memory-leaves').innerHTML,
+  count: $('#memory-count').textContent,
+  scope: scope(),
+  page: ctx.root.innerHTML,
+};
 """),
 
     "scope": ("", r"""
-await settle();
-// A payload echoing a different scope than the one asked for is rejected.
-hooks.getJson = async () => ({ bot_id: null, total: 81, leaves: [LEAF] });
-page.selectBot('coder');
-await settle();
+/* An answer for another scope than the one asked for is rejected. */
+answer = () => ({ bot_id: null, total: 81, leaves: [LEAF] });
+__controller.selectBot('coder');
+await tick();
 const mismatch = {
-  status: document.querySelector('#memory-status').textContent,
-  statusCls: document.querySelector('#memory-status').className,
-  statsNull: page.memState.stats === null,
-  leaves: document.querySelector('#memory-leaves').innerHTML,
+  status: $('#memory-status').textContent,
+  statusCls: $('#memory-status').className,
+  statsNull: memState.stats === null,
+  leaves: $('#memory-leaves').innerHTML,
 };
-// A matching echo renders and the scope card shows the bot.
-hooks.getJson = async url => (url.includes('bot_id=coder')
+answer = url => (url.includes('bot_id=coder')
   ? { bot_id: 'coder', total: 1, used: 1, unused: 0, searched: 1, untouched: 0,
       expiring: [], suggest_removal: [], leaves: [LEAF] }
   : { bot_id: null, total: 0, leaves: [] });
-await page.loadStats();
-await settle();
-console.log(JSON.stringify({
-  gets: calls.gets,
-  urls: calls.urls,
-  route: ctx.route,
-  selectedBot: ctx.highlighted,
-  mismatch,
-  status: document.querySelector('#memory-status').textContent,
-  cardHidden: document.querySelector('#memory-scope-card').hidden,
-  card: document.querySelector('#memory-scope-card').innerHTML,
-  count: document.querySelector('#memory-count').textContent,
-}));
+await loadStats();
+return {
+  gets: calls.gets, routes: calls.routes, scope: scope(), mismatch,
+  status: $('#memory-status').textContent,
+  count: $('#memory-count').textContent,
+};
 """),
 
     "scope_race": ("", r"""
-await settle();
 const pending = [];
-hooks.getJson = url => new Promise(resolve => pending.push({ url, resolve }));
-page.selectBot('coder');
-page.selectBot('researcher');
-await settle();
-// The coder answer lands late — the request counter must drop it.
+answer = url => new Promise(resolve => pending.push({ url, resolve }));
+__controller.selectBot('coder');
+__controller.selectBot('researcher');
+await tick();
+/* The coder answer lands late: the request counter must drop it. */
 pending[0].resolve({ bot_id: 'coder', total: 9, leaves: [LEAF] });
-await settle();
-const stale = { total: page.memState.stats?.total ?? null };
+await tick();
+const stale = { total: memState.stats?.total ?? null };
 pending[1].resolve({ bot_id: 'researcher', total: 2, used: 0, unused: 2,
-                     searched: 0, untouched: 2, expiring: [], suggest_removal: [], leaves: [] });
-await settle();
-console.log(JSON.stringify({
-  gets: calls.gets,
-  urls: calls.urls,
-  route: ctx.route,
-  stale,
-  finalTotal: page.memState.stats.total,
-  scope: page.memState.scope,
-}));
+  searched: 0, untouched: 2, expiring: [], suggest_removal: [], leaves: [] });
+await tick();
+return { gets: calls.gets, routes: calls.routes, scope: scope(), stale, finalTotal: memState.stats.total };
 """),
 
     "actions": (r"""
-hooks.getJson = async url => (url === '/api/memory/stats'
-  ? { bot_id: null, total: 1, used: 1, unused: 0, searched: 1, untouched: 0,
-      expiring: [], suggest_removal: [], leaves: [LEAF] }
-  : {});
+answer = () => ({ bot_id: null, total: 1, used: 1, unused: 0, searched: 1, untouched: 0,
+  expiring: [], suggest_removal: [], leaves: [LEAF] });
 """, r"""
-await settle();
-const getsAfterBoot = calls.gets.length;
+const getsAfterBoot = calls.gets.length, dialog = $('#memory-edit-dialog');
+const submit = () => { $('#memory-edit-form [type="submit"]').click(); return tick(); };
 
-// Gia hạn: posts memory_id, then refreshes that leaf's meta in place —
-// no stats reload for a single-field change.
-hooks.postJson = async () => ({ ok: true, expires_at: '2026-10-20T00:00:00Z' });
-fireAct('reinforce');
-await settle();
-const meta = document.querySelector('#memory-leaves [data-chunk="c1"]')
-  .querySelector('.mem-meta').innerHTML;
-const expires = page.memState.byChunk.get('c1').expires_at;
+/* Gia hạn posts memory_id, then refreshes the meta of that leaf in place. */
+save = () => ({ ok: true, expires_at: '2026-10-20T00:00:00Z' });
+await press('reinforce');
+const meta = $('#memory-leaves [data-chunk="c1"] .mem-meta').innerHTML;
+const expires = memState.byChunk.get('c1').expires_at;
 
-// Quên: asks first, posts, then reloads the stats.
-hooks.postJson = async () => ({ ok: true });
-fireAct('forget');
-await settle();
+/* Quên asks first, posts, then reloads the stats. */
+save = () => ({ ok: true });
+await press('forget');
 
-// Sửa: the dialog prefills from the leaf, and the submitted summary is
-// whitespace-collapsed like the writer's one-line leaf format.
-fireAct('edit');
-const opened = {
-  dialogOpen: document.querySelector('#memory-edit-dialog').open,
-  topic: document.querySelector('#mem-edit-topic').value,
-  summary: document.querySelector('#mem-edit-summary').value,
+/* Sửa prefills the dialog; the summary is saved on one line, as the writer keeps it. */
+await press('edit');
+const opened = { dialogOpen: dialog.open, topic: $('#mem-edit-topic').value, summary: $('#mem-edit-summary').value };
+$('#mem-edit-summary').value = 'dòng  một\n   hai';
+await submit();
+const closed = !dialog.open;
+
+/* A failed update keeps the dialog open and tells why. */
+save = () => { throw new Error('server down'); };
+await press('edit');
+$('#mem-edit-topic').value = 'Bản nháp';
+await submit();
+return {
+  posts: calls.posts, gets: calls.gets, getsAfterBoot, meta, expires, opened, closed,
+  dialogOpenAfterFailure: dialog.open, draft: $('#mem-edit-topic').value,
+  toasts: calls.toasts, confirms: calls.confirms,
 };
-document.querySelector('#mem-edit-summary').value = 'dòng  một\n   hai';
-await document.querySelector('#memory-edit-form').onsubmit({ preventDefault() {} });
-await settle();
-const closed = !document.querySelector('#memory-edit-dialog').open;
-
-// A failed update keeps the dialog open and toasts the error.
-hooks.postJson = async () => { throw new Error('server down'); };
-fireAct('edit');
-await document.querySelector('#memory-edit-form').onsubmit({ preventDefault() {} });
-await settle();
-console.log(JSON.stringify({
-  posts: calls.posts,
-  gets: calls.gets,
-  getsAfterBoot,
-  meta,
-  expires,
-  opened, closed,
-  dialogOpenAfterFailure: document.querySelector('#memory-edit-dialog').open,
-  toasts: calls.toasts,
-  confirms: calls.confirms,
-}));
 """),
 
     "routing": ("", r"""
-await settle();
-hooks.getJson = async url => {
-  const m = url.match(/bot_id=(\w+)/);
-  return { bot_id: m ? m[1] : null, total: m ? 1 : 3, used: 1, unused: 0,
-           searched: 1, untouched: 0, expiring: [], suggest_removal: [],
-           leaves: m ? [LEAF] : [] };
+answer = url => {
+  const bot = url.match(/bot_id=(\w+)/)?.[1] ?? null;
+  return { bot_id: bot, total: bot ? 1 : 3, used: 1, unused: 0, searched: 1, untouched: 0,
+    expiring: [], suggest_removal: [], leaves: bot ? [LEAF] : [] };
 };
-// Sidebar bot click: scope + ?bot= deep link + scope card.
-page.selectBot('coder');
-await settle();
-const scoped = {
-  scope: page.memState.scope, selected: ctx.highlighted,
-  url: ctx.route.search,
-  cardHidden: document.querySelector('#memory-scope-card').hidden,
-  card: document.querySelector('#memory-scope-card').innerHTML,
-};
-// Clicking the scoped bot again toggles the filter off.
-page.selectBot('coder');
-await settle();
-const toggled = {
-  scope: page.memState.scope, url: calls.urls[calls.urls.length - 1],
-  cardHidden: document.querySelector('#memory-scope-card').hidden,
-};
-// A drawer session routes through loadConversation to the owning bot's scope.
-page.loadConversation('s9', 'researcher');
-await settle();
-const fromSession = {
-  scope: page.memState.scope, selected: ctx.highlighted,
-  url: ctx.route.search,
-  card: document.querySelector('#memory-scope-card').innerHTML,
-};
-// The scope card's "Bỏ lọc" button clears the filter in place.
-fire(document.querySelector('#memory-scope-card'), 'click',
-     { target: { closest: s => (s === '.mem-scope-clear' ? {} : null) } });
-await settle();
-console.log(JSON.stringify({
-  scoped, toggled, fromSession,
-  cleared: {
-    scope: page.memState.scope, url: ctx.route.search,
-    cardHidden: document.querySelector('#memory-scope-card').hidden,
-  },
-  gets: calls.gets, teamRenders: calls.teamRenders,
-}));
+const seen = {};
+__controller.selectBot('coder');
+await tick();
+seen.scoped = scope();
+/* Choosing the same bot again takes the filter off. */
+__controller.selectBot('coder');
+await tick();
+seen.toggled = scope();
+/* A session opens in the scope of the bot that owns it. */
+__controller.loadConversation('s9', 'researcher');
+await tick();
+seen.fromSession = scope();
+$('#memory-scope button').click();
+await tick();
+seen.cleared = scope();
+return { ...seen, gets: calls.gets };
 """),
 
     "deeplink": (r"""
-deps.location.search = '?bot=researcher';
-hooks.getJson = async url => (url.includes('bot_id=researcher')
+ctx.route.search = '?bot=researcher';
+answer = url => (url.includes('bot_id=researcher')
   ? { bot_id: 'researcher', total: 1, used: 0, unused: 1, searched: 0,
       untouched: 1, expiring: [], suggest_removal: [], leaves: [LEAF] }
   : { bot_id: null, total: 0, leaves: [] });
-""", r"""
-await settle();
-console.log(JSON.stringify({
-  scope: page.memState.scope,
-  selected: ctx.highlighted,
-  route: ctx.route,
-  gets: calls.gets,
-  cardHidden: document.querySelector('#memory-scope-card').hidden,
-  card: document.querySelector('#memory-scope-card').innerHTML,
-}));
-"""),
+""", "return { scope: scope(), gets: calls.gets };"),
 
     "deeplink_stale": (r"""
-deps.location.search = '?bot=ghost';
-hooks.getJson = async url => (url.includes('bot_id=ghost')
-  ? { bot_id: 'ghost', total: 0, leaves: [] }
-  : { bot_id: null, total: 0, leaves: [] });
-""", r"""
-await settle();
-console.log(JSON.stringify({
-  scope: page.memState.scope,
-  urls: calls.urls,
-  route: ctx.route,
-  cardHidden: document.querySelector('#memory-scope-card').hidden,
-}));
-"""),
+ctx.route.search = '?bot=ghost';
+answer = url => ({ bot_id: url.includes('bot_id=ghost') ? 'ghost' : null, total: 0, leaves: [] });
+""", "return { scope: scope(), routes: calls.routes };"),
 
     "filters": (r"""
-const many = [];
-for (let i = 0; i < 65; i++) many.push({
+const many = Array.from({ length: 65 }, (_, i) => ({
   chunk_id: 'k' + i, memory_id: 'sk' + i,
   heading: '## 09:30 — Lá ' + i, snippet: '- nội dung ' + i,
   timeline_day: '2026-09-2' + (i % 3), get_count: i % 2, search_count: 0,
   bots: ['coder'], kind: i % 3 === 0 ? 'habit' : (i % 3 === 1 ? 'checkpoint' : ''),
-});
-hooks.getJson = async url => (url === '/api/memory/stats'
-  ? { bot_id: null, total: many.length, leaves: many } : {});
-""", r"""
-await settle();
-const leafCount = () => (document.querySelector('#memory-leaves').innerHTML
-  .match(/mem-leaf-title/g) || []).length;
-const pageOne = {
-  leaves: leafCount(),
-  pager: document.querySelector('#memory-leaves').innerHTML.includes('mem-pager'),
-  info: (document.querySelector('#memory-leaves').innerHTML.match(/Trang \d+\/\d+/) || [''])[0],
-  collapsedByDefault: !document.querySelector('#memory-leaves').innerHTML.includes(' open>'),
-};
-const fireStat = filter => {
-  const btn = { dataset: { statFilter: filter }, closest: s => (s === '[data-stat-filter]' ? btn : null) };
-  fire(document.querySelector('#memory-stats'), 'click', { target: btn });
-};
-document.querySelector('#memory-kind').onchange({ target: { value: 'habit' } });
-const habit = { leaves: leafCount(),
-  count: document.querySelector('#memory-count').textContent };
-fireStat('used');
-const habitUsed = { leaves: leafCount(),
-  count: document.querySelector('#memory-count').textContent };
-document.querySelector('#memory-kind').onchange({ target: { value: '' } });
-fireStat('');
-fireAct('next');
-const pageTwo = {
-  leaves: leafCount(), memPage: page.memState.page,
-  info: (document.querySelector('#memory-leaves').innerHTML.match(/Trang \d+\/\d+/) || [''])[0],
-};
-const usedBtnHtml = document.querySelector('#memory-leaves').innerHTML;
-const hasSingleBulletParagraph = !usedBtnHtml.includes('<ul><li>') && usedBtnHtml.includes('<p>nội dung');
-fireStat('used');
-const statUsed = { leaves: leafCount(), useVal: page.memState.use };
-fireStat('expiring');
-const statExpiring = { leaves: leafCount(), useVal: page.memState.use };
-fireStat('expiring');
-const statReset = { leaves: leafCount(), useVal: page.memState.use };
-fire(document.querySelector('#memory-search'), 'input', { target: { value: 'Lá 12' } });
-const searchExpanded = {
-  leaves: leafCount(),
-  opened: document.querySelector('#memory-leaves').innerHTML.includes(' open>'),
-};
-fire(document.querySelector('#memory-search'), 'input', { target: { value: '' } });
-const searchClearedCollapsed = !document.querySelector('#memory-leaves').innerHTML.includes(' open>');
-console.log(JSON.stringify({
-  pageOne, habit, habitUsed, pageTwo, hasSingleBulletParagraph, statUsed, statExpiring, statReset,
-  searchExpanded, searchClearedCollapsed, gets: calls.gets,
 }));
+answer = () => ({ bot_id: null, total: many.length, leaves: many });
+""", r"""
+const leaves = () => $$('#memory-leaves .fold-title').length;
+const opened = () => $$('#memory-leaves .fold[open]').length;
+const pager = () => $('#memory-leaves .mem-pager span')?.textContent ?? null;
+const count = () => $('#memory-count').textContent;
+const kind = value => { $('#memory-kind').value = value; $('#memory-kind').fire('change'); };
+const pageOne = { leaves: leaves(), info: pager(), opened: opened() };
+kind('habit');
+const habit = { leaves: leaves(), count: count() };
+tab('used');
+const habitUsed = { leaves: leaves(), count: count() };
+kind('');
+tab('');
+await press('next');
+const pageTwo = { leaves: leaves(), memPage: memState.page, info: pager() };
+const html = $('#memory-leaves').innerHTML;
+const hasSingleBulletParagraph = !html.includes('<ul><li>') && html.includes('<p>nội dung');
+tab('used');
+const statUsed = { leaves: leaves(), useVal: memState.use };
+tab('expiring');
+const statExpiring = { leaves: leaves(), useVal: memState.use };
+tab('expiring');
+const statReset = { leaves: leaves(), useVal: memState.use };
+search('Lá 12');
+const searchExpanded = { leaves: leaves(), opened: opened() };
+search('');
+return {
+  pageOne, habit, habitUsed, pageTwo, hasSingleBulletParagraph, statUsed, statExpiring, statReset,
+  searchExpanded, openedAfterSearch: opened(), gets: calls.gets,
+};
 """),
 }
 
 
-def _run_scenario(name: str) -> dict:
+def _open_journal(setup: str, body: str) -> dict:
     node = shutil.which("node")
     if not node:
         pytest.skip("node not installed")
-    setup, body = _SCENARIOS[name]
-    result = subprocess.run(
-        [node, "--input-type=module", "-e", _HARNESS + setup + _EVAL + body],
-        cwd=ROOT, check=True, capture_output=True, text=True, timeout=15,
-        env={**os.environ, "MEM_JS": str(MEM_JS), "INDEX_HTML": str(INDEX_HTML)},
-    )
-    return json.loads(result.stdout)
+    return _run(node, "await __controller.ready; await tick();\n" + body, via="memories", setup=_KIT + setup)
+
+
+def _run_scenario(name: str) -> dict:
+    return _open_journal(*_SCENARIOS[name])
 
 
 @pytest.fixture(scope="module")
@@ -487,49 +276,47 @@ def test_stats_load_renders_tiles_leaves_and_global_scope(stats: dict) -> None:
         assert tab in stats["stats"], tab
     assert "Trang một" in stats["leaves"]
     assert "Nội dung một" in stats["leaves"]
-    assert '<details class="mem-leaf"' in stats["leaves"]
+    assert '<details class="fold"' in stats["leaves"]
     assert ' open>' not in stats["leaves"]
     assert "mem-sid" not in stats["leaves"]
     assert ">s1<" not in stats["leaves"]
     assert "Thói quen" in stats["leaves"]
     assert "· viết" not in stats["leaves"]
     assert stats["count"] == "1 lá"
-    assert stats["scopeCardHidden"] is True
-    ws = stats["workspace"]
+    assert stats["scope"] == {"scope": "", "highlighted": "", "url": "", "chip": "Cả đội", "clears": None}
+    page = stats["page"]
     for dropped in ('id="memory-bot"', 'id="memory-use"', 'id="memory-reload"'):
-        assert dropped not in ws, dropped
+        assert dropped not in page, dropped
     for marker in ('id="memory-stats"', 'id="memory-kind"', 'id="memory-search"'):
-        assert marker in ws, marker
-    assert 'value="habit"' in ws and 'value="checkpoint"' in ws
+        assert page.count(marker) == 1, marker
+    assert 'value="habit"' in page and 'value="checkpoint"' in page
 
 
 def test_scope_echo_mismatch_rejected(scope: dict) -> None:
-    """selectBot() scopes through stats?bot_id= — the endpoint echoes the
+    """selectBot() scopes through stats?bot_id=: the endpoint echoes the
     applied scope and a mismatched answer is treated as stale: status shows
     the mismatch, no leaves render."""
     assert "/api/memory/stats?bot_id=coder" in scope["gets"]
-    assert scope["route"]["search"] == "?bot=coder"
-    assert scope["urls"] == ["/"]
+    assert scope["routes"] == [{"search": "?bot=coder"}]
     assert "không khớp" in scope["mismatch"]["status"]
     assert "s-error" in scope["mismatch"]["statusCls"]
     assert scope["mismatch"]["statsNull"] is True
     assert scope["mismatch"]["leaves"] == ""
 
 
-def test_matching_scope_echo_renders_scope_card(scope: dict) -> None:
-    """A matching echo renders the scoped journal and the scope card
-    introduces the bot — with the "Bỏ lọc" button that clears the filter."""
-    assert scope["cardHidden"] is False
-    assert scope["selectedBot"] == "coder"
-    assert "Coder" in scope["card"]
-    assert "1 lá nhớ" in scope["card"]
-    assert "Bỏ lọc" in scope["card"]
+def test_matching_scope_echo_names_the_bot_in_the_scope_button(scope: dict) -> None:
+    """A matching echo renders the scoped journal and the button beside the
+    title names the bot and takes the filter off."""
+    assert scope["scope"] == {
+        "scope": "coder", "highlighted": "coder", "url": "?bot=coder",
+        "chip": "Coder", "clears": "Bỏ lọc Coder, xem cả đội",
+    }
     assert "không khớp" not in scope["status"]
     assert scope["count"] == "1 lá"
 
 
 def test_scope_switch_drops_stale_answers(scope_race: dict) -> None:
-    """Switching scope mid-flight bumps the request counter — the late coder
+    """Switching scope mid-flight bumps the request counter: the late coder
     answer lands nowhere, the researcher answer applies and ?bot= follows."""
     assert scope_race["gets"] == [
         "/api/memory/stats",
@@ -538,9 +325,9 @@ def test_scope_switch_drops_stale_answers(scope_race: dict) -> None:
     ]
     assert scope_race["stale"]["total"] == 0
     assert scope_race["finalTotal"] == 2
-    assert scope_race["scope"] == "researcher"
-    assert scope_race["route"]["search"] == "?bot=researcher"
-    assert scope_race["urls"] == ["/", "/"]
+    assert scope_race["scope"]["scope"] == "researcher"
+    assert scope_race["scope"]["url"] == "?bot=researcher"
+    assert scope_race["routes"] == [{"search": "?bot=coder"}, {"search": "?bot=researcher"}]
 
 
 def test_leaf_actions_post_the_right_endpoints(actions: dict) -> None:
@@ -575,184 +362,147 @@ def test_edit_dialog_prefills_collapses_and_closes(actions: dict) -> None:
 
 def test_update_failure_toasts_and_keeps_dialog_open(actions: dict) -> None:
     """A failed save keeps the dialog open with the draft fields intact and
-    surfaces the error as a toast — nothing is silently dropped."""
+    surfaces the error as a toast, nothing is silently dropped."""
     assert actions["dialogOpenAfterFailure"] is True
+    assert actions["draft"] == "Bản nháp"
     assert "Không lưu được: server down" in actions["toasts"]
 
 
-def test_scope_comes_from_sidebar_clicks_and_url(routing: dict) -> None:
-    """Bot scope moved out of the deleted toolbar <select> into the sidebar:
-    selectBot() toggles the filter + rewrites ?bot=, drawer sessions route
-    through loadConversation(), and the scope card's "Bỏ lọc" clears it — each
-    re-render keeps the roster highlight in sync."""
-    assert routing["scoped"]["scope"] == "coder"
-    assert routing["scoped"]["selected"] == "coder"
-    assert routing["scoped"]["url"].endswith("?bot=coder")
-    assert routing["scoped"]["cardHidden"] is False
-    assert "Coder" in routing["scoped"]["card"]
-
-    assert routing["toggled"]["scope"] == ""
-    assert routing["toggled"]["cardHidden"] is True
-    assert "?bot=" not in routing["toggled"]["url"]
-
-    assert routing["fromSession"]["scope"] == "researcher"
-    assert routing["fromSession"]["url"].endswith("?bot=researcher")
-    assert "Researcher" in routing["fromSession"]["card"]
-
-    assert routing["cleared"]["scope"] == ""
-    assert routing["cleared"]["cardHidden"] is True
-    assert "?bot=" not in routing["cleared"]["url"]
-
+def test_scope_comes_from_cat_clicks_and_url(routing: dict) -> None:
+    """Bot scope lives in the shared cats, not in a toolbar <select>:
+    selectBot() toggles the filter + rewrites ?bot=, a session routes through
+    loadConversation(), and the button beside the title clears it. Each step
+    keeps the highlighted cat in sync."""
+    team = {"scope": "", "highlighted": "", "url": "", "chip": "Cả đội", "clears": None}
+    assert routing["scoped"] == {
+        "scope": "coder", "highlighted": "coder", "url": "?bot=coder",
+        "chip": "Coder", "clears": "Bỏ lọc Coder, xem cả đội",
+    }
+    assert routing["toggled"] == team
+    assert routing["fromSession"] == {
+        "scope": "researcher", "highlighted": "researcher", "url": "?bot=researcher",
+        "chip": "Researcher", "clears": "Bỏ lọc Researcher, xem cả đội",
+    }
+    assert routing["cleared"] == team
     assert routing["gets"].count("/api/memory/stats?bot_id=coder") == 1
     assert "/api/memory/stats?bot_id=researcher" in routing["gets"]
-    assert routing["teamRenders"] > 0
 
 
 def test_bot_deep_link_scopes_the_journal(deeplink: dict) -> None:
-    """?bot=<id> opens the journal already scoped — the sidebar highlight
-    follows selectedBot and the scope card shows the bot."""
-    assert deeplink["scope"] == "researcher"
-    assert deeplink["selected"] == "researcher"
+    """?bot=<id> opens the journal already scoped: the highlighted cat and
+    the scope button both name the bot."""
+    assert deeplink["scope"] == {
+        "scope": "researcher", "highlighted": "researcher", "url": "?bot=researcher",
+        "chip": "Researcher", "clears": "Bỏ lọc Researcher, xem cả đội",
+    }
     assert deeplink["gets"] == ["/api/memory/stats?bot_id=researcher"]
-    assert deeplink["cardHidden"] is False
-    assert "Researcher" in deeplink["card"]
 
 
 def test_stale_bot_deep_link_clears_after_boot(deeplink_stale: dict) -> None:
     """A ?bot=<id> naming a bot missing from the roster clears itself once
-    bootShell() answers — the URL loses the param, no scope card renders."""
-    assert deeplink_stale["scope"] == ""
-    assert deeplink_stale["cardHidden"] is True
-    assert deeplink_stale["urls"] == ["/"]
-    assert deeplink_stale["route"]["search"] == ""
+    the roster answers: the URL loses the param, the scope is the whole team."""
+    assert deeplink_stale["scope"] == {"scope": "", "highlighted": "", "url": "", "chip": "Cả đội", "clears": None}
+    assert deeplink_stale["routes"] == [{"search": ""}]
 
 
 def test_kind_use_filters_page_through_60_leaves(filters: dict) -> None:
     """Compact status tabs + kind/search filter client-side without refetching,
     rows stay collapsed by default, and active search auto-expands matches."""
-    assert filters["pageOne"]["leaves"] == 60
-    assert filters["pageOne"]["pager"] is True
-    assert filters["pageOne"]["info"] == "Trang 1/2"
-    assert filters["pageOne"]["collapsedByDefault"] is True
+    assert filters["pageOne"] == {"leaves": 60, "info": "Trang 1/2", "opened": 0}
     assert filters["habit"] == {"leaves": 22, "count": "22/65 lá"}
     assert filters["habitUsed"] == {"leaves": 11, "count": "11/65 lá"}
-    assert filters["pageTwo"]["leaves"] == 5
-    assert filters["pageTwo"]["info"] == "Trang 2/2"
-    assert filters["pageTwo"]["memPage"] == 2
+    assert filters["pageTwo"] == {"leaves": 5, "memPage": 2, "info": "Trang 2/2"}
     assert filters["hasSingleBulletParagraph"] is True
     assert filters["statUsed"] == {"leaves": 32, "useVal": "used"}
     assert filters["statExpiring"] == {"leaves": 0, "useVal": "expiring"}
     assert filters["statReset"] == {"leaves": 60, "useVal": ""}
-    assert filters["searchExpanded"] == {"leaves": 1, "opened": True}
-    assert filters["searchClearedCollapsed"] is True
+    assert filters["searchExpanded"] == {"leaves": 1, "opened": 1}
+    assert filters["openedAfterSearch"] == 0
     assert filters["gets"] == ["/api/memory/stats"]
+
+
+def test_opened_leaf_stays_open_when_the_list_redraws() -> None:
+    """A leaf the reader opened stays open after a filter redraws the list."""
+    out = _open_journal(
+        "answer = () => ({ bot_id: null, total: 1, leaves: [LEAF] });",
+        """
+        const fold = () => $('#memory-leaves .fold');
+        fold().open = true;
+        $('#memory-leaves').fire('toggle', { target: fold() });
+        tab('used');
+        const kept = fold().open;
+        fold().open = false;
+        $('#memory-leaves').fire('toggle', { target: fold() });
+        tab('');
+        return { kept, closed: !fold().open };
+        """,
+    )
+    assert out == {"kept": True, "closed": True}
 
 
 def test_expiring_kpi_reinforce_and_empty_filter() -> None:
     """Clicking a 0-count KPI shows the filter-empty message (not 'Chưa có lá nhớ
     nào'), and reinforcing an expiring leaf removes it from the expiring filter."""
-    node = shutil.which("node")
-    if not node:
-        pytest.skip("node not installed")
-    tomorrow = "new Date(Date.now() + 864e5).toISOString()"
-    yesterday = "new Date(Date.now() - 864e5).toISOString().slice(0, 10)"
-    setup = f"""
-        const EXP_LEAF = {{
-            chunk_id: 'e1', memory_id: 'me1', heading: '## 10:00 — Ghi chú sắp hạn',
-            snippet: '- Sắp hết hạn', timeline_day: {yesterday},
-            get_count: 0, search_count: 0, bots: ['thyca'], expires_at: {tomorrow},
-        }};
-        hooks.getJson = async url => (url === '/api/memory/stats'
-            ? {{ bot_id: null, total: 1, used: 0, unused: 1, searched: 0, untouched: 1,
-                 expiring: [EXP_LEAF], suggest_removal: [], leaves: [EXP_LEAF] }}
-            : {{}});
-    """
-    body = """
-        await settle();
-        const clickStat = filter => {
-            const btn = { dataset: { statFilter: filter }, closest: s => (s === '[data-stat-filter]' ? btn : null) };
-            fire(document.querySelector('#memory-stats'), 'click', { target: btn });
+    out = _open_journal(
+        """
+        const day = 864e5, soon = {
+          chunk_id: 'e1', memory_id: 'me1', heading: '## 10:00 — Ghi chú sắp hạn',
+          snippet: '- Sắp hết hạn', timeline_day: new Date(Date.now() - day).toISOString().slice(0, 10),
+          get_count: 0, search_count: 0, bots: ['thyca'], expires_at: new Date(Date.now() + day).toISOString(),
         };
-        clickStat('suggest');
-        const emptySuggestHtml = document.querySelector('#memory-leaves').innerHTML;
-        clickStat('expiring');
-        const beforeReinforceHtml = document.querySelector('#memory-leaves').innerHTML;
-        const countBefore = document.querySelector('#memory-count').textContent;
-        const farFuture = new Date(Date.now() + 90 * 864e5).toISOString();
-        hooks.postJson = async () => ({ ok: true, expires_at: farFuture });
-        const article = { dataset: { chunk: 'e1' } };
-        const btn = { dataset: { act: 'reinforce' }, disabled: false,
-            closest: s => (s === '[data-act]' ? btn : s === '[data-chunk]' ? article : null) };
-        fire(document.querySelector('#memory-leaves'), 'click', { target: btn });
-        await settle();
-        const afterReinforceHtml = document.querySelector('#memory-leaves').innerHTML;
-        const countAfter = document.querySelector('#memory-count').textContent;
-        const statsAfter = document.querySelector('#memory-stats').innerHTML;
-        clickStat('expiring');
-        const afterClearHtml = document.querySelector('#memory-leaves').innerHTML;
-        console.log(JSON.stringify({
-            emptySuggestHtml, beforeReinforceHtml, countBefore,
-            afterReinforceHtml, countAfter, statsAfter, afterClearHtml, gets: calls.gets,
-        }));
-    """
-    result = subprocess.run(
-        [node, "--input-type=module", "-e", _HARNESS + setup + _EVAL + body],
-        cwd=ROOT, check=True, capture_output=True, text=True, timeout=15,
-        env={**os.environ, "MEM_JS": str(MEM_JS), "INDEX_HTML": str(INDEX_HTML)},
+        answer = () => ({ bot_id: null, total: 1, used: 0, unused: 1, searched: 0, untouched: 1,
+          expiring: [soon], suggest_removal: [], leaves: [soon] });
+        save = () => ({ ok: true, expires_at: new Date(Date.now() + 90 * day).toISOString() });
+        """,
+        """
+        const seen = () => ({ html: $('#memory-leaves').innerHTML, count: $('#memory-count').textContent });
+        tab('suggest');
+        const emptySuggest = seen();
+        tab('expiring');
+        const before = seen();
+        await press('reinforce');
+        const after = { ...seen(), stats: $('#memory-stats').innerHTML };
+        tab('expiring');
+        return { emptySuggest, before, after, cleared: seen(), gets: calls.gets };
+        """,
     )
-    out = json.loads(result.stdout)
-    assert "Không tìm thấy lá nào" in out["emptySuggestHtml"]
-    assert "Chưa có lá nhớ nào" not in out["emptySuggestHtml"]
-    assert "Ghi chú sắp hạn" in out["beforeReinforceHtml"] and out["countBefore"] == "1 lá"
-    assert 'class="mem-leaf is-alert"' in out["beforeReinforceHtml"]
-    assert "Ghi chú sắp hạn" not in out["afterReinforceHtml"] and out["countAfter"] == "0/1 lá"
-    assert "Sắp hết hạn" in out["beforeReinforceHtml"]
-    assert 'data-stat-filter="expiring" aria-pressed="true"><span>Sắp hết hạn</span><b>0</b>' in out["statsAfter"]
-    assert 'class="mem-leaf"' in out["afterClearHtml"]
-    assert "is-alert" not in out["afterClearHtml"]
-    assert "me1" not in out["afterClearHtml"]
+    assert "Không tìm thấy lá nào" in out["emptySuggest"]["html"]
+    assert "Chưa có lá nhớ nào" not in out["emptySuggest"]["html"]
+    assert "Ghi chú sắp hạn" in out["before"]["html"] and out["before"]["count"] == "1 lá"
+    assert 'class="fold is-alert"' in out["before"]["html"]
+    assert "Ghi chú sắp hạn" not in out["after"]["html"] and out["after"]["count"] == "0/1 lá"
+    assert "Sắp hết hạn" in out["before"]["html"]
+    assert 'data-stat-filter="expiring" aria-pressed="true"><span>Sắp hết hạn</span><b>0</b>' in out["after"]["stats"]
+    assert 'class="fold"' in out["cleared"]["html"]
+    assert "is-alert" not in out["cleared"]["html"]
+    assert "me1" not in out["cleared"]["html"]
     assert out["gets"] == ["/api/memory/stats"]
 
 
 def test_chunks_sharing_memory_id_merge_into_one_row() -> None:
     """Multiple chunks from the same memory_id collapse into one row, summing
     usage counts, combining unique snippets, and syncing tab counts."""
-    node = shutil.which("node")
-    if not node:
-        pytest.skip("node not installed")
-    setup = """
-        const CHUNKS = [
-            { chunk_id: 'm1#1', memory_id: '2026-11-25#81078be7',
-              heading: '## 10:59 — Top model ngày 25/11/2026', snippet: '- Đoạn một',
-              timeline_day: '2026-11-25', get_count: 1, search_count: 2, bots: ['march7th'] },
-            { chunk_id: 'm1#2', memory_id: '2026-11-25#81078be7',
-              heading: '## 10:59 — Top model ngày 25/11/2026', snippet: '- Đoạn hai',
-              timeline_day: '2026-11-25', get_count: 2, search_count: 0, bots: ['march7th'] },
-            { chunk_id: 'm2#1', memory_id: '2026-11-25#aaaaaaaa',
-              heading: '## 11:00 — Ghi chú riêng', snippet: '- Ghi chú khác',
-              timeline_day: '2026-11-25', get_count: 0, search_count: 0, bots: ['thyca'] },
+    out = _open_journal(
+        """
+        const chunks = [
+          { chunk_id: 'm1#1', memory_id: '2026-11-25#81078be7',
+            heading: '## 10:59 — Top model ngày 25/11/2026', snippet: '- Đoạn một',
+            timeline_day: '2026-11-25', get_count: 1, search_count: 2, bots: ['march7th'] },
+          { chunk_id: 'm1#2', memory_id: '2026-11-25#81078be7',
+            heading: '## 10:59 — Top model ngày 25/11/2026', snippet: '- Đoạn hai',
+            timeline_day: '2026-11-25', get_count: 2, search_count: 0, bots: ['march7th'] },
+          { chunk_id: 'm2#1', memory_id: '2026-11-25#aaaaaaaa',
+            heading: '## 11:00 — Ghi chú riêng', snippet: '- Ghi chú khác',
+            timeline_day: '2026-11-25', get_count: 0, search_count: 0, bots: ['thyca'] },
         ];
-        hooks.getJson = async () => ({
-            bot_id: null, total: 3, used: 2, unused: 1, searched: 1, untouched: 1,
-            expiring: [], suggest_removal: [{ chunk_id: 'm2#1' }], leaves: CHUNKS,
-        });
-    """
-    body = """
-        await settle();
-        const html = document.querySelector('#memory-leaves').innerHTML;
-        console.log(JSON.stringify({
-            rows: (html.match(/<details class="mem-leaf/g) || []).length,
-            count: document.querySelector('#memory-count').textContent,
-            stats: document.querySelector('#memory-stats').innerHTML,
-            html,
-        }));
-    """
-    result = subprocess.run(
-        [node, "--input-type=module", "-e", _HARNESS + setup + _EVAL + body],
-        cwd=ROOT, check=True, capture_output=True, text=True, timeout=15,
-        env={**os.environ, "MEM_JS": str(MEM_JS), "INDEX_HTML": str(INDEX_HTML)},
+        answer = () => ({ bot_id: null, total: 3, used: 2, unused: 1, searched: 1, untouched: 1,
+          expiring: [], suggest_removal: [{ chunk_id: 'm2#1' }], leaves: chunks });
+        """,
+        """
+        return { rows: $$('#memory-leaves details.fold').length, count: $('#memory-count').textContent,
+          stats: $('#memory-stats').innerHTML, html: $('#memory-leaves').innerHTML };
+        """,
     )
-    out = json.loads(result.stdout)
     assert out["rows"] == 2
     assert out["count"] == "2 lá"
     assert "<span>Tất cả</span><b>2</b>" in out["stats"]

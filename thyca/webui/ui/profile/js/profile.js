@@ -2,7 +2,6 @@ ThycaRouter.register('profile', { title: 'Hồ sơ', stylesheet: '/ui/profile/pr
   const root = ctx.root;
   const $ = (selector, base = root) => selector === '.workspace' ? root : base.querySelector(selector);
   const $$ = (selector, base = root) => [...base.querySelectorAll(selector)];
-  let selectedBot = '';
 
 const CANONICAL_META = {
   'USER.md': { tab: 'Về người dùng', title: 'Về người dùng', description: 'Thông tin, sở thích và bối cảnh Thyca dùng khi trả lời.' },
@@ -1122,7 +1121,6 @@ function showShared(anchor = '') {
     const fileName = anchor.replace(/^file-/, '');
     if (state.files.some(f => f.name === fileName)) state.doc = fileName;
   }
-  selectedBot = '';
   ctx.highlightBot('');
   renderContent();
   ctx.updateRoute({ search: '', hash: anchor ? '#' + encodeURIComponent(anchor.replace(/^file-/, '')) : '' });
@@ -1140,7 +1138,6 @@ function showTab(id, anchor = '') {
   state.editing = ''; state.editBase = ''; state.editDraft = '';
   state.sectionEdit = null;
   state.tab = id;
-  selectedBot = id;
   ctx.highlightBot(id);
   renderContent();
   ctx.updateRoute({ search: '?bot=' + encodeURIComponent(id), hash: '' });
@@ -1549,7 +1546,7 @@ function applyRoute(nextTab = state.tab, hash = decodeHash()) {
     state.editing = ''; state.editBase = ''; state.editDraft = '';
     state.sectionEdit = null;
     state.tab = nextTab;
-    selectedBot = ''; ctx.highlightBot('');
+    ctx.highlightBot('');
     renderContent();
     routeKey = ctx.route.search + ctx.route.hash;
     return true;

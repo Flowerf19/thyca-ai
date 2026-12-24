@@ -1,8 +1,5 @@
-"""Node tests for Profile dossier views and per-bot settings inside Profile.
-
-Same classic-script bundle harness as test_team_frontend: ``_run``/``node``
-are reused from that module so the bundles stay identical.
-"""
+"""Node tests for Profile dossier views and per-bot settings inside Profile,
+on the shared page runner of test_team_frontend."""
 from test_team_frontend import _run
 
 
@@ -61,13 +58,6 @@ _SETTINGS = (
 )
 
 
-def _setup_dialog_bots(roster_js=_ROSTER):
-    return f"""
-        bots.length = 0;
-        bots.push(...roster({roster_js}));
-    """
-
-
 def test_profile_shared_by_default(node) -> None:
     """No ?bot= shows canonical tabs defaulting to USER.md ('Về người dùng'),
     switching to SOUL.md/IDENTITY.md, and splitting ## headings into section cards."""
@@ -82,10 +72,10 @@ def test_profile_shared_by_default(node) -> None:
         const soulRoot = document.querySelector('#profile-root').innerHTML;
         selectDoc('IDENTITY.md');
         const identityRoot = document.querySelector('#profile-root').innerHTML;
-        const tplHtml = document.querySelector('template#tpl-profile').innerHTML;
+        const tplHtml = document.querySelector('#tpl-profile').innerHTML;
         return {{
             title: $('#profile-title').textContent,
-            shared: selectedBot, tab: state.tab, doc: state.doc,
+            highlighted: ThycaRouter.highlighted, tab: state.tab, doc: state.doc,
             noFooterBtns: !tplHtml.includes('profile-shared') && !tplHtml.includes('profile-reload'),
             noTabFilenames: !userRoot.includes('<small>USER.md</small>') && !userRoot.includes('<small>SOUL.md</small>') && !userRoot.includes('<small>IDENTITY.md</small>'),
             hasCleanTabLabels: userRoot.includes('><span>Về người dùng</span></button>')
@@ -98,11 +88,11 @@ def test_profile_shared_by_default(node) -> None:
             identitySwitched: identityRoot.includes('id="file-IDENTITY.md"') && !identityRoot.includes('id="file-USER.md"'),
             hasBotForm: userRoot.includes('bot-settings-form'),
             hasBotModelCard: userRoot.includes('bot-model-card'),
-            hasBotHeading: userRoot.includes('Bạn và'),
+            hasBotHeading: userRoot.includes('Hồ sơ của'),
         }};
-    """, via="profile", emit="profile")
+    """, via="profile")
     assert out["title"] == "Hồ sơ chung"
-    assert out["shared"] == "" and out["tab"] == "" and out["doc"] == "IDENTITY.md"
+    assert out["highlighted"] == "" and out["tab"] == "" and out["doc"] == "IDENTITY.md"
     assert out["noTabFilenames"] is True and out["hasCleanTabLabels"] is True
     assert out["hasAllTabs"] and out["hasUserLabel"] and out["userOnlyFirst"] and out["soulSwitched"] and out["identitySwitched"]
     assert out["hasBotForm"] is False and out["hasBotModelCard"] is False
@@ -157,9 +147,9 @@ def test_profile_section_cards_partial_edit_and_add(node) -> None:
         selectDoc('SOUL.md');
         const plainHtml = document.querySelector('#profile-root').innerHTML;
         return {{ beforeHtml, afterGoalEdit, afterAdd, plainHtml, posted }};
-    """.format(repr(raw_user).replace("'", '"').replace("\\\\n", "\\n"), _ROSTER, _CONFIG), via="profile", emit="profile")
+    """.format(repr(raw_user).replace("'", '"').replace("\\\\n", "\\n"), _ROSTER, _CONFIG), via="profile")
     assert 'profile-section-grid' in out["beforeHtml"]
-    assert out["beforeHtml"].count('<details class="profile-section-card"') == 3
+    assert out["beforeHtml"].count('<details class="fold"') == 3
     assert ' open>' not in out["beforeHtml"]
     assert '<!-- keep:comment -->' in out["afterGoalEdit"]
     assert '## Context\n\n```md\n## not-a-heading\n```\n- Chi tiết B' in out["afterGoalEdit"]
@@ -169,8 +159,8 @@ def test_profile_section_cards_partial_edit_and_add(node) -> None:
     assert 'profile-section-grid' not in out["plainHtml"] and 'profile-content' in out["plainHtml"]
 
 
-def test_profile_sidebar_select_shows_dossier_and_settings(node) -> None:
-    """Sidebar coder click stays on Profile (?bot=coder) and renders the
+def test_choosing_a_bot_shows_its_dossier_and_settings(node) -> None:
+    """Choosing coder stays on Profile (?bot=coder) and renders the
     dossier card, embedded #bot-settings-form (with collapsed #bot-advanced),
     and TWIN.md."""
     out = _run(node, f"""
@@ -186,9 +176,9 @@ def test_profile_sidebar_select_shows_dossier_and_settings(node) -> None:
         await tick(30);
         const root = document.querySelector('#profile-root').innerHTML;
         const fields = document.querySelector('#bot-settings-fields').innerHTML;
-        const tplHtml = document.querySelector('template#tpl-profile').innerHTML;
+        const tplHtml = document.querySelector('#tpl-profile').innerHTML;
         return {{
-            replaced, route: ctx.route, tab: state.tab, shared: selectedBot,
+            replaced, route: ctx.route, tab: state.tab, highlighted: ThycaRouter.highlighted,
             title: $('#profile-title').textContent,
             root, fields,
             hasBotForm: root.includes('bot-settings-form'),
@@ -198,16 +188,16 @@ def test_profile_sidebar_select_shows_dossier_and_settings(node) -> None:
             cleanCancelHidden: $('#cancel-bot-settings').hidden,
             effectiveHiddenOnExplicit: $('#bot-effective').hidden,
         }};
-    """, via="profile", emit="profile")
+    """, via="profile")
     assert out["replaced"] and out["replaced"][-1] == "/"
-    assert out["tab"] == "coder" and out["shared"] == "coder"
+    assert out["tab"] == "coder" and out["highlighted"] == "coder"
     assert out["route"] == {"page": "profile", "search": "?bot=coder", "hash": ""}
-    assert out["title"] == "Bạn và Coder"
+    assert out["title"] == "Hồ sơ của Coder"
     assert "Coder persona" in out["root"]
     assert "Tính cách" in out["root"]
     assert out["hasBotForm"] is True
     assert '<option value="m1" selected>' in out["fields"]
-    assert '<details class="profile-bot-advanced" id="bot-advanced">' in out["fields"]
+    assert '<details class="fold" id="bot-advanced">' in out["fields"]
     assert out["hasSharedDoc"] is False
     assert out["noFooterShared"] is True
     assert out["cleanSaveDisabled"] is True
@@ -227,7 +217,7 @@ def test_profile_deep_links_and_ghost(node) -> None:
             state.tab = '';
             await boot(); await tick(20);
             const root = document.querySelector('#profile-root').innerHTML;
-            return {{ selected: state.tab, shared: selectedBot,
+            return {{ selected: state.tab, highlighted: ThycaRouter.highlighted,
                      search: ctx.route.search,
                      title: $('#profile-title').textContent,
                      root }};
@@ -236,14 +226,14 @@ def test_profile_deep_links_and_ghost(node) -> None:
         const b = await probe('?bot=thyca');
         const c = await probe('?bot=ghost');
         return {{ a, b, c }};
-    """, via="profile", emit="profile")
+    """, via="profile")
     assert out["a"]["selected"] == "coder" and out["a"]["search"] == "?bot=coder"
-    assert out["a"]["title"] == "Bạn và Coder"
+    assert out["a"]["title"] == "Hồ sơ của Coder"
     assert out["b"]["selected"] == "thyca" and "Thyca" in out["b"]["title"]
     assert out["c"]["selected"] == "ghost" and out["c"]["search"] == "?bot=ghost"
-    assert out["c"]["shared"] == ""
+    assert out["c"]["highlighted"] == ""
     assert out["c"]["title"] == "Không tìm thấy bot"
-    assert "Không tìm thấy bot" in out["c"]["root"]
+    assert "Bot “ghost” không tồn tại" in out["c"]["root"]
 
 
 def test_profile_shared_button_and_studio_shortcut(node) -> None:
@@ -255,16 +245,16 @@ def test_profile_shared_button_and_studio_shortcut(node) -> None:
         globalThis.location.search = '?bot=coder';
         globalThis.location.pathname = '/ui/profile/index.html';
         await tick(); await boot(); await tick(30);
-        openBotStudio('coder');
+        $('#open-studio').click();
         const studioOpen = document.querySelector('#expressions-dialog').open;
         const studioBot = document.querySelector('#expression-bot').value;
-        el.root.dispatch('click', {{ target: {{ closest: sel => sel === '[data-action]' ? {{ dataset: {{ action: 'show-shared' }} }} : null }} }});
+        $('#profile-actions [data-action="show-shared"]').click();
         await tick();
         const sharedRoot = document.querySelector('#profile-root').innerHTML;
-        return {{ studioOpen, studioBot, sharedRoot, tab: state.tab, shared: selectedBot, title: $('#profile-title').textContent }};
-    """, via="profile", emit="profile")
+        return {{ studioOpen, studioBot, sharedRoot, tab: state.tab, highlighted: ThycaRouter.highlighted, title: $('#profile-title').textContent }};
+    """, via="profile")
     assert out["studioOpen"] is True and out["studioBot"] == "coder"
-    assert "file-USER" in out["sharedRoot"] and out["tab"] == "" and out["shared"] == ""
+    assert "file-USER" in out["sharedRoot"] and out["tab"] == "" and out["highlighted"] == ""
     assert out["title"] == "Hồ sơ chung"
 
 
@@ -288,35 +278,28 @@ def test_profile_canonical_edit_still_works(node) -> None:
         await tick(); await boot(); await tick(20);
         openEdit('USER.md', null);
         document.querySelector('#edit-content').value = 'new content';
-        document.querySelector('#edit-form').dispatch('submit', {{ target: document.querySelector('#edit-form'), preventDefault() {{}} }});
+        $('#edit-save').click();
         await tick(20);
         return {{ posted, toast: $('#toast').textContent,
                  status: document.querySelector('#profile-status').textContent }};
-    """, via="profile", emit="profile")
+    """, via="profile")
     assert out["posted"] == [{"name": "USER.md", "content": "new content"}]
     assert "Đã lưu USER.md" in out["toast"] + out["status"]
 
 
-def test_profile_sidebar_select_labels_scope(node) -> None:
-    """The shared sidebar select buttons are relabeled page-locally."""
+def test_profile_cats_say_that_a_click_opens_the_dossier(node) -> None:
+    """On this page the shared cats are labelled with what a click does here."""
     out = _run(node, f"""
         const SETTINGS = {_SETTINGS};
         {_mock_fetch(_ROSTER, _CONFIG)}
-        globalThis.location.pathname = '/ui/profile/index.html';
-        await tick(); await boot(); await tick(20);
-        const host = document.querySelector('#team-bot-list');
-        ctx.sidebar.appendChild(host);
-        host.replaceChildren();
+        await __controller.ready; await tick();
+        ThycaRouter.actionLabel = __controller.actionLabel;
         bots.length = 0;
         bots.push(...roster([{{ id: 'a', name: 'Alpha' }}]));
-        const btn = document.createElement('button');
-        btn.dataset.action = 'select'; btn.dataset.botId = 'a';
-        btn.setAttribute('aria-label', 'Trò chuyện với Alpha');
-        host.appendChild(btn);
-        fixSidebarLabels();
-        return {{ label: btn.getAttribute('aria-label') }};
-    """, via="profile", emit="profile")
-    assert out["label"] == "Hồ sơ của Alpha"
+        renderTeam();
+        return {{ dock: __dock.last.team.map(bot => bot.label), card: $('#bot-a .bot-select').getAttribute('aria-label') }};
+    """, via="profile")
+    assert out == {"dock": ["Hồ sơ của Alpha"], "card": "Hồ sơ của Alpha"}
 
 
 def test_profile_inline_editor_preview_dirty_guard_and_cancel(node) -> None:
@@ -350,7 +333,7 @@ def test_profile_inline_editor_preview_dirty_guard_and_cancel(node) -> None:
                 && afterCancelHtml.includes('data-doc="SOUL.md"')
                 && afterCancelHtml.includes('data-doc="IDENTITY.md"'),
         }};
-    """, via="profile", emit="profile")
+    """, via="profile")
     assert out == {
         "editingOpen": True, "dirtyInitially": True, "dirtyAfterType": False,
         "previewHtml": "<p>Bản nháp mới</p>", "stayedOnDirtyEdit": True,
@@ -366,19 +349,17 @@ def test_profile_bot_dossier_top_bar_navigates_shared_without_settings_button(no
         globalThis.location.search = '?bot=coder';
         globalThis.location.pathname = '/ui/profile/index.html';
         await tick(); await boot(); await tick(20);
-        const markup = document.querySelector('#profile-root').innerHTML;
+        const columns = $$('#profile-root .profile-bot > .profile-column').length;
+        const form = Boolean($('#profile-root #bot-settings-form'));
+        const actions = $$('#profile-actions button').map(button => button.textContent);
+        const settingsButton = $('#profile-open-settings');
         const sharedOk = showShared();
-        return {{
-            hasBotGrid: markup.includes('profile-bot-grid')
-                && markup.includes('profile-bot-aside')
-                && markup.includes('id="bot-settings-form"')
-                && markup.includes('id="open-studio"')
-                && markup.includes('data-action="show-shared"')
-                && !markup.includes('id="profile-open-settings"'),
-            sharedOk, tabAfter: state.tab,
-        }};
-    """, via="profile", emit="profile")
-    assert out == {"hasBotGrid": True, "sharedOk": True, "tabAfter": ""}
+        return {{ columns, form, actions, settingsButton, sharedOk, tabAfter: state.tab, actionsAfter: $$('#profile-actions button').length }};
+    """, via="profile")
+    assert out == {
+        "columns": 2, "form": True, "actions": ["Hồ sơ chung", "Biểu cảm"], "settingsButton": None,
+        "sharedOk": True, "tabAfter": "", "actionsAfter": 0,
+    }
 
 
 def test_profile_route_dirty_guard_and_reload_failure(node) -> None:
@@ -422,14 +403,14 @@ def test_profile_route_dirty_guard_and_reload_failure(node) -> None:
             statusText: $('#profile-status').textContent,
             statusClass: $('#profile-status').className,
         }};
-    """, via="profile", emit="profile")
+    """, via="profile")
     assert out["keptOnCoder"] is True and out["keptOnGhost"] is True
     assert out["closedForm"] is True and out["updatedText"] is True
     assert "chưa tải lại được" in out["statusText"] and "s-error" in out["statusClass"]
 
 
 def test_profile_provider_no_bot_scope(node) -> None:
-    """Provider page has no bot editor; sidebar selection navigates to the
+    """Provider page has no bot editor; choosing a bot navigates to the
     Profile dossier (?bot=<id>)."""
     out = _run(node, f"""
         const SETTINGS = {_SETTINGS};
@@ -439,11 +420,11 @@ def test_profile_provider_no_bot_scope(node) -> None:
         await tick(); await boot(); await tick(20);
         selectBot('coder');
         await tick();
-        const noBotForm = !document.querySelector('.workspace').innerHTML.includes('bot-settings-form');
+        const noBotForm = Boolean(ctx.root.querySelector('#connection-form')) && !ctx.root.innerHTML.includes('bot-settings-form');
         const sharedVisible = !document.querySelector('#connection-editor').hidden
             && !document.querySelector('#save-status').hidden;
         return {{ navigated: ctx.lastNavigation, noBotForm, sharedVisible }};
-    """, via="provider", emit="provider")
+    """, via="provider")
     assert out["navigated"] == {"page": "profile", "search": "?bot=coder"}
     assert out["noBotForm"] is True
     assert out["sharedVisible"] is True
@@ -464,7 +445,7 @@ def test_profile_bot_settings_forms_are_isolated(node) -> None:
         await tick(30);
         const thycaFields = $('#bot-settings-fields').innerHTML;
         return {{ coderFields, thycaFields }};
-    """, via="profile", emit="profile")
+    """, via="profile")
     assert '<option value="m1" selected>' in out["coderFields"]
     assert '<option value="custom" selected>' in out["coderFields"]
     assert "card-provider" in out["coderFields"]
@@ -516,7 +497,7 @@ def test_profile_bot_save_posts_settings_only(node) -> None:
             disabledAfterSave: $('#save-bot-settings').disabled,
             cancelHiddenAfterSave: $('#cancel-bot-settings').hidden,
         }};
-    """, via="profile", emit="profile")
+    """, via="profile")
     assert out["posted"] == [{
         "url": "/api/bots/coder/settings",
         "body": {"model": {"id": "default", "thinking": "low"}},
@@ -546,7 +527,7 @@ def test_profile_bot_provider_preview_and_default_routing(node) -> None:
         const after = $('#bot-provider-preview').textContent;
         const effortOpts = [...$('#bot-thinking').children].map(o => o.value);
         return {{ before, after, effortOpts }};
-    """, via="profile", emit="profile")
+    """, via="profile")
     assert "default" in out["before"] and "chưa lưu" not in out["before"]
     assert "card-provider" in out["after"] and "chưa lưu" in out["after"]
     assert out["effortOpts"] == ["", "low", "custom"]
@@ -560,7 +541,7 @@ def test_profile_bot_provider_preview_and_default_routing(node) -> None:
         return {{ fields: $('#bot-settings-fields').innerHTML,
                  preview: $('#bot-provider-preview').textContent }};
     """.format(_SETTINGS, _mock_fetch(_ROSTER, _CONFIG.replace(
-        "defaultModel: 'm2'", "defaultModel: 'm1'"))), via="profile", emit="profile")
+        "defaultModel: 'm2'", "defaultModel: 'm1'"))), via="profile")
     assert "Theo mặc định chung (m1)" in out2["fields"]
     assert "card-provider" in out2["preview"] and " (dự kiến" not in out2["preview"]
 
@@ -581,15 +562,15 @@ def test_profile_bot_unknown_model_and_xss_safe_label(node) -> None:
         await tick(); await boot(); await tick(30);
         const fields = $('#bot-settings-fields').innerHTML;
         return {{
-            fields,
+            fields, injected: $$('#bot-settings-fields img').length,
             saveDisabled: $('#save-bot-settings').disabled,
             preview: $('#bot-provider-preview').textContent,
         }};
-    """, via="profile", emit="profile")
+    """, via="profile")
     assert '<option value="retired-model" selected>' in out["fields"]
     assert "không còn trong danh mục" in out["fields"]
     assert 'id="bot-model-notice" hidden' not in out["fields"]
-    assert "<img src=x" not in out["fields"]
+    assert out["injected"] == 0
     assert "&lt;img src=x onerror=1&gt;" in out["fields"]
     assert out["saveDisabled"] is True
     assert out["preview"] == "Provider: — (model không còn trong danh mục)"
@@ -678,7 +659,7 @@ def test_profile_bot_advanced_limits_default_collapsed_validation_and_reset(node
         const defaultBadge = $('#bot-limits-badge').textContent;
         const defaultResetHidden = $('#bot-limits-reset').hidden;
         const fieldsHtml = $('#bot-settings-fields').innerHTML;
-        const collapsedByDefault = fieldsHtml.includes('<details class="profile-bot-advanced" id="bot-advanced">');
+        const collapsedByDefault = fieldsHtml.includes('<details class="fold" id="bot-advanced">');
 
         $('#bot-limit-contextTokens').value = '31999';
         await submitBotSettings();
@@ -726,7 +707,7 @@ def test_profile_bot_advanced_limits_default_collapsed_validation_and_reset(node
             afterSaveBadge, afterResetBadge,
             posted,
         }};
-    """, via="profile", emit="profile")
+    """, via="profile")
     assert out["defaultBadge"] == "Mặc định" and out["defaultResetHidden"] is True
     assert out["collapsedByDefault"] is True
     assert "32000" in out["lowErr"] and "1000000" in out["lowErr"]
@@ -794,7 +775,7 @@ def test_profile_bot_catalog_refreshes_on_config_saved(node) -> None:
         await tick(30);
         const after = $('#bot-settings-fields').innerHTML.includes('value="m3"');
         return {{ before, after }};
-    """, via="profile", emit="profile")
+    """, via="profile")
     assert out == {"before": False, "after": True}
 
 
@@ -860,7 +841,7 @@ def test_profile_inherited_thinking_hint_clear_and_open_sections_reset(node) -> 
             hintAfterNextEdit, errHint, hintAfterRevert,
             openAfterShared, openAfterFullSave,
         }};
-    """, via="profile", emit="profile")
+    """, via="profile")
     assert out["inheritedHidden"] is False
     assert out["inheritedEff"] == "Đang dùng: m1 · low"
     assert "Không lưu được:" in out["saveFailHint"] and "server busy" in out["saveFailHint"]

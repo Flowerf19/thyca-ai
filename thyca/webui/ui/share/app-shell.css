@@ -1,4 +1,4 @@
-.page-scroll{height:100%;overflow:auto;overscroll-behavior:contain;padding:26px var(--page-pad) max(30px,env(safe-area-inset-bottom));border-radius:inherit;outline-offset:-6px;-webkit-mask:linear-gradient(transparent 11px,black 30px);mask:linear-gradient(transparent 11px,black 30px)}
+.page-scroll{height:100%;overflow:auto;overscroll-behavior:contain;scroll-padding:34px 0 24px;padding:26px var(--page-pad) max(30px,env(safe-area-inset-bottom));border-radius:inherit;outline-offset:-6px;-webkit-mask:linear-gradient(transparent 11px,black 30px);mask:linear-gradient(transparent 11px,black 30px)}
 .page-inner{display:grid;grid-template-columns:minmax(0,1fr);gap:20px}
 .page-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}
 .page-head h1{color:var(--name)}

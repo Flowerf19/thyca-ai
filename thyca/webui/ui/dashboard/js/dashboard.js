@@ -578,6 +578,7 @@ function renderStats(s, { loading = false } = {}) {
   const traceSum = $('#trace-head-summary');
   if (traceSum) {
     const bits = [];
+    if (typeof t.conversations === 'number') bits.push(`${fmtInt(t.conversations)} phiên`);
     if (typeof t.turns === 'number') bits.push(`${fmtInt(t.turns)} lượt`);
     else if (typeof t.requests === 'number') bits.push(`${fmtInt(t.requests)} lần gọi`);
     if (typeof t.latency_ms_p50 === 'number') bits.push(`~${fmtDur(t.latency_ms_p50)}`);

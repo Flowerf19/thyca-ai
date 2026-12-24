@@ -7,77 +7,15 @@ the average-per-turn card are gone. The new Dashboard keeps cost on a
 recorded basis: a dedicated Chi phí view with daily cost and bot/model
 breakdowns, plus shared token/scope cards and the flat Trace turn list —
 all fed by GET /api/traces/stats + GET /api/traces. These tests pin that
-replacement contract. The page is a classic script ('use strict', shared
-globals), so the harness evals it in Node with a stubbed global surface,
-mirroring the old import-based eval style.
+replacement contract on the open page (`_eval_dash` of test_dashboard_journal).
 """
 from __future__ import annotations
 
 import json
 import shutil
-import subprocess
-from pathlib import Path
 
 import pytest
-from test_team_frontend import _unit_factory_source
-
-ROOT = Path(__file__).resolve().parents[1]
-DASH_JS = ROOT / "thyca" / "webui" / "ui" / "dashboard" / "js" / "dashboard.js"
-
-STUBS = r"""
-class El {
-  constructor(tag = 'div') {
-    this.tag = tag; this.value = ''; this.textContent = ''; this._html = '';
-    this.hidden = false; this.disabled = false; this.dataset = {}; this.attrs = {};
-    this.listeners = {}; this.children = []; this.options = []; this.className = '';
-    this.style = {};
-  }
-  set innerHTML(v) { this._html = String(v); }
-  get innerHTML() { return this._html; }
-  setAttribute(k, v) { this.attrs[k] = String(v); }
-  addEventListener(t, f) { (this.listeners[t] ||= []).push(f); }
-  replaceChildren(...n) { this.children = n; this.options = n; }
-  insertAdjacentHTML(_p, h) { this._html = (this._html || '') + h; }
-  set onclick(f) { this.listeners.click = [f]; }
-  set onchange(f) { this.listeners.change = [f]; }
-}
-const __els = {};
-const __el = (id) => __els[id] ||= new El();
-const __workspace = new El();
-__workspace.querySelector = (s) => s.startsWith('#') ? __el(s.slice(1)) : new El();
-__workspace.querySelectorAll = () => [];
-globalThis.document = {
-  querySelector: (s) => s === '.workspace' ? __workspace
-    : s.startsWith('#') ? __el(s.slice(1)) : null,
-  querySelectorAll: () => [],
-  createElement: (t) => new El(t),
-};
-globalThis.location = { hash: '', search: '', pathname: '/dashboard/index.html', href: '' };
-globalThis.window = {};
-globalThis.$ = (s, r = document) => r.querySelector(s);
-globalThis.$$ = (s, r = document) => [...r.querySelectorAll(s)];
-globalThis.icon = (n) => `<svg data-i="${n}"></svg>`;
-globalThis.escapeHTML = (str) => String(str).replace(/[&<>"']/g, (ch) =>
-  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-globalThis.__roster = {};
-globalThis.dmKey = (botId) => 'dm:' + botId;
-globalThis.groupKey = (groupId) => 'group:' + groupId;
-globalThis.convParts = (key) => {
-  const text = String(key || '');
-  if (text.startsWith('dm:')) return { kind: 'dm', bot_id: text.slice(3) };
-  if (text.startsWith('group:')) return { kind: 'group', group_id: text.slice(6) };
-  return null;
-};
-globalThis.getBot = (id) => globalThis.__roster[id] || null;
-globalThis.avatar = (b) => `<ava:${b.id}/>`;
-globalThis.toast = () => {};
-globalThis.bootShell = async () => {};
-let __releaseShell;
-const __shellReady = new Promise(resolve => { __releaseShell = async () => { await bootShell(); resolve(); }; });
-const __jsonCalls = [];
-let __jsonResponder = async (url) => { throw new Error('unexpected ' + url); };
-globalThis.getJson = (url) => { __jsonCalls.push(String(url)); return __jsonResponder(String(url)); };
-"""
+from test_dashboard_journal import _eval_dash
 
 
 @pytest.fixture(scope="module")
@@ -88,36 +26,15 @@ def node() -> str:
     return binary
 
 
-def _eval_dash(node: str, body: str) -> object:
-    """Eval the dashboard factory body with stubs, then run `body` in scope."""
-    src = _unit_factory_source(DASH_JS, DASH_JS.read_text(encoding="utf-8"))
-    program = (
-        STUBS
-        + "\nconst ctx = { root: __workspace, route: { page: 'dashboard', search: location.search, hash: location.hash }, $: globalThis.$, $$: globalThis.$$, shellReady: __shellReady, navigate(page, parts = {}) { this.route = { page, search: '', hash: '', ...parts }; }, updateRoute(parts) { Object.assign(this.route, parts); }, highlightBot() {}, renderTeam() {}, isActive: () => true, onRoute: () => () => {} };\n"
-        + "globalThis.ThycaRouter = { register(_page, spec) { globalThis.__controller = spec.mount(ctx); } };\n"
-        + "const __src = " + json.dumps(src) + ";\n"
-        + "const __body = " + json.dumps(body) + ";\n"
-        + "eval(__src + '\\n;' + __body);\n"
-    )
-    result = subprocess.run(
-        [node, "--input-type=module", "-e", program],
-        check=True,
-        capture_output=True,
-        text=True,
-        cwd=ROOT,
-    )
-    return json.loads(result.stdout)
-
-
 def test_share_denominator_and_vi_format(node: str) -> None:
     """share(): percent of the period total with vi-VN decimals — one
     decimal under 10%, integer above; an empty denominator reads 0%, never
     NaN or Infinity."""
     result = _eval_dash(
         node,
-        "console.log(JSON.stringify([share(0.75, 1), share(0.25, 1),"
+        "return [share(0.75, 1), share(0.25, 1),"
         " share(0.056, 1), share(0, 0), share(null, 10),"
-        " share(0.9999, 1)]))",
+        " share(0.9999, 1)]",
     )
     big, small, frac, empty_den, null_num, almost = result
     assert big == "75%" and small == "25%"
@@ -140,14 +57,14 @@ def test_tab_headers_carry_own_token_cost_and_trace_totals(node: str) -> None:
     out = _eval_dash(
         node,
         f"renderStats({{ totals: {json.dumps(totals)} }});\n"
-        "console.log(JSON.stringify({"
-        " usageTotal: document.querySelector('#usage-chart-total').textContent,"
-        " legend: document.querySelector('#usage-chart-legend').innerHTML,"
-        " costTotal: document.querySelector('#cost-chart-total').textContent,"
-        " costCoverage: document.querySelector('#cost-coverage').textContent,"
-        " costCoverageHidden: document.querySelector('#cost-coverage').hidden,"
-        " traceSummary: document.querySelector('#trace-head-summary').textContent,"
-        " traceTitle: document.querySelector('#trace-head-summary').title || '' }));",
+        "return {"
+        " usageTotal: $('#usage-chart-total').textContent,"
+        " legend: $('#usage-chart-legend').innerHTML,"
+        " costTotal: $('#cost-chart-total').textContent,"
+        " costCoverage: $('#cost-coverage').textContent,"
+        " costCoverageHidden: $('#cost-coverage').hidden,"
+        " traceSummary: $('#trace-head-summary').textContent,"
+        " traceTitle: $('#trace-head-summary').title || '' };",
     )
     assert out["usageTotal"] == "165"
     assert 'id="usage-input-total">120</strong>' in out["legend"]
@@ -166,10 +83,10 @@ def test_cost_card_without_any_priced_turn(node: str) -> None:
         node,
         "renderStats({ totals: { requests: 3, cost_usd: null,"
         " latency_ms_p50: null, latency_ms_p90: null } });\n"
-        "console.log(JSON.stringify({"
-        " total: document.querySelector('#cost-chart-total').textContent,"
-        " coverage: document.querySelector('#cost-coverage').textContent,"
-        " hidden: document.querySelector('#cost-coverage').hidden }));",
+        "return {"
+        " total: $('#cost-chart-total').textContent,"
+        " coverage: $('#cost-coverage').textContent,"
+        " hidden: $('#cost-coverage').hidden };",
     )
     assert out["total"] == "—"
     assert out["coverage"] == "Chưa có giá" and out["hidden"] is False
@@ -184,9 +101,9 @@ def test_multi_model_turn_tokens_split_not_double_counted(node: str) -> None:
         "renderStats({ totals: { requests: 1, prompt_tokens: 200,"
         " cached_tokens: 200, completion_tokens: 5, total_tokens: 205,"
         " cost_usd: null, latency_ms_p50: null, latency_ms_p90: null } });\n"
-        "console.log(JSON.stringify({"
-        " total: document.querySelector('#usage-chart-total').textContent,"
-        " legend: document.querySelector('#usage-chart-legend').innerHTML }));",
+        "return {"
+        " total: $('#usage-chart-total').textContent,"
+        " legend: $('#usage-chart-legend').innerHTML };",
     )
     assert out["total"] == "205"
     assert 'id="usage-input-total">0</strong>' in out["legend"]
@@ -208,7 +125,7 @@ def test_daily_costs_zero_fill_missing_days(node: str) -> None:
     days = _eval_dash(
         node,
         f"rangeFrom = '2026-09-20'; rangeTo = '2026-09-22';\n"
-        f"console.log(JSON.stringify(dayColumns({json.dumps(by_day)})))",
+        f"return dayColumns({json.dumps(by_day)})",
     )
     assert days == [
         {"day": "2026-09-20", "requests": 4, "cost_usd": 0.5},
@@ -225,19 +142,19 @@ def test_day_columns_fall_back_to_sparse_buckets_on_wide_ranges(node: str) -> No
     same = _eval_dash(
         node,
         f"rangeFrom = '2026-01-01'; rangeTo = '2026-06-01';\n"
-        f"console.log(JSON.stringify(dayColumns({json.dumps(by_day)})))",
+        f"return dayColumns({json.dumps(by_day)})",
     )
     assert same == by_day
     inverted = _eval_dash(
         node,
         f"rangeFrom = '2026-09-22'; rangeTo = '2026-09-20';\n"
-        f"console.log(JSON.stringify(dayColumns({json.dumps(by_day)})))",
+        f"return dayColumns({json.dumps(by_day)})",
     )
     assert inverted == by_day
     unset = _eval_dash(
         node,
         f"rangeFrom = ''; rangeTo = '';\n"
-        f"console.log(JSON.stringify(dayColumns({json.dumps(by_day)})))",
+        f"return dayColumns({json.dumps(by_day)})",
     )
     assert unset == by_day
 
@@ -254,10 +171,10 @@ def test_daily_usage_and_cost_charts_keep_distinct_metrics(node: str) -> None:
     out = _eval_dash(
         node,
         f"statsData = {json.dumps(stats)}; rangeFrom = ''; rangeTo = '';\n"
-        "dayMetric = 'requests'; renderDayChart(); const req = document.querySelector('#chart-day').innerHTML;\n"
-        "dayMetric = 'tokens'; renderDayChart(); const tokens = document.querySelector('#chart-day').innerHTML;\n"
-        "renderCostChart(); const cost = document.querySelector('#chart-cost').innerHTML;\n"
-        "console.log(JSON.stringify({ req, tokens, cost }))",
+        "dayMetric = 'requests'; renderDayChart(); const req = $('#chart-day').innerHTML;\n"
+        "dayMetric = 'tokens'; renderDayChart(); const tokens = $('#chart-day').innerHTML;\n"
+        "renderCostChart(); const cost = $('#chart-cost').innerHTML;\n"
+        "return { req, tokens, cost }",
     )
     req_heights = [float(p.split('height:')[1].split('%')[0]) for p in out["req"].split('dc-bar-requests')[1:]]
     assert req_heights[:2] == pytest.approx([1 / 9 * 100, 100])
@@ -283,7 +200,7 @@ def test_cost_chart_distinguishes_inactive_unpriced_and_partial_days(node: str) 
         node,
         f"rangeFrom = '2026-09-20'; rangeTo = '2026-09-22'; statsData = {json.dumps(stats)};\n"
         "renderCostChart();\n"
-        "console.log(JSON.stringify(document.querySelector('#chart-cost').innerHTML))",
+        "return $('#chart-cost').innerHTML",
     )
     assert "(2/4 lượt có giá)" in html
     assert "không có hoạt động" in html
@@ -295,33 +212,26 @@ def test_cost_chart_distinguishes_inactive_unpriced_and_partial_days(node: str) 
 def test_paging_multiple_pages_and_midway_failure(node: str) -> None:
     """"Tải thêm" is server paging: page 1 is 15 rows, the next request asks
     limit=50&offset=<rows so far>, rows accumulate, and a midway failure is
-    an explicit error state — never a silent partial list."""
+    an explicit error state, never a silent partial list."""
     out = _eval_dash(
         node,
-        """(async () => {
-          const row = (i) => ({ kind: 'dm', bot_id: 'thyca', turn_index: 0 });
-          const pages = {
-            0: Array.from({ length: 15 }, (_, i) => row(i)),
-            15: Array.from({ length: 50 }, (_, i) => row(15 + i)),
-          };
-          __jsonResponder = async (url) => {
-            const q = new URLSearchParams(url.split('?')[1]);
-            const off = Number(q.get('offset'));
-            if (off >= 65) throw new Error('backend died');
-            return { traces: pages[off] || [], total: 100 };
-          };
-          await loadTraces(true);
-          await loadTraces(false);
-          const ok = { rows: traceState.rows.length, total: traceState.total,
-            more: document.querySelector('#trace-more').hidden,
-            urls: __jsonCalls.slice(-2) };
-          await loadTraces(false);
-          const afterError = { error: traceState.error,
-            rows: traceState.rows.length,
-            status: document.querySelector('#trace-status-text').textContent,
-            statusHidden: document.querySelector('#trace-status').hidden };
-          return { ok, afterError };
-        })().then((v) => console.log(JSON.stringify(v)))""",
+        """
+        $('#trace-more').click(); await tick();
+        const ok = { rows: traceState.rows.length, total: traceState.total,
+          more: $('#trace-more').hidden, urls: asked.filter(url => url.startsWith('/api/traces?')) };
+        $('#trace-more').click(); await tick();
+        const afterError = { error: traceState.error, rows: traceState.rows.length,
+          status: $('#trace-status-text').textContent, statusHidden: $('#trace-status').hidden };
+        return { ok, afterError };
+        """,
+        setup="""
+        answer = url => {
+          if (url.includes('stats')) return {};
+          const offset = Number(new URLSearchParams(url.split('?')[1]).get('offset'));
+          if (offset >= 65) throw new Error('backend died');
+          return { traces: Array.from({ length: offset ? 50 : 15 }, () => ({ kind: 'dm', bot_id: 'thyca', turn_index: 0 })), total: 100 };
+        };
+        """,
     )
     assert out["ok"]["rows"] == 65
     assert out["ok"]["total"] == 100
@@ -339,29 +249,22 @@ def test_load_more_hidden_at_total_and_rows_render(node: str) -> None:
     once rows reach total and turn rows expose actionable turns."""
     out = _eval_dash(
         node,
-        """(async () => {
-          const row = (i) => ({ kind: 'dm', bot_id: 'thyca', title: 'T', turn_index: i,
-            started_at: '2026-09-20T10:00:00', model: 'm', status: 'completed',
-            requests: 1, tool_calls: 0, total_tokens: 5, cost_usd: 0.001,
-            latency_ms: 40 });
-          __jsonResponder = async (url) => {
-            const q = new URLSearchParams(url.split('?')[1]);
-            const off = Number(q.get('offset'));
-            const lim = Number(q.get('limit'));
-            return { traces: Array.from(
-              { length: Math.min(lim, 20 - off) }, (_, i) => row(off + i)),
-              total: 20 };
-          };
-          await loadTraces(true);
-          const first = {
-            count: document.querySelector('#trace-count').textContent,
-            more: document.querySelector('#trace-more').hidden,
-            html: document.querySelector('#trace-conversations').innerHTML };
-          await loadTraces(false);
-          return { first,
-            second: { count: document.querySelector('#trace-count').textContent,
-              more: document.querySelector('#trace-more').hidden } };
-        })().then((v) => console.log(JSON.stringify(v)))""",
+        """
+        const first = { count: $('#trace-count').textContent, more: $('#trace-more').hidden,
+          html: $('#trace-conversations').innerHTML };
+        $('#trace-more').click(); await tick();
+        return { first, second: { count: $('#trace-count').textContent, more: $('#trace-more').hidden } };
+        """,
+        setup="""
+        const row = i => ({ kind: 'dm', bot_id: 'thyca', title: 'T', turn_index: i,
+          started_at: '2026-09-20T10:00:00', model: 'm', status: 'completed',
+          requests: 1, tool_calls: 0, total_tokens: 5, cost_usd: 0.001, latency_ms: 40 });
+        answer = url => {
+          if (url.includes('stats')) return {};
+          const q = new URLSearchParams(url.split('?')[1]), offset = Number(q.get('offset'));
+          return { traces: Array.from({ length: Math.min(Number(q.get('limit')), 20 - offset) }, (_, i) => row(offset + i)), total: 20 };
+        };
+        """,
     )
     assert out["first"]["count"] == "Hiển thị 15 trong 20 lượt"
     assert out["first"]["more"] is False
@@ -373,7 +276,7 @@ def test_load_more_hidden_at_total_and_rows_render(node: str) -> None:
 
 def test_cost_bot_legend_scopes_roster_bots_and_labels_unknown(node: str) -> None:
     """Cost and Usage bot legends paint roster bots as clickable scope buttons
-    with their signature color, while unattributed ('unknown') stays plain text."""
+    with their planet color, while unattributed ('unknown') stays plain text."""
     by_bot = [
         {"bot_id": "coder", "requests": 3, "tool_calls": 1,
          "total_tokens": 30, "cost_usd": 0.01,
@@ -384,16 +287,15 @@ def test_cost_bot_legend_scopes_roster_bots_and_labels_unknown(node: str) -> Non
     ]
     out = _eval_dash(
         node,
-        "globalThis.__roster = { coder: { id: 'coder', name: 'Coder',"
-        " color: '#123', state: 'idle' } };\n"
         f"statsData = {{ by_bot: {json.dumps(by_bot)}, totals: {{ requests: 4, total_tokens: 40, cost_usd: 0.01 }} }};\n"
         "setUsageGroup('bot'); setCostGroup('bot');\n"
-        "console.log(JSON.stringify({ usage: document.querySelector('#usage-chart-legend').innerHTML,"
-        " cost: document.querySelector('#cost-chart-legend').innerHTML }));",
+        "return { usage: $('#usage-chart-legend').innerHTML, cost: $('#cost-chart-legend').innerHTML, color: getBot('coder').color };",
+        setup="team = [{ id: 'coder', name: 'Coder' }];",
     )
+    assert out["color"] == "#4a9874"
     for html in (out["usage"], out["cost"]):
         assert 'class="legend-item legend-bot-btn" data-action="select-bot" data-bot-id="coder"' in html
-        assert "background:#123" in html
+        assert "background:#4a9874" in html
         assert ">Coder</span>" in html
         assert "Chưa gắn bot" in html
         assert 'data-bot-id="unknown"' not in html

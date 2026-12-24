@@ -208,7 +208,7 @@ def test_model_max_tokens_save_prefill_and_clear(node: str) -> None:
         openNewConnection(); $('#pv-id').value='capped'; $('#pv-base-url').value='https://capped.invalid/v1'; $('#pv-key').value='mock-capped';
         await verifyQuick(); chooseModel('max/model');
         const emptyShows = $('#m-max').value;
-        const markup = $('.workspace').innerHTML;
+        const markup = ctx.root.innerHTML;
         const steps = markup.includes('id="m-context" type="number" min="32000" max="1000000" step="16000"') &&
                         markup.includes('id="m-max" type="number" min="1" max="2000000" step="16000"');
         $('#m-max').value='8000';
@@ -256,7 +256,7 @@ def test_model_max_tokens_save_prefill_and_clear(node: str) -> None:
     """,
         via="provider",
     )
-    assert cleared["prefilled"] == 8000
+    assert cleared["prefilled"] == "8000"
     assert cleared["bad"] is False
     assert "Output tối đa" in cleared["badStatus"]
     assert cleared["saved"]
@@ -270,20 +270,20 @@ def test_provider_page_has_one_editor_and_no_persist_before_explicit_save(node: 
         f"""
         {_mock_fetch(_config(), models=["new/model"])}
         await __controller.ready; await tick(10);
-        const markup = $('.workspace').innerHTML;
+        const markup = ctx.root.innerHTML;
         const copy = {{titleMarkup: markup.includes('id="provider-title">Kết nối AI</h1>'), noEyebrow: !markup.includes('class="eyebrow"'), noSubtitle: !markup.includes('class="page-sub"'),
           namePlaceholder: markup.includes('placeholder="Không dấu, không khoảng trắng"'), noVisibleNameHint: !markup.includes('<small>Không dấu, không khoảng trắng.</small>'), nameHintSpacer: !markup.includes('name-hint-space'),
           loadButton: markup.includes(' Tải model</button>'), loadTitle: markup.includes('title="Chỉ tải danh sách, không gọi model hay lưu cấu hình."'),
           loadHintAbsent: !markup.includes('Tải chỉ kiểm tra danh sách'), discoveryHidden: $('#discovery-status').hidden, discoveryText: $('#discovery-status').textContent,
           keyTitle: markup.includes('title="Key được lưu trên máy này và gửi tới URL API khi kết nối."'), storedKeyNote: $('#pv-key-note').textContent, noPriceHint: !markup.includes('Nhập đủ 3 giá hoặc để trống.') && !markup.includes('Để trống để dùng mặc định.'),
           priceTitle: markup.includes('title="Giá chỉ dùng để ước tính chi phí; API không trả giá này.'),
-          hasAdvancedToggle: markup.includes('<details class="model-advanced"') && markup.includes('<summary') && !$('#model-advanced').open,
+          hasAdvancedToggle: Boolean($('details#model-advanced > summary')) && !$('#model-advanced').open,
           tabsPresent: markup.includes('id="connection-tabs"') && !markup.includes('connection-picker') && !markup.includes('load-row'),
           pvIdHiddenOnExisting: $('#pv-id-field').hidden,
-          deleteInFooter: (() => {{ const bar = markup.slice(markup.indexOf('class="provider-bar"'), markup.indexOf('<form')); const foot = markup.slice(markup.indexOf('class="editor-footer"')); return !bar.includes('id="delete-provider"') && foot.includes('id="delete-provider"'); }})(),
-          loadInModelRow: (() => {{ const row = markup.slice(markup.indexOf('class="model-pick-row"'), markup.indexOf('id="discovery-status"')); return row.includes('id="m-picker"') && row.includes('id="v-submit"'); }})(),
+          deleteInFooter: !$('.provider-tabs #delete-provider') && Boolean($('.editor-footer #delete-provider')),
+          loadInModelRow: Boolean($('.model-pick-row #m-picker')) && Boolean($('.model-pick-row #v-submit')),
           currentDefault: $('#current-default').textContent,
-          apiInConnectionFields: (() => {{ const seg = markup.slice(markup.indexOf('class="connection-fields"'), markup.indexOf('class="model-editor"')); return seg.includes('id="pv-key"') && seg.includes('id="pv-api"'); }})(),
+          apiInConnectionFields: Boolean($('.connection-fields #pv-key')) && Boolean($('.connection-fields #pv-api')),
           noRemovedIds: ['id="reload-config"', 'id="save-catalog"', 'id="test-provider"', 'id="delete-model"', 'id="m-loop"', 'id="m-hot"', 'id="cfg-default-provider"', 'id="m-provider"', 'id="pv-effort"', 'id="m-id"', 'id="connection-extra"', 'class="advanced"'].every(id => !markup.includes(id)),
           cleanSaveDisabled: $('#save-use').disabled,
           cleanCancelHidden: $('#cancel-editor').hidden}};
@@ -387,7 +387,7 @@ def test_invalid_provider_name_stays_inline_and_does_not_start_network_work(node
         f"""
         {_mock_fetch(_config())}
         await __controller.ready; await tick(10); openNewConnection();
-        $('#pv-id').value = 'bad name'; $('#pv-id').dispatch('input');
+        $('#pv-id').value = 'bad name'; $('#pv-id').fire('input');
         const callsBefore = calls.length;
         const saved = await submitEditor(null);
         return {{saved, value: $('#pv-id').value, invalid: $('#pv-id').getAttribute('aria-invalid'),
@@ -476,8 +476,8 @@ def test_failed_discovery_model_save_keeps_picker_text_and_price_draft(node: str
         f"""
         {_mock_fetch(_config(), fail_config_post=True)}
         await __controller.ready; await tick(10); openNewConnection();
-        $('#pv-id').value = 'manual-provider'; $('#pv-id').dispatch('input');
-        $('#pv-base-url').value = 'https://manual.invalid/v1'; $('#pv-base-url').dispatch('input');
+        $('#pv-id').value = 'manual-provider'; $('#pv-id').fire('input');
+        $('#pv-base-url').value = 'https://manual.invalid/v1'; $('#pv-base-url').fire('input');
         $('#pv-key').value = 'mock-key';
         await verifyQuick(); chooseModel('vendor/model-a');
         $('#m-in').value = '0.4'; $('#m-cache').value = '0.04'; $('#m-out').value = '0.8';
@@ -586,7 +586,7 @@ def test_late_listing_is_ignored_after_url_key_or_identity_changes(node: str) ->
         await __controller.ready; await tick(10);
         openNewConnection(); $('#pv-id').value = 'draft'; $('#pv-base-url').value = 'https://one.invalid/v1'; $('#pv-key').value = 'mock-one';
         const pending = verifyQuick(); await tick(); const loadingStatus = $('#discovery-status').textContent;
-        $('#pv-base-url').value = 'https://two.invalid/v1'; $('#pv-base-url').dispatch('input');
+        $('#pv-base-url').value = 'https://two.invalid/v1'; $('#pv-base-url').fire('input');
         release(); const result = await pending;
         return {{result, discovery: state.discovery, verifying: state.verifying, loadingStatus, status: $('#discovery-status').textContent,
                 inputKey: $('#pv-key').value}};
@@ -612,7 +612,7 @@ def test_name_changes_do_not_invalidate_an_inflight_model_listing(node: str) -> 
         await __controller.ready; await tick(10); openNewConnection();
         $('#pv-base-url').value = 'https://provider.invalid/v1'; $('#pv-key').value = 'mock-only';
         const pending = verifyQuick(); await tick();
-        $('#pv-id').value = 'named-after-discovery'; $('#pv-id').dispatch('input');
+        $('#pv-id').value = 'named-after-discovery'; $('#pv-id').fire('input');
         release(); const result = await pending;
         return {{result, discovery: state.discovery, posts: requestPayload, name: $('#pv-id').value}};
     """,
@@ -690,7 +690,7 @@ def test_saved_custom_effort_level_surfaces_as_extra_tick(node: str) -> None:
         {_mock_fetch(config)}
         await __controller.ready; await tick(10); openExistingConnection('alpha'); chooseModel('custom/model');
         const customBox = [...document.querySelectorAll('#m-efforts input')].find(input => input.value === 'custom-model-effort');
-        customBox.checked = true; $('#m-efforts').dispatch('change');
+        customBox.checked = true; $('#m-efforts').fire('change');
         const saved = await submitEditor(null);
         return {{saved, postedEfforts: configPosts[0]?.models['custom/model'].reasoningEfforts,
                 hasPostedEffort: 'reasoningEffort' in (configPosts[0]?.models['custom/model'] || {{}})}};
@@ -723,7 +723,7 @@ def test_model_effort_multi_select_and_untick_all(node: str) -> None:
         const chipMarks = [...document.querySelectorAll('#m-efforts .effort-chip')].map(chip => [chip.dataset.level, chip.dataset.active]);
         const cleanAfterLoad = editorIsDirty();
         const maxBox = [...document.querySelectorAll('#m-efforts input')].find(input => input.value === 'max');
-        maxBox.checked = false; $('#m-efforts').dispatch('change');
+        maxBox.checked = false; $('#m-efforts').fire('change');
         const chipAfter = [...document.querySelectorAll('#m-efforts .effort-chip')].find(chip => chip.dataset.level === 'max');
         const dirtyAfterUntick = modelIsDirty();
         const saved = await submitEditor(null);
@@ -766,7 +766,7 @@ def test_model_effort_multi_select_and_untick_all(node: str) -> None:
         openNewConnection(); $('#pv-id').value='eff'; $('#pv-base-url').value='https://eff.invalid/v1'; $('#pv-key').value='mock-key';
         await verifyQuick(); chooseModel('eff/model');
         for (const box of document.querySelectorAll('#m-efforts input')) {{ box.checked = false; }}
-        $('#m-efforts').dispatch('change');
+        $('#m-efforts').fire('change');
         const chipsOff = [...document.querySelectorAll('#m-efforts .effort-chip')].every(chip => chip.dataset.active === 'false');
         const saved = await submitEditor(null);
         return {{chipsOff, saved, posted: configPosts[0]?.models['eff/model']}};
@@ -799,7 +799,7 @@ def test_model_effort_multi_select_and_untick_all(node: str) -> None:
         openExistingConnection('alpha'); chooseModel('eff2/model');
         const before = [...document.querySelectorAll('#m-efforts input')].map(input => [input.value, input.checked]);
         const maxBox = [...document.querySelectorAll('#m-efforts input')].find(input => input.value === 'max');
-        maxBox.checked = true; $('#m-efforts').dispatch('change');
+        maxBox.checked = true; $('#m-efforts').fire('change');
         const saved = await submitEditor(null);
         return {{before, saved, posted: configPosts[0]?.models['eff2/model']}};
     """,
@@ -829,7 +829,7 @@ def test_dirty_status_tracks_editor_and_confirmed_reload_resets_its_baseline(nod
         f"""
         {_mock_fetch(_config())}
         await __controller.ready; await tick(10); const initial = $('#save-status').textContent;
-        openNewConnection(); $('#pv-base-url').value = 'https://draft.invalid/v1'; $('#pv-base-url').dispatch('input');
+        openNewConnection(); $('#pv-base-url').value = 'https://draft.invalid/v1'; $('#pv-base-url').fire('input');
         const dirty = $('#save-status').textContent;
         globalThis.confirm = () => false; const canceled = await reloadConfig(); const retained = $('#pv-base-url').value;
         globalThis.confirm = () => true; const reloaded = await reloadConfig();
@@ -934,10 +934,10 @@ def test_model_collision_requires_owner_connection_and_preserves_metadata(node: 
     )
     assert out["collision"] is False and out["disabledOwner"] == "beta"
     assert out["before"] == {
-        "prices": [0.2, 0.02, 0.8],
+        "prices": ["0.2", "0.02", "0.8"],
         "warning": "Model này đang giữ URL riêng https://legacy.invalid/v1; khi lưu sẽ không bị thay đổi.",
     }
-    assert out["selected"] == "shared/model" and out["context"] == 32000
+    assert out["selected"] == "shared/model" and out["context"] == "32000"
 
 
 def test_primary_save_requires_a_model_choice(node: str) -> None:
@@ -1208,8 +1208,8 @@ def test_typed_key_never_enters_location_history_or_storage(node: str) -> None:
         await __controller.ready; await tick(10);
         openNewConnection(); $('#pv-id').value='secret'; $('#pv-base-url').value='https://secret.invalid/v1'; $('#pv-key').value='mock-never-log';
         const promise=verifyQuick(); await promise;
-        return {{verifyPosts, href:location.href, history:history.state, localStorage:JSON.stringify(localStorage._m), eventPayloads:configSavedEvents,
-                markup:$('.workspace').innerHTML.includes('mock-never-log')}};
+        return {{verifyPosts, href:location.href, history:history.state, localStorage:JSON.stringify(localStorage.entries()), eventPayloads:configSavedEvents,
+                markup:ctx.root.innerHTML.includes('mock-never-log')}};
     """,
         via="provider",
     )
@@ -1273,7 +1273,7 @@ def test_saved_model_edit_loads_draft(node: str) -> None:
     """,
         via="provider",
     )
-    assert out == {"selected": "owned-alpha", "picker": "model:owned-alpha", "context": 272000}
+    assert out == {"selected": "owned-alpha", "picker": "model:owned-alpha", "context": "272000"}
 
 
 def test_set_default_posts_only_the_default_change(node: str) -> None:
@@ -1284,13 +1284,13 @@ def test_set_default_posts_only_the_default_change(node: str) -> None:
         await __controller.ready; await tick(10);
         openExistingConnection('alpha'); chooseModel('owned-alpha');
         const cleanAfterInspect = !editorIsDirty();
-        $('#m-in').value = '9'; $('#m-in').dispatch('input');
+        $('#m-in').value = '9'; $('#m-in').fire('input');
         const dirtyBlocked = await setDefaultModel('owned-alpha');
         const dirtyStatus = $('#editor-status').textContent;
         cancelEditor();
         const setDefault = await setDefaultModel('owned-alpha');
         chooseModel('owned-alpha');
-        $('#m-in').value = '0.15'; $('#m-in').dispatch('input');
+        $('#m-in').value = '0.15'; $('#m-in').fire('input');
         await submitEditor(null);
         const defaultSaveNote = $('#editor-status').textContent;
         return {{cleanAfterInspect, dirtyBlocked, dirtyStatus, setDefault, posts: configPosts.length,
@@ -1425,7 +1425,7 @@ def test_delete_saved_model_blocked_while_editor_dirty(node: str) -> None:
         {_mock_fetch(_config())}
         await __controller.ready; await tick(10);
         openExistingConnection('alpha'); chooseModel('owned-alpha');
-        $('#m-in').value = '9'; $('#m-in').dispatch('input');
+        $('#m-in').value = '9'; $('#m-in').fire('input');
         const blocked = await deleteSavedModel('owned-beta');
         const edited = await deleteSavedModel('owned-alpha');
         return {{blocked, edited, posts: configPosts.length,
@@ -1488,7 +1488,7 @@ def test_existing_connection_edits_save_without_requiring_model_choice(node: str
         $('#pv-base-url').value = 'https://alpha-v2.invalid/v1';
         $('#pv-key').value = 'new-alpha-key';
         $('#pv-api').value = 'openai_responses';
-        $('#pv-api').dispatch('change');
+        $('#pv-api').fire('change');
         const saved = await submitEditor(null);
         return {{saved, posts: configPosts.length, posted: configPosts[0], status: $('#editor-status').textContent, selected: selectedModelId()}};
     """,
@@ -1530,7 +1530,7 @@ def test_official_vendor_presets_and_custom_api_options(node: str) -> None:
         f"""
         {_mock_fetch(cfg, models=["gemini-2.5-flash"])}
         await __controller.ready; await tick(10);
-        const markup = workspace._inserted.join('');
+        const markup = ctx.root.innerHTML;
         openExistingConnection('openai-official');
         const selOpenAI = $('#pv-api').value;
         openExistingConnection('google-official');
@@ -1542,19 +1542,19 @@ def test_official_vendor_presets_and_custom_api_options(node: str) -> None:
         openNewConnection();
         $('#pv-id').value = 'my-google';
         $('#pv-api').value = 'google_gemini';
-        $('#pv-api').dispatch('change');
+        $('#pv-api').fire('change');
         const googleUrl = $('#pv-base-url').value;
         $('#pv-api').value = 'anthropic_messages';
-        $('#pv-api').dispatch('change');
+        $('#pv-api').fire('change');
         const anthropicUrl = $('#pv-base-url').value;
         $('#pv-api').value = 'openai';
-        $('#pv-api').dispatch('change');
+        $('#pv-api').fire('change');
         const openaiUrl = $('#pv-base-url').value;
         $('#pv-api').value = 'openai_chat';
-        $('#pv-api').dispatch('change');
+        $('#pv-api').fire('change');
         const clearedCustomUrl = $('#pv-base-url').value;
         $('#pv-api').value = 'google_gemini';
-        $('#pv-api').dispatch('change');
+        $('#pv-api').fire('change');
         $('#pv-key').value = 'mock-google-key';
         await verifyQuick();
         chooseModel('gemini-2.5-flash');
@@ -1600,13 +1600,13 @@ def test_advanced_panel_defaults_collapsed_and_auto_opens_on_validation_error(no
         const editBtn = [...document.querySelectorAll('#saved-model-rows button')].find(btn => btn.dataset.action === 'edit');
         editBtn.click();
         const editingRow = document.querySelector('#saved-model-rows .saved-model-row').dataset.editing;
-        const editingBadge = document.querySelector('#saved-model-rows .saved-model-editing')?.textContent || '';
+        const editingBadge = document.querySelector('#saved-model-rows .saved-model-row[data-editing="true"] .tag')?.textContent || '';
         const modeTag = [$('#model-editor-mode').hidden, $('#model-editor-mode').textContent];
-        const noSummaryMarkup = !workspace._inserted.join('').includes('model-advanced-summary');
+        const noSummaryMarkup = !ctx.root.innerHTML.includes('model-advanced-summary');
         const closedBefore = $('#model-advanced').open;
         $('#m-in').value = '1.5';
         $('#m-cache').value = '';
-        $('#connection-form').dispatch('input');
+        $('#connection-form').fire('input');
         const saved = await submitEditor(null);
         const openedAfterError = $('#model-advanced').open;
         const invalidCache = $('#m-cache').getAttribute('aria-invalid');
@@ -1655,16 +1655,16 @@ def test_saved_model_click_blocked_while_busy_and_provider_revert_clears_dirty(n
         openExistingConnection('alpha');
         chooseModel('owned-alpha-1');
         $('#pv-base-url').value = 'https://changed.invalid/v1';
-        $('#pv-base-url').dispatch('input');
+        $('#pv-base-url').fire('input');
         const dirtyAfterUrlEdit = editorIsDirty();
         chooseModel('owned-alpha-2');
         const stillDirtyWhileUrlEdited = editorIsDirty();
         $('#pv-base-url').value = 'https://alpha.invalid/v1';
-        $('#pv-base-url').dispatch('input');
+        $('#pv-base-url').fire('input');
         const cleanAfterUrlRevert = !editorIsDirty() && $('#save-use').disabled && $('#cancel-editor').hidden;
         const firstInfo = document.querySelector('#saved-model-rows .saved-model-row[data-editing="false"] .saved-model-info');
         state.saving = true;
-        firstInfo.onclick();
+        firstInfo.click();
         const selectedWhileSaving = selectedModelId();
         const directBlocked = chooseModel('owned-alpha-1');
         state.saving = false;
@@ -1705,7 +1705,7 @@ document.querySelector('#new-connection').click();for(const [id,value] of [['#pv
 document.querySelector('#v-submit').click();await wait(()=>document.querySelector('#m-picker option[data-model]'));
 const picker=document.querySelector('#m-picker');const option=[...picker.options].find(item=>item.dataset.model===__MODEL_ID__);if(!option)throw Error('native option not found');picker.value=option.value;picker.dispatchEvent(new Event('change',{bubbles:true}));
 for(const [id,value] of [['#m-in','0.5'],['#m-cache','0.05'],['#m-out','1.25']])document.querySelector(id).value=value;
-const s=await fetch('/api/test/state').then(r=>r.json());const page=document.querySelector('.provider-shell'),scroll=page.querySelector('.page-scroll'),nav=page.querySelector('.page-nav');finish({stage:'loaded-selected-before-save',route:ThycaRouter.currentRoute(),root:location.pathname,selection:picker.value,model:document.querySelector('#m-picker').selectedOptions[0]?.dataset.model,prices:['#m-in','#m-cache','#m-out'].map(id=>document.querySelector(id).value),configPosts:s.configPosts,testPosts:s.testPosts,verifyPosts:s.verifyPosts,cardCount:page.querySelectorAll('.paper-card').length,overflow:[document.documentElement,document.body,page,scroll,page.querySelector('.page-inner')].some(el=>el.scrollWidth>el.clientWidth+1),headerGap:nav.getBoundingClientRect().bottom<=scroll.getBoundingClientRect().top+1,footerSave:!!document.querySelector('.editor-footer #save-use'),primaryVisible:(()=>{const el=document.querySelector('#save-use');el.scrollIntoView({block:'nearest'});const r=el.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight})()});
+const s=await fetch('/api/test/state').then(r=>r.json());const page=document.querySelector('.provider-shell'),scroll=page.querySelector('.page-scroll'),head=page.querySelector('.page-head'),editor=page.querySelector('.connection-editor');finish({stage:'loaded-selected-before-save',route:ThycaRouter.currentRoute(),root:location.pathname,selection:picker.value,model:document.querySelector('#m-picker').selectedOptions[0]?.dataset.model,prices:['#m-in','#m-cache','#m-out'].map(id=>document.querySelector(id).value),configPosts:s.configPosts,testPosts:s.testPosts,verifyPosts:s.verifyPosts,cardCount:page.querySelectorAll('.paper-card').length,overflow:[document.documentElement,document.body,page,scroll,page.querySelector('.page-inner')].some(el=>el.scrollWidth>el.clientWidth+1),headerGap:head.getBoundingClientRect().bottom<=editor.getBoundingClientRect().top+1,footerSave:!!document.querySelector('.editor-footer #save-use'),primaryVisible:(()=>{const el=document.querySelector('#save-use');el.scrollIntoView({block:'nearest'});const r=el.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight})()});
 }catch(e){finish({error:String(e),stack:e.stack})}})();
 """
     save_script = r"""
@@ -1720,7 +1720,7 @@ if(!after?.configPosts.length)throw Error('no explicit save observed '+JSON.stri
 const savePost=after.configPosts[0];if(savePost.defaultModel==__MODEL_ID__)throw Error('save must not select the default');
 const useBtn=document.querySelector('#saved-model-rows button[data-action="default"]');if(!useBtn)throw Error('no set-default action, rows='+document.querySelector('#saved-model-rows').textContent);useBtn.click();
 const until2=Date.now()+15000;while(Date.now()<until2){after=await fetch('/api/test/state').then(r=>r.json());if(after.configPosts.length>=2)break;await new Promise(r=>setTimeout(r,25));}
-if(after.configPosts.length<2)throw Error('no explicit set-default observed '+JSON.stringify({status:document.querySelector('#editor-status').textContent}));await wait(()=>document.querySelector('#current-default').textContent.includes(__MODEL_ID__));await wait(()=>document.querySelector('#pv-key-note').textContent.includes('Đã lưu key'));finish({route:ThycaRouter.currentRoute(),before,after,savePost,posted:after.configPosts[1],defaultLine:document.querySelector('#current-default').textContent,key:document.querySelector('#pv-key').value,saveStatus:document.querySelector('#save-status').textContent,tests:after.testPosts,noteDisplay:getComputedStyle(document.querySelector('#pv-key-note')).display,footerSave:!!document.querySelector('.editor-footer #save-use'),primaryVisible:(()=>{const el=document.querySelector('#save-use');el.scrollIntoView({block:'nearest'});const r=el.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight})()});
+if(after.configPosts.length<2)throw Error('no explicit set-default observed '+JSON.stringify({status:document.querySelector('#editor-status').textContent}));await wait(()=>document.querySelector('#current-default').textContent.includes(__MODEL_ID__));await wait(()=>document.querySelector('#pv-key-note').textContent.includes('Đã lưu key'));finish({route:ThycaRouter.currentRoute(),before,after,savePost,posted:after.configPosts[1],defaultLine:document.querySelector('#current-default').textContent,key:document.querySelector('#pv-key').value,saveStatus:document.querySelector('#save-status').textContent,tests:after.testPosts,noteShown:(note=>note.checkVisibility()&&note.textContent)(document.querySelector('#pv-key-note')),footerSave:!!document.querySelector('.editor-footer #save-use'),primaryVisible:(()=>{const el=document.querySelector('#save-use');el.scrollIntoView({block:'nearest'});const r=el.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight})()});
 }catch(e){finish({error:String(e),stack:e.stack})}})();
 """
     long_model = "vendor/" + "long-model-name-" * 5 + "x"
@@ -1916,7 +1916,7 @@ if(after.configPosts.length<2)throw Error('no explicit set-default observed '+JS
                 and saved["primaryVisible"]
                 and saved["footerSave"]
             )
-            assert saved["noteDisplay"] == "inline", saved
+            assert saved["noteShown"] == "Đã lưu key", saved
             results[name] = saved
         artifacts = [
             Path(f"/tmp/thyca-provider-single-editor-{name}.png")

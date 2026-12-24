@@ -8,95 +8,25 @@ behind "Tải thêm", one flat row per turn, turn detail at
 GET /api/traces/dm/<bot>/<turn> or /api/traces/groups/<group_id>/<turn>,
 deep links #dm/<bot>/<turn> and #groups/<group_id>/<turn>, and seq guards
 on both the list and detail requests.
-These tests pin that contract. The page is a classic script ('use strict',
-shared globals), so the harness evals it in Node with a stubbed global
-surface, mirroring the old import-based eval style.
+These tests pin that contract on the open page (`_eval_dash` of
+test_dashboard_journal); `_eval_trace` also reaches the private helpers of
+the Trace renderer.
 """
 from __future__ import annotations
 
 import json
 import re
 import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
-from test_team_frontend import _unit_factory_source, _unit_renderer_source
+from test_dashboard_journal import _eval_dash
+from test_team_frontend import _unit_renderer_source
 
 ROOT = Path(__file__).resolve().parents[1]
 WEBUI = ROOT / "thyca" / "webui" / "ui"
 DASH_JS = WEBUI / "dashboard" / "js" / "dashboard.js"
 TRACE_JS = WEBUI / "trace" / "js" / "trace.js"
-
-STUBS = r"""
-class El {
-  constructor(tag = 'div') {
-    this.tag = tag; this.value = ''; this.textContent = ''; this._html = '';
-    this.hidden = false; this.disabled = false; this.dataset = {}; this.attrs = {};
-    this.listeners = {}; this.children = []; this.options = []; this.className = '';
-    this.scrollTop = 0; this.style = {};
-  }
-  hasAttribute(name) { return Object.prototype.hasOwnProperty.call(this.attrs, name); }
-  focus() {}
-  set innerHTML(v) { this._html = String(v); }
-  get innerHTML() { return this._html; }
-  setAttribute(k, v) { this.attrs[k] = String(v); }
-  addEventListener(t, f) { (this.listeners[t] ||= []).push(f); }
-  querySelectorAll() { return []; }
-  replaceChildren(...n) { this.children = n; this.options = n; }
-  insertAdjacentHTML(_p, h) { this._html = (this._html || '') + h; }
-  set onclick(f) { this.listeners.click = [f]; }
-  set onchange(f) { this.listeners.change = [f]; }
-}
-const __els = {};
-const __el = (id) => __els[id] ||= new El();
-const __workspace = new El();
-__workspace.querySelector = (s) => s.startsWith('#') ? __el(s.slice(1)) : new El();
-__workspace.querySelectorAll = () => [];
-globalThis.document = {
-  querySelector: (s) => s === '.workspace' ? __workspace
-    : s.startsWith('#') ? __el(s.slice(1)) : null,
-  querySelectorAll: () => [],
-  createElement: (t) => new El(t),
-  addEventListener() {},
-};
-const __urls = [];
-globalThis.location = { hash: '', search: '', pathname: '/trace/index.html' };
-globalThis.history = { replaceState: (_a, _b, u) => __urls.push(String(u)) };
-globalThis.window = {};
-const __winListeners = {};
-globalThis.addEventListener = (t, f) => { (__winListeners[t] ||= []).push(f); };
-globalThis.$ = (s, r = document) => r.querySelector(s);
-globalThis.$$ = (s, r = document) => [...r.querySelectorAll(s)];
-globalThis.icon = (n) => `<svg data-i="${n}"></svg>`;
-globalThis.escapeHTML = (str) => String(str).replace(/[&<>"']/g, (ch) =>
-  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-globalThis.dmKey = (botId) => 'dm:' + botId;
-globalThis.groupKey = (groupId) => 'group:' + groupId;
-globalThis.convParts = (key) => {
-  const text = String(key || '');
-  if (text.startsWith('dm:')) return { kind: 'dm', bot_id: text.slice(3) };
-  if (text.startsWith('group:')) return { kind: 'group', group_id: text.slice(6) };
-  return null;
-};
-globalThis.__roster = { coder: { id: 'coder', name: 'Coder', color: '#123', state: 'idle' } };
-globalThis.getBot = (id) => globalThis.__roster[id] || null;
-globalThis.avatar = (b) => `<ava:${b.id}/>`;
-globalThis.paletteStyle = (b) => `--c:${b.color || '#000'}`;
-const __toasts = [];
-globalThis.toast = (m) => __toasts.push(String(m));
-globalThis.bootShell = async () => {
-  globalThis.__roster.coder = { id: 'coder', name: 'Coder', color: '#123', state: 'idle' };
-};
-let __releaseShell;
-const __shellReady = new Promise(resolve => { __releaseShell = async () => { await bootShell(); resolve(); }; });
-const __jsonCalls = [];
-const __pending = [];
-let __jsonResponder = async (url) => { throw new Error('unexpected ' + url); };
-globalThis.getJson = (url) => { __jsonCalls.push(String(url)); return __jsonResponder(String(url)); };
-const __deferred = () => { let res; const p = new Promise(r => { res = r; }); p.__res = res; return p; };
-"""
-
 
 @pytest.fixture(scope="module")
 def node() -> str:
@@ -107,27 +37,24 @@ def node() -> str:
 
 
 def _eval_trace(node: str, body: str, setup: str = "") -> object:
-    """Run the renderer and dashboard controller in their test wrappers."""
-    dash = _unit_factory_source(DASH_JS, DASH_JS.read_text(encoding="utf-8"))
-    renderer = _unit_renderer_source(TRACE_JS, TRACE_JS.read_text(encoding="utf-8"))
-    program = (
-        STUBS + setup + "\n"
-        + "const ctx = { root: __workspace, route: { page: 'dashboard', search: location.search, hash: location.hash }, $: globalThis.$, $$: globalThis.$$, shellReady: __shellReady, navigate(page, parts = {}) { this.route = { page, search: this.route.search, hash: this.route.hash, ...parts }; __routes.push({ ...this.route }); return globalThis.__controller?.onRoute(this.route); }, updateRoute(parts) { Object.assign(this.route, parts); __urls.push({ ...this.route }); }, returnTo(parts) { __returnCalls.push(parts); Object.assign(this.route, parts); __urls.push({ ...this.route }); return globalThis.__controller?.onRoute(this.route); }, highlightBot() {}, renderTeam() {}, isActive: () => true, onRoute: () => () => {} };\n"
-        + "const __routes = []; const __returnCalls = [];\n"
-        + renderer + "\n"
-        + "globalThis.ThycaRouter = { register(_page, spec) { globalThis.__controller = spec.mount(ctx); } };\n"
-        + "const __src = " + json.dumps(dash) + ";\n"
-        + "const __body = " + json.dumps(body) + ";\n"
-        + "eval(__src + '\\n;' + __body);\n"
-    )
-    result = subprocess.run(
-        [node, "--input-type=module", "-e", program],
-        check=True,
-        capture_output=True,
-        text=True,
-        cwd=ROOT,
-    )
-    return json.loads(result.stdout)
+    """The same page, with the private helpers of the Trace renderer in reach of <body>."""
+    helpers = _unit_renderer_source(TRACE_JS, TRACE_JS.read_text(encoding="utf-8"))
+    return _eval_dash(node, helpers + body, setup)
+
+
+_TURNS = """
+/* The list endpoint holds `total` turns; asking from `broken` on fails. */
+const turns = (total, broken = Infinity) => {
+  answer = url => {
+    if (url.includes('/stats')) return {};
+    const q = new URLSearchParams(url.split('?')[1]), offset = Number(q.get('offset'));
+    if (offset >= broken) throw new Error('backend died');
+    const length = Math.min(Number(q.get('limit')), total - offset);
+    return { total, traces: Array.from({ length }, (_, i) => ({ kind: 'dm', bot_id: 'thyca', turn_index: offset + i,
+      title: 'T', started_at: '2026-09-20T10:00:00', status: 'completed' })) };
+  };
+};
+"""
 
 
 def test_page_is_a_single_screen_shell_document() -> None:
@@ -177,7 +104,7 @@ def test_usage_markup_and_trace_renderer_contract() -> None:
 def test_route_from_url_rejects_unsafe_hash_parts(node: str) -> None:
     out = _eval_trace(
         node,
-        "console.log(JSON.stringify(['#dm/abc/3','#dm/abc/0','#dm/abc','#/3','#dm/abc/x','#dm/a/b/c','#dm/s%20x/0','#dm/abc/123456789'].map(hash => parseDetailRoute({page:'dashboard',search:'',hash}))))",
+        "return ['#dm/abc/3','#dm/abc/0','#dm/abc','#/3','#dm/abc/x','#dm/a/b/c','#dm/s%20x/0','#dm/abc/123456789'].map(hash => parseDetailRoute({page:'dashboard',search:'',hash}))",
     )
     assert out[:2] == [{"kind": "dm", "bot_id": "abc", "turn": 3}, {"kind": "dm", "bot_id": "abc", "turn": 0}]
     assert all(value is None for value in out[2:])
@@ -189,12 +116,8 @@ def test_boot_loads_direct_detail_without_loading_overview(node: str) -> None:
               "started_at": "2026-09-20T10:00:00"}
     out = _eval_trace(
         node,
-        "(async () => { await __releaseShell(); await new Promise(r => setTimeout(r, 0));\n"
-        "return { calls: __jsonCalls, mode: viewMode, key: detailKey,\n"
-        " body: document.querySelector('#detail-body').innerHTML, route: ctx.route };\n"
-        "})().then(v => console.log(JSON.stringify(v)))",
-        setup="location.hash = '#dm/thyca/0';\n"
-        "__jsonResponder = async () => (" + json.dumps(detail) + ");\n",
+        "return { calls: asked, mode: viewMode, key: detailKey, body: $('#detail-body').innerHTML, route: ctx.route };",
+        setup=f"ctx.route.hash = '#dm/thyca/0'; answer = () => ({json.dumps(detail)});",
     )
     assert out["calls"] == ["/api/traces/dm/thyca/0"]
     assert out["mode"] == "detail" and out["key"] == "dm:thyca/0"
@@ -203,18 +126,12 @@ def test_boot_loads_direct_detail_without_loading_overview(node: str) -> None:
 
 
 def test_boot_without_route_loads_overview_only(node: str) -> None:
-    out = _eval_trace(
-        node,
-        "(async () => { await __releaseShell(); await new Promise(r => setTimeout(r, 0));\n"
-        "return { calls: __jsonCalls, mode: viewMode, urls: __urls };\n"
-        "})().then(v => console.log(JSON.stringify(v)))",
-        setup="__jsonResponder = async (url) => url.includes('/stats') ? {totals:{}} : {traces:[],total:0};\n",
-    )
+    out = _eval_trace(node, "return { calls: asked, mode: viewMode, rewritten: history.state };")
     assert len(out["calls"]) == 2
     assert out["calls"][0].startswith("/api/traces/stats?")
     assert out["calls"][1].startswith("/api/traces?")
     assert "limit=15" in out["calls"][1] and "offset=0" in out["calls"][1]
-    assert out["mode"] == "overview" and out["urls"] == []
+    assert out["mode"] == "overview" and out["rewritten"] is None
 
 
 def test_load_traces_pages_50_and_accumulates(node: str) -> None:
@@ -222,57 +139,36 @@ def test_load_traces_pages_50_and_accumulates(node: str) -> None:
     tracks the server, and the footer hides the button at the total."""
     out = _eval_trace(
         node,
-        """(async () => {
-          __jsonResponder = async (url) => {
-            const q = new URLSearchParams(url.split('?')[1]);
-            const off = Number(q.get('offset')), lim = Number(q.get('limit'));
-            const mk = (b, n) => Array.from({ length: n }, (_, i) =>
-              ({ kind: 'dm', bot_id: 'thyca', turn_index: b + i, title: 'T',
-                 started_at: '2026-09-20T10:00:00', status: 'completed' }));
-            return { traces: mk(off, Math.min(lim, 70 - off)), total: 70 };
-          };
-          await loadTraces(true);
-          const first = { rows: traceState.rows.length,
-            more: document.querySelector('#trace-more').hidden,
-            count: document.querySelector('#trace-count').textContent };
-          await loadTraces(false);
-          return { first,
-            second: { rows: traceState.rows.length,
-              more: document.querySelector('#trace-more').hidden,
-              count: document.querySelector('#trace-count').textContent },
-            urls: __jsonCalls.slice(-2) };
-        })().then((v) => console.log(JSON.stringify(v)))""",
+        """
+        const seen = () => ({ rows: $$('#trace-conversations > li').length, more: $('#trace-more').hidden, count: $('#trace-count').textContent });
+        const first = seen();
+        $('#trace-more').click(); await tick();
+        const second = seen();
+        $('#trace-more').click(); await tick();
+        return { first, second, last: seen(), urls: asked.filter(url => url.startsWith('/api/traces?')) };
+        """,
+        setup=_TURNS + "turns(70);",
     )
-    assert out["first"]["rows"] == 15
-    assert out["first"]["more"] is False
-    assert out["first"]["count"] == "Hiển thị 15 trong 70 lượt"
-    assert out["second"]["rows"] == 65
-    assert out["second"]["more"] is False
-    assert out["second"]["count"] == "Hiển thị 65 trong 70 lượt"
+    assert out["first"] == {"rows": 15, "more": False, "count": "Hiển thị 15 trong 70 lượt"}
+    assert out["second"] == {"rows": 65, "more": False, "count": "Hiển thị 65 trong 70 lượt"}
+    assert out["last"] == {"rows": 70, "more": True, "count": "Hiển thị 70 trong 70 lượt"}
     assert "limit=15&offset=0" in out["urls"][0]
     assert "limit=50&offset=15" in out["urls"][1]
 
 
 def test_load_traces_error_keeps_rows_and_shows_status(node: str) -> None:
-    """A midway failure is an explicit error line — rows already loaded
+    """A midway failure is an explicit error line: rows already loaded
     stay; "Tải thêm" hides while the error stands."""
     out = _eval_trace(
         node,
-        """(async () => {
-          __jsonResponder = async (url) => {
-            const q = new URLSearchParams(url.split('?')[1]);
-            if (Number(q.get('offset')) >= 65) throw new Error('backend died');
-            return { traces: Array.from({ length: Number(q.get('limit')) }, (_, i) =>
-              ({ kind: 'dm', bot_id: 'thyca', turn_index: i })), total: 80 };
-          };
-          await loadTraces(true);
-          await loadTraces(false);
-          await loadTraces(false);
-          return { error: traceState.error, rows: traceState.rows.length,
-            status: document.querySelector('#trace-status-text').textContent,
-            statusHidden: document.querySelector('#trace-status').hidden,
-            more: document.querySelector('#trace-more').hidden };
-        })().then((v) => console.log(JSON.stringify(v)))""",
+        """
+        $('#trace-more').click(); await tick();
+        $('#trace-more').click(); await tick();
+        return { error: traceState.error, rows: $$('#trace-conversations > li').length,
+          status: $('#trace-status-text').textContent, statusHidden: $('#trace-status').hidden,
+          more: $('#trace-more').hidden };
+        """,
+        setup=_TURNS + "turns(80, 65);",
     )
     assert out["error"] == "backend died"
     assert out["rows"] == 65
@@ -282,25 +178,27 @@ def test_load_traces_error_keeps_rows_and_shows_status(node: str) -> None:
 
 
 def test_filters_ride_the_query_and_q_trims(node: str) -> None:
-    """Every filter lands on /api/traces — from/to/q/model/status; the
+    """Every filter lands on /api/traces (from/to/q/model/status); the
     search box trims whitespace; empty filters send nothing."""
     out = _eval_trace(
         node,
-        """(async () => {
-          const ids = ['range-from', 'range-to', 'filter-model', 'filter-status', 'filter-q'];
-          const v = { 'range-from': '2026-09-01', 'range-to': '2026-09-30',
-            'filter-model': 'glm-5', 'filter-status': 'failed', 'filter-q': '  tìm  ' };
-          ids.forEach(id => { document.querySelector('#' + id).value = v[id]; });
-          rangeFrom = v['range-from']; rangeTo = v['range-to'];
-          syncListFilters();
-          const before = __jsonCalls.length;
-          await loadTraces(true);
-          return { url: __jsonCalls[before], filters: { ...listFilters } };
-        })().then((v) => console.log(JSON.stringify(v)))""",
+        """
+        rangeFrom = '2026-09-01'; rangeTo = '2026-09-30';
+        $('#filter-q').value = '  tìm  ';
+        $('#filter-model').value = 'glm-5';
+        $('#filter-status').value = 'failed';
+        const before = asked.length;
+        $('#filter-status').fire('change');
+        await tick();
+        return { opening: asked[1], urls: asked.slice(before).filter(url => url.startsWith('/api/traces?')), filters: { ...listFilters } };
+        """,
+        setup="answer = url => (url.includes('/stats') ? { models: ['glm-5'] } : { traces: [], total: 0 });",
     )
-    q = out["url"]
+    assert not any(key in out["opening"] for key in ("q=", "model=", "status="))
+    assert len(out["urls"]) == 1
+    q = out["urls"][0]
     assert "from=2026-09-01" in q and "to=2026-09-30" in q
-    assert "q=t%C3%ACm" in q or "q=t%C3%ACm%20" in q.replace("+", "%20")
+    assert "q=t%C3%ACm&" in q
     assert "model=glm-5" in q and "status=failed" in q
     assert out["filters"]["q"] == "tìm"
 
@@ -310,17 +208,18 @@ def test_invalid_preset_and_group_switches_never_refetch(node: str) -> None:
     network calls or leave controls in an invalid state."""
     out = _eval_trace(
         node,
-        """(async () => {
-          const before = __jsonCalls.length;
-          setPreset('all');
-          setPreset('custom');
-          setDayMetric('requests');
-          setUsageGroup('parts');
-          const reqGroup = effectiveUsageGroup();
-          setCostGroup('parts');
-          const cGroup = effectiveCostGroup();
-          return { calls: __jsonCalls.length - before, reqGroup, cGroup };
-        })().then((v) => console.log(JSON.stringify(v)))""",
+        """
+        const before = asked.length;
+        setPreset('all');
+        setPreset('custom');
+        setDayMetric('requests');
+        setUsageGroup('parts');
+        const reqGroup = effectiveUsageGroup();
+        setCostGroup('parts');
+        const cGroup = effectiveCostGroup();
+        await tick();
+        return { calls: asked.length - before, reqGroup, cGroup };
+        """,
     )
     assert out["calls"] == 0
     assert out["reqGroup"] == "model"
@@ -328,24 +227,22 @@ def test_invalid_preset_and_group_switches_never_refetch(node: str) -> None:
 
 
 def test_stale_list_response_is_dropped(node: str) -> None:
-    """tr.request guard: a newer query wins — the in-flight older page
+    """tr.request guard: a newer query wins, the in-flight older page
     resolves into the void, rows are exactly the newer result."""
     out = _eval_trace(
         node,
-        """(async () => {
-          __jsonResponder = (url) => {
-            const p = __deferred(); __pending.push({ url, p }); return p; };
-          const pOld = loadTraces(false);
-          listFilters.q = 'new';
-          const pNew = loadTraces(true);
-          __pending[1].p.__res({ traces: [{ kind: 'dm', bot_id: 'thyca', turn_index: 0,
-            title: 'new' }], total: 1 });
-          await pNew;
-          __pending[0].p.__res({ traces: [{ kind: 'dm', bot_id: 'thyca', turn_index: 0,
-            title: 'old' }], total: 9 });
-          await pOld;
-          return { rows: traceState.rows.map((r) => r.title), total: traceState.total };
-        })().then((v) => console.log(JSON.stringify(v)))""",
+        """
+        const row = title => ({ kind: 'dm', bot_id: 'thyca', turn_index: 0, title });
+        const held = hold();
+        const older = loadTraces(false);
+        listFilters.q = 'new';
+        const newer = loadTraces(true);
+        held[1].give({ traces: [row('new')], total: 1 });
+        await newer;
+        held[0].give({ traces: [row('old')], total: 9 });
+        await older;
+        return { rows: traceState.rows.map(r => r.title), total: traceState.total };
+        """,
     )
     assert out["rows"] == ["new"]
     assert out["total"] == 1
@@ -357,14 +254,12 @@ def test_open_turn_routes_within_dashboard_and_fetches_only_detail(node: str) ->
               "started_at": "2026-09-20T10:00:00", "error": {"code": "Boom", "message": "kaput"}}
     out = _eval_trace(
         node,
-        f"(async () => {{ await __releaseShell(); await new Promise(r => setTimeout(r, 0));\n"
-        f"__jsonResponder = async () => ({json.dumps(detail)});\n"
-        "const before = __jsonCalls.length;\n"
+        f"answer = () => ({json.dumps(detail)});\n"
+        "const before = asked.length;\n"
         "await ctx.navigate('dashboard', { search: pageQuery(), hash: '#dm/thyca/2' });\n"
-        "await new Promise(r => setTimeout(r, 0));\n"
-        "return { calls: __jsonCalls.slice(before), mode: viewMode, key: detailKey,\n"
-        " route: ctx.route, routes: __routes, body: document.querySelector('#detail-body').innerHTML };\n"
-        "})().then(v => console.log(JSON.stringify(v)))",
+        "await tick();\n"
+        "return { calls: asked.slice(before), mode: viewMode, key: detailKey,\n"
+        " route: ctx.route, routes, body: $('#detail-body').innerHTML };",
     )
     assert out["calls"] == ["/api/traces/dm/thyca/2"]
     assert out["mode"] == "detail" and out["key"] == "dm:thyca/2"
@@ -376,14 +271,14 @@ def test_open_turn_routes_within_dashboard_and_fetches_only_detail(node: str) ->
 def test_detail_404_keeps_route_and_shows_independent_error(node: str) -> None:
     out = _eval_trace(
         node,
-        "(async () => { await __releaseShell(); await new Promise(r => setTimeout(r, 0));\n"
-        "__jsonResponder = async () => { throw new Error('gone'); };\n"
+        "await tick();\n"
+        "answer = async () => { throw new Error('gone'); };\n"
         "await ctx.navigate('dashboard', { search: pageQuery(), hash: '#dm/thyca/0' });\n"
-        "await new Promise(r => setTimeout(r, 0));\n"
+        "await tick();\n"
         "return { err: detailError, key: detailKey, route: ctx.route,\n"
-        " status: document.querySelector('#detail-status-text').textContent,\n"
-        " body: document.querySelector('#detail-body').innerHTML };\n"
-        "})().then(v => console.log(JSON.stringify(v)))",
+        " status: $('#detail-status-text').textContent,\n"
+        " body: $('#detail-body').innerHTML };\n"
+        "",
     )
     assert out["err"] == "gone" and out["key"] == "dm:thyca/0"
     assert out["route"]["page"] == "dashboard" and out["route"]["hash"] == "#dm/thyca/0"
@@ -393,72 +288,62 @@ def test_detail_404_keeps_route_and_shows_independent_error(node: str) -> None:
 
 def test_detail_seq_drops_a_stale_turn(node: str) -> None:
     """Opening turn B while turn A is in flight: A's late payload never
-    paints — the detail is B, exactly once."""
+    paints, the detail is B, exactly once."""
     out = _eval_trace(
         node,
-        """(async () => {
-          __jsonResponder = (url) => {
-            const p = __deferred(); __pending.push({ url, p }); return p; };
-          const pa = loadDetail({ kind: 'dm', bot_id: 'a' }, 0);
-          const pb = loadDetail({ kind: 'dm', bot_id: 'b' }, 1);
-          __pending[1].p.__res({ kind: 'dm', bot_id: 'b', turn_index: 1,
-            title: 'B', status: 'completed', messages: [] });
-          await pb;
-          __pending[0].p.__res({ kind: 'dm', bot_id: 'a', turn_index: 0,
-            title: 'A', status: 'completed', messages: [] });
-          await pa;
-          return { key: detailKey, title: detailData && detailData.title };
-        })().then((v) => console.log(JSON.stringify(v)))""",
+        """
+        const held = hold();
+        const first = loadDetail({ kind: 'dm', bot_id: 'a' }, 0);
+        const second = loadDetail({ kind: 'dm', bot_id: 'b' }, 1);
+        held[1].give({ kind: 'dm', bot_id: 'b', turn_index: 1, title: 'B', status: 'completed', messages: [] });
+        await second;
+        held[0].give({ kind: 'dm', bot_id: 'a', turn_index: 0, title: 'A', status: 'completed', messages: [] });
+        await first;
+        return { key: detailKey, title: detailData?.title, shown: $$('#detail-body h2').map(h => h.textContent) };
+        """,
     )
     assert out["key"] == "dm:b/1"
     assert out["title"] == "B"
+    assert out["shown"] == ["B"]
 
 
 def test_explicit_back_returns_to_overview_and_restores_scroll(node: str) -> None:
     out = _eval_trace(
         node,
-        """(async () => {
-          await __releaseShell(); await new Promise(r => setTimeout(r, 0));
-          __jsonResponder = async () => ({ kind: 'dm', bot_id: 'thyca', turn_index: 0, title: 'T', status: 'completed', messages: [] });
-          document.querySelector('#usage-scroll').scrollTop = 42;
-          await ctx.navigate('dashboard', { search: pageQuery(), hash: '#dm/thyca/0' });
-          await new Promise(r => setTimeout(r, 0));
-          const reqs = detailSeq;
-          document.querySelector('#usage-scroll').scrollTop = 0;
-          returnFromDetail();
-          await new Promise(r => setTimeout(r, 0));
-          return { mode: viewMode, detail: detailData, key: detailKey,
-            bumped: detailSeq > reqs, returnCalls: __returnCalls, route: ctx.route,
-            scroll: document.querySelector('#usage-scroll').scrollTop };
-        })().then(v => console.log(JSON.stringify(v)))""",
+        """
+        answer = () => ({ kind: 'dm', bot_id: 'thyca', turn_index: 0, title: 'T', status: 'completed', messages: [] });
+        $('#usage-scroll').scrollTop = 42;
+        await ctx.navigate('dashboard', { search: pageQuery(), hash: '#dm/thyca/0' });
+        await tick();
+        const reqs = detailSeq;
+        $('#usage-scroll').scrollTop = 0;
+        $('#detail-back').click();
+        await tick();
+        return { mode: viewMode, detail: detailData, key: detailKey,
+          bumped: detailSeq > reqs, returned, route: ctx.route, scroll: $('#usage-scroll').scrollTop };
+        """,
     )
     assert out["mode"] == "overview" and out["detail"] is None and out["key"] == ""
-    assert out["bumped"] is True and out["returnCalls"]
+    assert out["bumped"] is True and len(out["returned"]) == 1
     assert out["route"]["page"] == "dashboard" and out["route"]["hash"] == ""
     assert out["scroll"] == 42
 
 
 def test_turn_click_delegation_and_hashchange(node: str) -> None:
-    """A grouped turn click and route changes keep detail in Dashboard;
+    """A turn click and route changes keep detail in Dashboard;
     clearing the hash returns to the Usage overview."""
     detail = {"kind": "dm", "bot_id": "thyca", "turn_index": 1, "title": "X",
               "status": "completed", "messages": []}
     out = _eval_trace(
         node,
-        f"(async () => {{ await __releaseShell(); await new Promise(r => setTimeout(r, 0));\n"
-        f"__jsonResponder = async () => ({json.dumps(detail)});\n"
-        "const click = document.querySelector('#trace-conversations').listeners.click[0];\n"
-        "click({ target: { closest: (s) => s === 'button[data-conv][data-turn]'\n"
-        "  ? { dataset: { conv: 'dm:thyca', turn: '1' } } : null } });\n"
-        "await new Promise(r => setTimeout(r, 0));\n"
+        f"answer = () => ({json.dumps(detail)});\n"
+        "$('#trace-conversations [data-turn=\"1\"] b').click(); await tick();\n"
         "const afterClick = { key: detailKey, mode: viewMode };\n"
-        "ctx.route.hash = '#z/3';\n"
         "await __controller.onRoute({ page: 'dashboard', search: ctx.route.search, hash: '#dm/z/3' });\n"
         "const afterHash = { key: detailKey };\n"
-        "ctx.route.hash = '';\n"
         "await __controller.onRoute({ page: 'dashboard', search: ctx.route.search, hash: '' });\n"
-        "return { afterClick, afterHash, mode: viewMode };\n"
-        "})().then((v) => console.log(JSON.stringify(v)))",
+        "return { afterClick, afterHash, mode: viewMode };",
+        setup=_TURNS + "turns(3);",
     )
     assert out["afterClick"] == {"key": "dm:thyca/1", "mode": "detail"}
     assert out["afterHash"]["key"] == "dm:z/3"
@@ -472,20 +357,15 @@ def test_reload_button_re_reads_the_open_turn(node: str) -> None:
               "status": "completed", "messages": []}
     out = _eval_trace(
         node,
-        f"(async () => {{ await __releaseShell(); await new Promise(r => setTimeout(r, 0));\n"
-        f"__jsonResponder = async () => ({json.dumps(detail)});\n"
+        f"answer = () => ({json.dumps(detail)});\n"
         "await ctx.navigate('dashboard', { search: pageQuery(), hash: '#dm/thyca/0' });\n"
-        "await new Promise(r => setTimeout(r, 0));\n"
-        "const urlsBefore = __urls.length;\n"
-        "const callsBefore = __jsonCalls.length;\n"
-        "document.querySelector('#detail-refresh').listeners.click[0]();\n"
-        "await new Promise(r => setTimeout(r, 0));\n"
-        "return { newCalls: __jsonCalls.slice(callsBefore),\n"
-        " newUrls: __urls.length - urlsBefore };\n"
-        "})().then((v) => console.log(JSON.stringify(v)))",
+        "await tick();\n"
+        "const before = { calls: asked.length, routes: routes.length, state: history.state };\n"
+        "$('#detail-refresh').click(); await tick();\n"
+        "return { newCalls: asked.slice(before.calls), newRoutes: routes.length - before.routes, sameState: history.state === before.state };",
     )
     assert out["newCalls"] == ["/api/traces/dm/thyca/0"]
-    assert out["newUrls"] == 0
+    assert out["newRoutes"] == 0 and out["sameState"] is True
 
 
 def test_trace_list_is_flat_and_turn_rows_keep_context(node: str) -> None:
@@ -505,9 +385,9 @@ def test_trace_list_is_flat_and_turn_rows_keep_context(node: str) -> None:
     ]
     html = _eval_trace(
         node,
-        f"traceState.rows = {json.dumps(rows)}; traceState.total = 2; traceState.loading = false;\n"
-        "renderTraceTable();\n"
-        "console.log(JSON.stringify(document.querySelector('#trace-conversations').innerHTML))",
+        "return $('#trace-conversations').innerHTML;",
+        setup="team = [{ id: 'coder', name: 'Coder' }];\n"
+        f"answer = url => (url.includes('/stats') ? {{}} : {{ traces: {json.dumps(rows)}, total: 2 }});",
     )
     assert html.count('<li><button') == 2
     assert 'data-conv="group:group-dddddddddddddddddddddddddddddddd"' in html and 'data-turn="1"' in html
@@ -520,7 +400,7 @@ def test_trace_list_is_flat_and_turn_rows_keep_context(node: str) -> None:
 
 
 def test_detail_head_renders_turn_meta_and_error(node: str) -> None:
-    """The detail head: typed door mono, time range, bot seals + names, model,
+    """The detail head: typed door mono, time range, bot faces + names, model,
     request/round/tool counts, the vào/cache/ra token split, cost,
     duration, and the recorded error block."""
     detail = {
@@ -539,14 +419,13 @@ def test_detail_head_renders_turn_meta_and_error(node: str) -> None:
         "messages": [],
     }
     html = _eval_trace(
-        node,
-        f"console.log(JSON.stringify(detailHeadHtml({json.dumps(detail)})))",
+        node, f"return detailHeadHtml({json.dumps(detail)});", setup="team = [{ id: 'coder', name: 'Coder' }];",
     )
     assert "Lượt #3" in html and "Lỗi" in html
     assert ">Đào sâu</h2>" in html
     assert "dm:coder" in html
-    assert "Coder" in html and "ops" in html
-    assert "2 req" in html and "30 tok" in html
+    assert '<planet-cat class="size-sm expression-preview" data-bot-avatar="coder"' in html
+    assert "<span>Coder · 2 req · 30 tok</span>" in html and "<span>ops · 1 req · 10 tok</span>" in html
     assert "glm" in html
     assert "3 request · 2 vòng · 4 tool" in html
     assert "vào 30 · cache 5 · ra 10 · tổng 40" in html
@@ -561,11 +440,11 @@ def test_full_detail_bot_context_keeps_primary_and_breakdown(node: str) -> None:
     additional breakdown entries; overview attribution is tested separately."""
     out = _eval_trace(
         node,
-        "console.log(JSON.stringify(["
+        "return ["
         " turnBotIds({ bot_id: 'primary', conversation_bots: ['member'],"
         "  bot_breakdown: [{ bot_id: 'a' }, { bot_id: 'b' }] }),"
         " turnBotIds({ bot_id: 'direct', conversation_dm: 'dm-owner' }),"
-        " turnBotIds({ conversation_dm: 'dm-owner', conversation_bots: ['member'] })]))",
+        " turnBotIds({ conversation_dm: 'dm-owner', conversation_bots: ['member'] })]",
     )
     assert out == [["primary", "a", "b"], ["direct"], []]
 
@@ -575,20 +454,20 @@ def test_status_labels_and_formatters(node: str) -> None:
     hạn) plus the shared vi-VN formatters and safeDecode edge cases."""
     out = _eval_trace(
         node,
-        "console.log(JSON.stringify({"
+        "return {"
         " chips: [statusChip('completed'), statusChip('failed'),"
         "  statusChip('context_limit'), statusChip('loop_limit'),"
         "  statusChip('weird')],"
         " t: [fmtTime('2026-09-20T10:30:00'), fmtTime('nope'), fmtTime()],"
         " dec: [safeDecode('a%20b'), safeDecode('%ZZ'), safeDecode('x')],"
-        " j: [safeJson({ a: 1 }), safeJson('raw')] }))",
+        " j: [safeJson({ a: 1 }), safeJson('raw')] }",
     )
     done, fail, ctx, loop, odd = out["chips"]
     assert "Thành công" in done and "s-ok" in done
     assert "Lỗi" in fail and "s-error" in fail
     assert "Hết ngữ cảnh" in ctx and "s-warn" in ctx
     assert "Chạm giới hạn" in loop and "s-warn" in loop
-    assert "weird" in odd and 'class="tl-chip "' in odd
+    assert "weird" in odd and 'class="tag "' in odd
     assert out["t"][0].strip() != "" and out["t"][1] == "" and out["t"][2] == ""
     assert out["dec"] == ["a b", "%ZZ", "x"]
     assert '"a": 1' in out["j"][0] and out["j"][1] == '"raw"'
@@ -600,9 +479,9 @@ def test_fill_model_options_collects_from_loaded_rows(node: str) -> None:
     out = _eval_trace(
         node,
         "listFilters.model = 'zzz'; fillModelFilter(['glm', 'abc']);\n"
-        "const sel = document.querySelector('#filter-model');\n"
-        "console.log(JSON.stringify({ vals: sel.options.map(o => o.value),"
-        " cur: sel.value }))",
+        "const sel = $('#filter-model');\n"
+        "return { vals: sel.options.map(o => o.value),"
+        " cur: sel.value }",
     )
     assert out["vals"] == ["", "glm", "abc", "zzz"]
     assert out["cur"] == "zzz"

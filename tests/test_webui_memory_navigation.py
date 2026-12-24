@@ -1,92 +1,66 @@
-"""Navigation lives in the shared shell: SHELL_PAGES + pageLinksMarkup() in
-ui/share/util.js feed every page's nav — emitShell() pages embed the links
-in thycaHeader(), chat's static <nav data-page-nav="chat"> gets hydrated by
-util.js itself. The old navigation.js memory-scope submenu (lazy /api/bots
-fetch, thyca:memory-scope events, ?bot_id= links) is gone — bot scoping now
-happens through sidebar clicks + the ?bot= URL param inside the memories
-page, covered by test_webui_memory_edit.py."""
+"""Navigation lives in the shared shell: SHELL_PAGES in ui/share/util.js fills
+the page menu of the one document, and the router marks the open page. The old
+navigation.js memory-scope submenu (lazy /api/bots fetch, thyca:memory-scope
+events, ?bot_id= links) is gone: bot scoping happens through the shared cats +
+the ?bot= URL param inside the memories page, covered by
+test_webui_memory_edit.py."""
 from __future__ import annotations
 
-import json
-import os
 import re
 import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
+from test_team_frontend import _run
 
 ROOT = Path(__file__).resolve().parents[1]
 UI = ROOT / "thyca" / "webui" / "ui"
-UTIL_JS = UI / "share" / "util.js"
+INDEX_HTML = UI / "chat" / "index.html"
 SHELL_JS = UI / "share" / "shell.js"
 MEM_JS = UI / "memories" / "js" / "memories.js"
 SHELL_PAGES = ("memories", "profile", "provider", "dashboard")
 
 
-def _header(current: str = "memories") -> dict:
+def test_page_menu_links_every_page() -> None:
     node = shutil.which("node")
     if not node:
         pytest.skip("node not installed")
-    script = f"""
-    import fs from 'node:fs';
-    const util = fs.readFileSync({json.dumps(str(UTIL_JS))}, 'utf8');
-    const shell = fs.readFileSync({json.dumps(str(SHELL_JS))}, 'utf8');
-    /* util.js declares $/SHELL_PAGES/pageLinksMarkup which shell.js consumes;
-       one shared scope for both. The document stub reports no data-page-nav
-       element, so util.js's self-hydration no-ops. */
-    const run = new Function('document', 'window', util + shell + `
-      return {{ header: thycaHeader({json.dumps(current)}), nav: thycaNavSidebar({json.dumps(current)}), side: thycaSidebarMarkup({json.dumps(current)}), pages: SHELL_PAGES }};
-    `);
-    console.log(JSON.stringify(run({{ querySelector: () => null, querySelectorAll: () => [] }}, {{}})));
-    """
-    result = subprocess.run(
-        [node, "--input-type=module", "-e", script],
-        cwd=ROOT, check=True, capture_output=True, text=True, timeout=15,
-        env={**os.environ},
-    )
-    return json.loads(result.stdout)
-
-
-def test_header_links_every_page_and_marks_current() -> None:
-    out = _header("memories")
-    link_re = re.compile(
-        r'<a href="([^"]+)" data-page-link="([^"]+)"([^>]*)><svg[^>]*><use href="#i-[^"]+"/></svg><span class="nav-label">([^<]+)</span></a>'
-    )
-    links = link_re.findall(out["nav"])
-    assert [page for _href, page, _rest, _label in links] == [
-        "chat", "memories", "profile", "provider", "dashboard"]
-    for href, page, _rest, _label in links:
+    links = _run(node, "return $$('#page-links a').map(a => [a.dataset.pageLink, a.getAttribute('href'), $('span', a).textContent, $('use', a).getAttribute('href')]);")
+    assert [(page, label) for page, _href, label, _icon in links] == [
+        ("chat", "Trò chuyện"), ("memories", "Nhật ký"), ("profile", "Hồ sơ"), ("provider", "Provider"), ("dashboard", "Sử dụng")]
+    symbols = set(re.findall(r'<symbol id="([^"]+)"', INDEX_HTML.read_text(encoding="utf-8")))
+    for page, href, _label, icon in links:
         assert href == f"../{page}/index.html"
-    marks = {page: rest for _href, page, rest, _label in links}
-    assert 'class="is-current"' in marks["memories"]
-    assert 'aria-current="page"' in marks["memories"]
-    assert all("is-current" not in rest for page, rest in marks.items()
-               if page != "memories")
-    assert [label for *_x, label in links] == [
-        "Trò chuyện", "Nhật ký", "Hồ sơ", "Provider", "Sử dụng"]
-    assert 'data-page-link=' not in out["side"] and 'mobile-page-nav' not in out["side"]
+        assert icon.removeprefix("#") in symbols
 
 
-def test_every_shell_page_emits_its_own_id() -> None:
-    """Each workspace module registers its own router id so the header
-    marks the right link; chat ships static markup and lets util.js hydrate
-    its data-page-nav stub instead."""
+def test_router_marks_the_link_of_the_open_page() -> None:
+    """The menu and any other page link follow the router, on every page change."""
+    router = (UI / "share" / "router.js").read_text(encoding="utf-8")
+    mark = router[router.index("function syncNavChrome(entry) {"):]
+    mark = mark[:mark.index("\n  }\n")]
+    assert "document.querySelectorAll('[data-page-link]')" in mark
+    assert "link.classList.toggle('is-current', active)" in mark
+    assert "link.setAttribute('aria-current', 'page')" in mark
+    assert "link.removeAttribute('aria-current')" in mark
+
+
+def test_every_shell_page_registers_its_own_id() -> None:
+    """Each workspace module registers its own router id so the menu
+    marks the right link; the links themselves come from util.js."""
     for page in SHELL_PAGES:
         js = (UI / page / "js" / f"{page}.js").read_text(encoding="utf-8")
         assert f"ThycaRouter.register('{page}'" in js, page
-    chat = (UI / "chat" / "index.html").read_text(encoding="utf-8")
+    chat = INDEX_HTML.read_text(encoding="utf-8")
     assert "emitShell" not in chat
-    assert 'class="page-links"' in chat
-    assert 'data-page-nav="chat"' in chat
+    assert '<nav class="page-links" id="page-links" aria-label="Điều hướng"></nav>' in chat
     assert 'src="../share/util.js"' in chat
-    assert 'class="site-header"' in chat
 
 
-def test_scope_navigation_flows_through_sidebar_and_url() -> None:
+def test_scope_navigation_flows_through_the_cats_and_url() -> None:
     """The submenu contract died with navigation.js: nothing in the shared
     shell fetches a roster for a 'Nhật ký' flyout or emits thyca:memory-scope.
-    Scope is now sidebar clicks -> selectBot() -> ?bot= deep link ->
+    Scope is now cat clicks -> selectBot() -> ?bot= deep link ->
     stats?bot_id=; the toolbar selects are client-side kind/use filters."""
     shell = SHELL_JS.read_text(encoding="utf-8")
     assert "memory-scope" not in shell
@@ -95,20 +69,19 @@ def test_scope_navigation_flows_through_sidebar_and_url() -> None:
     assert "submenu" not in shell
 
     js = MEM_JS.read_text(encoding="utf-8")
-    html = (UI / "chat" / "index.html").read_text(encoding="utf-8")
+    html = INDEX_HTML.read_text(encoding="utf-8")
     tpl = html.split('<template id="tpl-memories">', 1)[1].split("</template>", 1)[0]
     assert 'id="memory-bot"' not in js and 'id="memory-bot"' not in tpl
     assert 'id="memory-use"' not in js and 'id="memory-use"' not in tpl
     assert 'id="memory-reload"' not in js and 'id="memory-reload"' not in tpl
-    for marker in ('id="memory-stats"', 'id="memory-kind"', 'id="memory-search"'):
+    for marker in ('id="memory-stats"', 'id="memory-kind"', 'id="memory-search"', 'id="memory-scope"'):
         assert marker in tpl, marker
-    assert "template#tpl-memories" in js
+    assert "document.querySelector('#tpl-memories').innerHTML" in js
     assert "function selectBot(id)" in js
     assert "'?bot=' + encodeURIComponent" in js
     assert "ctx.updateRoute({ search: q })" in js
     assert "new URLSearchParams(ctx.route.search)" in js
     assert "/api/memory/stats?bot_id=${encodeURIComponent(scope)}" in js
-    assert 'id="memory-scope-card"' in tpl
-    assert "mem-scope-clear" in js
-    sidebar = (UI / "share" / "sidebar.js").read_text(encoding="utf-8")
-    assert "selectBot(b.id)" in sidebar
+    assert "fillScope($('#memory-scope'), memState.scope)" in js
+    team = (UI / "share" / "team.js").read_text(encoding="utf-8")
+    assert "ThycaRouter.dispatch('selectBot', id)" in team

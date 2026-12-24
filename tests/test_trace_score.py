@@ -6,81 +6,17 @@ were not ported: the new Trace page renders the execution journal straight
 from ``detail.messages`` — one numbered ``.tl-step`` per tool call matched
 to its result by tool_call_id, orphan results as their own step, conversation
 cards via sessionGroups/sessionCardHtml, and no client-side pricing. These
-tests cover that replacement contract. The page is a classic script
-('use strict', shared globals), so the harness evals it in Node with a
-stubbed global surface, mirroring the old import-based eval style.
+tests cover that replacement contract through the private helpers of the
+renderer (`_eval_trace` of test_trace_journal).
 """
 from __future__ import annotations
 
 import json
 import shutil
-import subprocess
-from pathlib import Path
 
 import pytest
 from test_dashboard_journal import _eval_dash
-from test_team_frontend import _unit_renderer_source
-
-ROOT = Path(__file__).resolve().parents[1]
-TRACE_JS = ROOT / "thyca" / "webui" / "ui" / "trace" / "js" / "trace.js"
-
-STUBS = r"""
-class El {
-  constructor(tag = 'div') {
-    this.tag = tag; this.value = ''; this.textContent = ''; this._html = '';
-    this.hidden = false; this.disabled = false; this.dataset = {}; this.attrs = {};
-    this.listeners = {}; this.children = []; this.options = []; this.className = '';
-    this.scrollTop = 0; this.style = {};
-  }
-  set innerHTML(v) { this._html = String(v); }
-  get innerHTML() { return this._html; }
-  setAttribute(k, v) { this.attrs[k] = String(v); }
-  addEventListener(t, f) { (this.listeners[t] ||= []).push(f); }
-  replaceChildren(...n) { this.children = n; this.options = n; }
-  insertAdjacentHTML(_p, h) { this._html = (this._html || '') + h; }
-  set onclick(f) { this.listeners.click = [f]; }
-  set onchange(f) { this.listeners.change = [f]; }
-}
-const __els = {};
-const __el = (id) => __els[id] ||= new El();
-const __workspace = new El();
-__workspace.querySelector = (s) => s.startsWith('#') ? __el(s.slice(1)) : new El();
-__workspace.querySelectorAll = () => [];
-globalThis.document = {
-  querySelector: (s) => s === '.workspace' ? __workspace
-    : s.startsWith('#') ? __el(s.slice(1)) : null,
-  querySelectorAll: () => [],
-  createElement: (t) => new El(t),
-  addEventListener() {},
-};
-const __urls = [];
-globalThis.location = { hash: '', search: '', pathname: '/trace/index.html' };
-globalThis.history = { replaceState: (_a, _b, u) => __urls.push(String(u)) };
-globalThis.window = {};
-globalThis.addEventListener = () => {};
-globalThis.$ = (s, r = document) => r.querySelector(s);
-globalThis.$$ = (s, r = document) => [...r.querySelectorAll(s)];
-globalThis.icon = (n) => `<svg data-i="${n}"></svg>`;
-globalThis.escapeHTML = (str) => String(str).replace(/[&<>"']/g, (ch) =>
-  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-globalThis.__roster = {};
-globalThis.dmKey = (botId) => 'dm:' + botId;
-globalThis.groupKey = (groupId) => 'group:' + groupId;
-globalThis.convParts = (key) => {
-  const text = String(key || '');
-  if (text.startsWith('dm:')) return { kind: 'dm', bot_id: text.slice(3) };
-  if (text.startsWith('group:')) return { kind: 'group', group_id: text.slice(6) };
-  return null;
-};
-globalThis.getBot = (id) => globalThis.__roster[id] || null;
-globalThis.avatar = (b) => `<ava:${b.id}/>`;
-globalThis.paletteStyle = (b) => `--c:${b.color || '#000'}`;
-globalThis.toast = () => {};
-globalThis.bootShell = async () => {};
-const __jsonCalls = [];
-let __jsonResponder = async (url) => { throw new Error('unexpected ' + url); };
-globalThis.getJson = (url) => { __jsonCalls.push(String(url)); return __jsonResponder(String(url)); };
-"""
+from test_trace_journal import _eval_trace
 
 
 @pytest.fixture(scope="module")
@@ -89,21 +25,6 @@ def node() -> str:
     if not binary:
         pytest.skip("node not installed")
     return binary
-
-
-def _eval_trace(node: str, body: str) -> object:
-    """Unwrap the renderer only in this harness so private helpers stay
-    directly testable without adding production global exports."""
-    src = _unit_renderer_source(TRACE_JS, TRACE_JS.read_text(encoding="utf-8"))
-    program = STUBS + "\n(function () {\n" + src + "\n" + body + "\n})();\n"
-    result = subprocess.run(
-        [node, "--input-type=module", "-e", program],
-        check=True,
-        capture_output=True,
-        text=True,
-        cwd=ROOT,
-    )
-    return json.loads(result.stdout)
 
 
 def test_skill_call_keeps_raw_name_and_skill(node: str) -> None:
@@ -115,12 +36,12 @@ def test_skill_call_keeps_raw_name_and_skill(node: str) -> None:
            "meta": {"latency_ms": 120}}
     html = _eval_trace(
         node,
-        f"console.log(JSON.stringify("
+        f"return "
         f" stepHtml(1, {json.dumps(call)}, {json.dumps(res)})"
         f" + '|' + stepHtml(2, {{id: 'c2', name: 'read',"
         "   arguments: {path: 'notes.md'}},"
         f"  {{role: 'tool', tool_call_id: 'c2', content: 'out2',"
-        "   meta: {latency_ms: 5}})))",
+        "   meta: {latency_ms: 5}})",
     )
     skill_step, plain_step = html.split("|")
     assert '<p class="tl-step-title">codereview' in skill_step
@@ -149,7 +70,7 @@ def test_tool_batches_preserve_parallel_assistant_calls(node: str) -> None:
             ]},
         ]
     }
-    html = _eval_trace(node, f"console.log(JSON.stringify(timelineHtml({json.dumps(detail)})))")
+    html = _eval_trace(node, f"return timelineHtml({json.dumps(detail)})")
     lists = html.split('<ol class="tl-steps">')[1:]
     assert len(lists) == 2
     first_titles = [
@@ -185,7 +106,7 @@ def test_activity_steps_keep_real_message_order(node: str) -> None:
              "meta": {"latency_ms": 12}},
         ]
     }
-    html = _eval_trace(node, f"console.log(JSON.stringify(timelineHtml({json.dumps(detail)})))")
+    html = _eval_trace(node, f"return timelineHtml({json.dumps(detail)})")
     order = [
         html.index("tl-item-user"),
         html.index(">bash<"),
@@ -210,7 +131,7 @@ def test_string_arguments_render_raw_with_parse_flag(node: str) -> None:
                              "parse_error": "invalid json"}]},
         ]
     }
-    html = _eval_trace(node, f"console.log(JSON.stringify(timelineHtml({json.dumps(detail)})))")
+    html = _eval_trace(node, f"return timelineHtml({json.dumps(detail)})")
     assert "Lỗi cú pháp" in html
     assert "invalid json" in html
     assert "{bad json" in html
@@ -223,7 +144,7 @@ def test_step_input_shows_arguments_json(node: str) -> None:
     call = {"id": "c1", "name": "memory_recent", "arguments": {"limit": 3}}
     html = _eval_trace(
         node,
-        f"console.log(JSON.stringify(stepHtml(1, {json.dumps(call)}, null)))",
+        f"return stepHtml(1, {json.dumps(call)}, null)",
     )
     assert '<p class="tl-io-label">Input</p>' in html
     assert "&quot;limit&quot;: 3" in html
@@ -232,7 +153,7 @@ def test_step_input_shows_arguments_json(node: str) -> None:
 def test_missing_tool_name_falls_back_to_tool(node: str) -> None:
     html = _eval_trace(
         node,
-        "console.log(JSON.stringify(stepHtml(1, {id: 'c1'}, null)))",
+        "return stepHtml(1, {id: 'c1'}, null)",
     )
     assert '<p class="tl-step-title">tool' in html
 
@@ -242,12 +163,12 @@ def test_step_output_distinguishes_missing_empty_zero_false(node: str) -> None:
     recorded 0/false renders verbatim — the falsy trap stays closed."""
     out = _eval_trace(
         node,
-        "console.log(JSON.stringify(["
+        "return ["
         " stepHtml(1, {id:'c1',name:'bash'}, null),"
         " stepHtml(2, {id:'c2',name:'bash'}, {role:'tool',tool_call_id:'c2',content:''}),"
         " stepHtml(3, {id:'c3',name:'bash'}, {role:'tool',tool_call_id:'c3',content:0}),"
         " stepHtml(4, {id:'c4',name:'bash'}, {role:'tool',tool_call_id:'c4',content:false})"
-        "]))",
+        "]",
     )
     missing, empty, zero, falsey = out
     assert "Chưa ghi nhận output." in missing
@@ -264,7 +185,7 @@ def test_recorded_tool_error_flag_marks_the_step(node: str) -> None:
            "meta": {"is_error": True, "latency_ms": 9}}
     html = _eval_trace(
         node,
-        f"console.log(JSON.stringify(stepHtml(1, {json.dumps(call)}, {json.dumps(res)})))",
+        f"return stepHtml(1, {json.dumps(call)}, {json.dumps(res)})",
     )
     assert 'tl-step s-error' in html
     assert "Thực thi lỗi" in html
@@ -278,11 +199,11 @@ def test_missing_latency_absent_but_zero_stays_zero(node: str) -> None:
     Number(null) === 0), while a recorded 0 prints '0 ms'."""
     out = _eval_trace(
         node,
-        "console.log(JSON.stringify(["
+        "return ["
         " stepHtml(1, {id:'c1',name:'bash'},"
         "  {role:'tool',tool_call_id:'c1',content:'ok',meta:{latency_ms:0}}),"
         " stepHtml(2, {id:'c2',name:'bash'},"
-        "  {role:'tool',tool_call_id:'c2',content:'ok',meta:{}})]))",
+        "  {role:'tool',tool_call_id:'c2',content:'ok',meta:{}})]",
     )
     zero, missing = out
     assert "0 ms" in zero
@@ -300,7 +221,7 @@ def test_orphan_tool_result_gets_its_own_step(node: str) -> None:
              "meta": {"latency_ms": 3, "is_error": True}},
         ]
     }
-    html = _eval_trace(node, f"console.log(JSON.stringify(timelineHtml({json.dumps(detail)})))")
+    html = _eval_trace(node, f"return timelineHtml({json.dumps(detail)})")
     assert "Kết quả tool" in html
     assert "Thực thi lỗi" in html
     assert "call ghost" in html
@@ -323,7 +244,7 @@ def test_flat_trace_rows_keep_order_and_chat_kind(node: str) -> None:
     html = _eval_dash(
         node,
         f"traceState.rows = {json.dumps(rows)}; traceState.total = 3;\n"
-        "renderTraceTable(); console.log(JSON.stringify(document.querySelector('#trace-conversations').innerHTML))",
+        "renderTraceTable(); return $('#trace-conversations').innerHTML",
     )
     assert html.count('<li><button') == 3
     assert html.index('data-turn="2"') < html.index('data-turn="0"') < html.index('data-conv="dm:a"')
@@ -336,10 +257,10 @@ def test_trace_row_attribution_ignores_dm_and_conversation_members(node: str) ->
     DM owner and conversation participant lists do not attribute a turn."""
     out = _eval_dash(
         node,
-        "console.log(JSON.stringify(["
+        "return ["
         " turnBotIds({ conversation_kind: 'dm', conversation_dm: 'owner', conversation_bots: ['member'] }),"
         " turnBotIds({ bot_id: 'direct', conversation_bots: ['member'] }),"
-        " turnBotIds({ bot_id: 'primary', bot_breakdown: [{ bot_id: 'own' }] })]))",
+        " turnBotIds({ bot_id: 'primary', bot_breakdown: [{ bot_id: 'own' }] })]",
     )
     assert out == [[], ['direct'], ['own']]
 
@@ -355,7 +276,7 @@ def test_first_user_and_final_assistant_render_in_order(node: str) -> None:
             {"role": "assistant", "content": "final answer"},
         ]
     }
-    html = _eval_trace(node, f"console.log(JSON.stringify(timelineHtml({json.dumps(detail)})))")
+    html = _eval_trace(node, f"return timelineHtml({json.dumps(detail)})")
     assert "hello" in html and "first assistant" in html
     assert "final answer" in html
     assert html.index("hello") < html.index("final answer")
@@ -367,7 +288,7 @@ def test_empty_or_missing_messages(node: str) -> None:
     never a blank page or a crash."""
     for expr in ("timelineHtml({})", "timelineHtml({messages: []})",
                  "timelineHtml({messages: null})"):
-        html = _eval_trace(node, f"console.log(JSON.stringify({expr}))")
+        html = _eval_trace(node, f"return {expr}")
         assert "Lượt này không ghi message nào" in html
 
 
@@ -385,7 +306,7 @@ def test_reasoning_folds_encrypted_and_text_parts(node: str) -> None:
              ]},
         ]
     }
-    html = _eval_trace(node, f"console.log(JSON.stringify(timelineHtml({json.dumps(detail)})))")
+    html = _eval_trace(node, f"return timelineHtml({json.dumps(detail)})")
     assert '<details class="tl-reason"><summary>Suy nghĩ</summary>' in html
     assert "thought one" in html and "thought two" in html and "recap" in html
     assert "(đoạn suy nghĩ đã mã hoá)" in html

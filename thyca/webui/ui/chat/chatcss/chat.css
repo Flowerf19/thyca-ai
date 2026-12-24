@@ -9,7 +9,7 @@
 .chat-workspace:not([data-kind="group"])>.chat-title-head>.icon-button{display:none}
 .chat-canvas{grid-row:2;min-height:0}
 .site-footer{grid-row:3}
-.conversation-scroll{height:100%;overflow-y:auto;overscroll-behavior:contain;padding:26px var(--side) 136px;border-radius:inherit;outline-offset:-6px;-webkit-mask:linear-gradient(transparent 11px,black 34px,black calc(100% - 22px),transparent);mask:linear-gradient(transparent 11px,black 34px,black calc(100% - 22px),transparent)}
+.conversation-scroll{height:100%;overflow-y:auto;overscroll-behavior:contain;scroll-padding:36px 0 24px;padding:26px var(--side) 136px;border-radius:inherit;outline-offset:-6px;-webkit-mask:linear-gradient(transparent 11px,black 34px,black calc(100% - 22px),transparent);mask:linear-gradient(transparent 11px,black 34px,black calc(100% - 22px),transparent)}
 .conversation-scroll:has(.hello:not([hidden])){padding-bottom:26px}
 .conversation-content{min-height:100%;display:flex;flex-direction:column}
 .day-divider{align-self:center;max-width:58ch;margin:0 0 20px;color:var(--muted);font-size:var(--fs-xs);line-height:1.5;text-align:center;text-wrap:balance}

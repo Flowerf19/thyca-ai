@@ -8,24 +8,24 @@
   const BUBBLE = { gap: 5, edge: 6, high: 34, tail: 14 }, ROUNDS = 16;
   const NIGHT = `<rect width="100%" height="100%"/><g>${Array.from({ length: 46 }, (_, i) => `<circle cx="${(i * 61.8) % 100}%" cy="${(i * 37.3 + 9) % 100}%" r="${0.7 + (i % 4) * 0.45}"/>`).join('')}</g>`;
 
-  /** Plays the scenes between planets over any layout. Each cast member tells where it stands (`spot`), which mood it rests in (`rest`) and how to move it (`move`). `free` keeps a member out of leading roles and mood changes, `ready` gates the shows that start by themselves. */
-  function create({ element, back, front, talk, cast, headroom, pause, free = () => true, ready = () => true, onScene, onPaint }) {
+  /** Plays the scenes between planets over any layout. Each cast member tells where it stands (`spot`), which mood it rests in (`rest`), how to move it (`move`) and whether it wears a `ring` or `moons`. Planets that nobody on the team wears are skipped. `free` keeps a member out of leading roles and mood changes, `ready` gates the shows that start by themselves. */
+  function create({ element, back, front, talk, cast, headroom, pause, free = () => true, ready = () => true, captions = () => true, onScene, onPaint }) {
     const actors = new Map(cast.map((member) => [member.id, { ...member, mood: member.rest(), effect: null, x: 0, y: 0, scale: 1, dx: 0, dy: 0 }])), order = [...actors.keys()];
     let time = 0, scene = null, stars = [], cues = [], flights = [], comets = [], gusts = [], bits = [], waves = [], carries = [], bubbles = [];
     let focus = null, dark = 0, darkness = 0, jolt = 0, highest = 0, span = 0, visible = true, auto = false, nextAuto = 0, lastId = null;
 
-    const get = (id) => actors.get(id);
+    const get = (id) => actors.get(id), has = (id) => actors.has(id), open = (id) => has(id) && free(id);
     const measure = () => { highest = headroom(); span = talk.clientWidth; actors.forEach((actor) => Object.assign(actor, actor.spot())); };
     const at = (when, run) => { cues.push({ when, run }); };
     function mood(id, name) {
       const actor = get(id);
-      if (actor.mood === name || !free(id)) return;
+      if (!open(id) || actor.mood === name) return;
       actor.mood = name;
       actor.avatar.express(name, !stars.includes(id));
     }
     function effect(id, name, side) {
       const actor = get(id);
-      if (actor.effect === name && !side) return;
+      if (!actor || (actor.effect === name && !side)) return;
       actor.effect = name;
       actor.avatar.affect(name, side);
     }
@@ -54,6 +54,7 @@
       return spots.find((spot, k) => Math.abs(spot.at - inside(spot.want, spot.half)) > spot.half - BUBBLE.tail || spots.slice(k + 1).some((other) => clash(spot, other) > BUBBLE.gap));
     }
     function say(id, text, life = 1.5) {
+      if (!has(id) || !captions()) return;
       bubbles.filter((item) => item.id === id).forEach(dropBubble);
       const el = document.createElement('div');
       el.className = 'bubble';
@@ -135,18 +136,19 @@
     const side = (a, b) => (get(b).x >= get(a).x ? 1 : -1);
     const distance = (a, b) => Math.hypot(get(a).x - get(b).x, get(a).y - get(b).y);
     const everyone = (except) => order.filter((id) => !except.includes(id));
+    const wears = (id, gear = []) => gear.every((item) => get(id)[item]);
     function night(value) { dark = value; }
 
     const api = {
-      at, mood, effect, say, fly, blow, comet, spray, boom, shake, side, distance, everyone, night,
+      at, has, wears, mood, effect, say, fly, blow, comet, spray, boom, shake, side, distance, everyone, night,
       scale: (id) => get(id).scale,
       name: (id) => get(id).label,
       gap: (a, b) => [get(b).x - get(a).x, get(b).y - get(a).y],
       chest: (id) => get(id).avatar.chest,
       room: (id, way) => { const { x, scale } = get(id); return clamp((way > 0 ? span - x : x) - 62 * scale, 24 * scale, 150 * scale); },
-      shove: (id, speed, turn) => get(id).avatar.shove(speed, turn),
+      shove: (id, speed, turn) => { if (has(id)) get(id).avatar.shove(speed, turn); },
       jump: (id) => get(id).avatar.jump(),
-      focus: (id) => { focus = id; },
+      focus: (id) => { if (has(id)) focus = id; },
       audience(except, name, fx) {
         const names = [name].flat();
         everyone(except).forEach((id, i) => { if (name) mood(id, names[i % names.length]); if (fx !== undefined) effect(id, fx); });
@@ -193,36 +195,40 @@
       onScene(null);
     }
 
-    const guests = ({ source, only }) => (only || everyone([source])).filter(free);
-    function targetFor(id, wanted) {
-      const plan = SCENES[id];
+    const guests = ({ source, only, theirs }) => (only || everyone([source])).filter((id) => open(id) && wears(id, theirs));
+    function able(id) {
+      const { source, own, needs = [], target } = SCENES[id];
+      return (!source || (open(source) && wears(source, own))) && needs.every(open) && (!target || (order.length > 1 && guests(SCENES[id]).length > 0));
+    }
+    function targetFor(plan, wanted) {
       if (!plan.target) return null;
-      const fits = (planet) => planet && planet !== plan.source && (!plan.only || plan.only.includes(planet));
-      return fits(wanted) ? wanted : free(plan.target) ? plan.target : guests(plan)[0] || plan.target;
+      const list = guests(plan);
+      return [wanted, plan.target].find((planet) => list.includes(planet)) || list[0];
     }
     function play(id, options = {}) {
       const plan = SCENES[id];
       if (!plan) throw new Error(`Unknown scene: ${id}`);
+      if (!able(id)) return false;
       clear();
       calm();
       measure();
       time = 0;
-      const target = targetFor(id, options.target), rolls = options.luck || [];
+      const target = targetFor(plan, options.target), rolls = options.luck || [];
       stars = [plan.source, target, ...(plan.cast || [])];
       const text = plan.play(api, target, (i) => rolls[i] ?? Math.random());
       cues.sort((a, b) => a.when - b.when);
       scene = lastId = id;
       onScene({ id, target, text });
       loop.wake();
+      return true;
     }
     function perform(source) {
-      const able = Object.keys(SCENES).filter((id) => { const plan = SCENES[id]; return (source ? plan.source === source : !plan.source || free(plan.source)) && (!plan.target || guests(plan).length); });
-      const fresh = able.filter((id) => id !== lastId), pool = fresh.length ? fresh : able;
+      const choices = Object.keys(SCENES).filter((id) => (!source || SCENES[id].source === source) && able(id));
+      const fresh = choices.filter((id) => id !== lastId), pool = fresh.length ? fresh : choices;
       if (!pool.length) return false;
       let mark = Math.random() * pool.reduce((sum, id) => sum + SCENES[id].weight, 0);
       const id = pool.find((item) => (mark -= SCENES[item].weight) <= 0) || pool[0], list = guests(SCENES[id]);
-      play(id, { target: list[Math.floor(Math.random() * list.length)] });
-      return true;
+      return play(id, { target: list[Math.floor(Math.random() * list.length)] });
     }
 
     function advance(dt) {
@@ -336,6 +342,7 @@
     return {
       play,
       perform,
+      able,
       measure,
       gaze,
       stop: finish,

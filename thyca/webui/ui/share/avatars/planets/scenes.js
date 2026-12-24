@@ -71,8 +71,10 @@
   function solarFlare(s) {
     s.at(0, () => { s.mood('sun', 'hype'); s.effect('sun', 'flare'); s.say('sun', 'Bão Mặt Trời!'); s.focus('sun'); });
     s.wave(0.6, 'sun', 520);
-    const [gx, gy] = s.gap('sun', 'mars'), far = Math.hypot(gx, gy);
-    s.blow(0.6 + s.distance('sun', 'mars') / 520, 'mars', [gx / far * 230, gy / far * 230], 'air', 1.2);
+    if (s.has('mars')) {
+      const [gx, gy] = s.gap('sun', 'mars'), far = Math.hypot(gx, gy);
+      s.blow(0.6 + s.distance('sun', 'mars') / 520, 'mars', [gx / far * 230, gy / far * 230], 'air', 1.2);
+    }
     s.everyone(['sun']).forEach((id) => {
       const hit = 0.6 + s.distance('sun', id) / 520, side = s.side('sun', id);
       s.at(Math.max(0.3, hit - 0.45), () => s.mood(id, 'alert'));
@@ -86,7 +88,7 @@
       s.at(hit + 1.6, () => { if (!['earth', 'mars', 'mercury'].includes(id)) s.mood(id, 'happy'); });
     });
     s.end(4.4);
-    return 'Bão Mặt Trời quét cả hệ. Trái Đất có khiên, Sao Hỏa bị thổi mất khí quyển.';
+    return ['Bão Mặt Trời quét cả hệ.', s.has('earth') && 'Trái Đất có khiên.', s.has('mars') && 'Sao Hỏa bị thổi mất khí quyển.'].filter(Boolean).join(' ');
   }
 
   function phobosRing(s, target) {
@@ -155,7 +157,7 @@
   function moonFlex(s) {
     const flexers = { earth: 'moonPride', mars: 'moonPride', saturn: 'cronians', uranus: 'uranians', neptune: 'neptunians', pluto: 'plutonians' };
     s.at(0, () => { s.mood('jupiter', 'smug'); s.effect('jupiter', 'galileans'); s.say('jupiter', 'Hơn 100 trăng nè!', 1.8); s.focus('jupiter'); });
-    Object.entries(flexers).forEach(([id, orbits], i) => s.at(0.7 + i * 0.12, () => { s.mood(id, ['earth', 'pluto'].includes(id) ? 'excited' : 'smug'); s.effect(id, orbits); }));
+    Object.entries(flexers).filter(([id]) => s.has(id) && s.wears(id, ['moons'])).forEach(([id, orbits], i) => s.at(0.7 + i * 0.12, () => { s.mood(id, ['earth', 'pluto'].includes(id) ? 'excited' : 'smug'); s.effect(id, orbits); }));
     s.at(0.9, () => { s.say('saturn', 'Ta hơn 280!', 1.6); s.say('earth', 'Một mà chất!', 1.6); });
     s.at(1.9, () => s.say('neptune', 'Có bé chạy ngược!', 1.7));
     s.at(2.1, () => { s.mood('mercury', 'confused'); s.say('mercury', 'Không có trăng…', 1.7); s.focus('mercury'); s.mood('sun', 'confused'); });
@@ -163,7 +165,7 @@
     s.at(3.4, () => s.say('pluto', 'Nhà có 5 bé!', 1.7));
     s.at(3.8, () => { s.mood('mercury', 'angry'); s.effect('mercury', 'fuming'); });
     s.end(5.8);
-    return 'Bảy hành tinh khoe mặt trăng, Sao Thủy và Sao Kim không có nên dỗi.';
+    return 'Ai có mặt trăng thì khoe, ai không có thì dỗi.';
   }
 
   function totalEclipse(s) {
@@ -201,10 +203,10 @@
   const LIST = {
     comet: { label: 'Ném sao chổi', source: 'jupiter', target: 'earth', weight: 1.6, play: cometThrow },
     flare: { label: 'Bão Mặt Trời', source: 'sun', cast: ['mercury', 'earth', 'mars'], weight: 1.2, play: solarFlare },
-    ring: { label: 'Tự chế nhẫn', source: 'mars', target: 'saturn', only: ['saturn', 'uranus'], weight: 1.15, play: phobosRing },
+    ring: { label: 'Tự chế nhẫn', source: 'mars', own: ['moons'], target: 'saturn', only: ['saturn', 'uranus'], theirs: ['ring'], weight: 1.15, play: phobosRing },
     flyby: { label: 'Lao vèo', source: 'mercury', target: 'neptune', weight: 0.9, play: flyby },
     ice: {
-      label: 'Mưa băng', source: 'saturn', target: 'mars', weight: 1,
+      label: 'Mưa băng', source: 'saturn', own: ['ring'], target: 'mars', weight: 1,
       play: (s, target) => {
         const hot = HOT.includes(target);
         gift({ source: 'saturn', line: 'Tung băng!', charge: 'icy', art: 'crystal', count: 5, gap: 0.09, lift: 70, size: 1.15, land: (st, id, hit, side) => {
@@ -274,9 +276,9 @@
         return `Sao Diêm Vương bắn tim, ${s.name(target)} đổ gục.`;
       },
     },
-    blood: { label: 'Trăng máu', source: 'earth', weight: 0.85, play: bloodMoon },
-    moons: { label: 'Khoe mặt trăng', source: 'jupiter', cast: ['mercury', 'venus'], weight: 1.05, play: moonFlex },
-    eclipse: { label: 'Nhật thực', source: 'sun', cast: ['earth'], weight: 0.95, play: totalEclipse },
+    blood: { label: 'Trăng máu', source: 'earth', own: ['moons'], weight: 0.85, play: bloodMoon },
+    moons: { label: 'Khoe mặt trăng', source: 'jupiter', own: ['moons'], cast: ['mercury', 'venus'], weight: 1.05, play: moonFlex },
+    eclipse: { label: 'Nhật thực', source: 'sun', needs: ['earth'], cast: ['earth'], weight: 0.95, play: totalEclipse },
     yawn: { label: 'Ngáp lây', source: null, target: 'uranus', weight: 0.9, play: yawnChain },
   };
 

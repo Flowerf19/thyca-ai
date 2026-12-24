@@ -60,7 +60,7 @@
     <p class="vault-default-note" id="vault-default-hint" hidden>Mật khẩu mặc định: <code>thyca</code></p>
    </div>
    <form class="vault-unlock-form" id="vault-unlock-form" novalidate>
-    <label class="field" for="vault-passphrase"><span class="sr-only">Mật khẩu</span><div class="vault-input-group"><input id="vault-passphrase" name="passphrase" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu…" required><button type="button" class="vault-reveal-btn" id="vault-passphrase-toggle" aria-pressed="false">Hiện</button></div></label>
+    <label class="field" for="vault-passphrase"><span class="sr-only">Mật khẩu</span><div class="secret-field"><input id="vault-passphrase" name="passphrase" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu…" required><button type="button" id="vault-passphrase-toggle" aria-pressed="false">Hiện</button></div></label>
     <p class="vault-error" id="vault-unlock-error" role="alert" hidden></p>
     <div class="vault-gate-actions"><button class="primary-action vault-submit-btn" id="vault-unlock-submit" type="submit"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg><span id="vault-unlock-submit-label">Mở khóa</span></button></div>
    </form>
@@ -162,7 +162,7 @@
         <div class="connection-fields" data-mode="existing">
           <label class="field" id="pv-id-field"><span>Tên kết nối</span><input id="pv-id" maxlength="64" autocomplete="off" spellcheck="false" placeholder="Không dấu, không khoảng trắng" required></label>
           <label class="field"><span>URL API</span><input id="pv-base-url" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://api.example.com/v1" required></label>
-          <label class="field"><span>API key <em class="tag is-ok" id="pv-key-note"></em></span><div class="secret-input-wrap"><input id="pv-key" type="password" autocomplete="new-password" maxlength="200" placeholder="Nhập API key" title="Key được lưu trên máy này và gửi tới URL API khi kết nối."><button type="button" class="secret-toggle" id="pv-key-toggle" aria-pressed="false" aria-label="Hiện API key đang nhập">Hiện</button></div></label>
+          <label class="field"><span>API key <em class="tag is-ok" id="pv-key-note"></em></span><div class="secret-field"><input id="pv-key" type="password" autocomplete="new-password" maxlength="200" placeholder="Nhập API key" title="Key được lưu trên máy này và gửi tới URL API khi kết nối."><button type="button" id="pv-key-toggle" aria-pressed="false" aria-label="Hiện API key đang nhập">Hiện</button></div></label>
           <label class="field"><span>Kiểu API</span><select id="pv-api"><optgroup label="Chính hãng"><option value="openai">OpenAI</option><option value="google_gemini">Google</option><option value="anthropic_messages">Anthropic</option></optgroup><optgroup label="Custom API"><option value="openai_chat">Custom API — Chat completions</option><option value="openai_responses">Custom API — Responses</option></optgroup></select></label>
         </div>
         <div class="model-editor">
@@ -251,7 +251,7 @@
     <h2 id="memory-edit-title">Sửa trang nhật ký</h2>
     <p>Đổi tiêu đề và nội dung tóm tắt của lá nhớ này.</p>
   </div><button class="icon-button dialog-close" aria-label="Đóng" type="button"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
-  <form class="dialog-body" id="memory-edit-form">
+  <form class="dialog-body dialog-form" id="memory-edit-form">
     <label class="field"><span>Tiêu đề</span>
       <input id="mem-edit-topic" maxlength="120" required autocomplete="off" placeholder="Tên trang nhật ký"></label>
     <label class="field"><span>Nội dung</span>

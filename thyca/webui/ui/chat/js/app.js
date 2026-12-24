@@ -81,7 +81,7 @@ $('#message-list').addEventListener('click', async e => {
   if (consentChip && !consentChip.disabled) void decidePrivateFollowup(consentChip.dataset.pendingId, consentChip.dataset.revision, consentChip.dataset.pfChoice, consentChip);
   const keyToggle = e.target.closest('[data-key-toggle]');
   if (keyToggle) {
-    const inp = keyToggle.closest('.key-box-secret-row')?.querySelector('[data-key-value]');
+    const inp = keyToggle.closest('.secret-field')?.querySelector('[data-key-value]');
     if (inp) {
       const show = inp.type === 'password';
       inp.type = show ? 'text' : 'password';

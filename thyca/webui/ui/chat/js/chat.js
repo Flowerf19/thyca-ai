@@ -155,7 +155,7 @@ function renderKeyBoxCard(card, botId) {
     <header class="key-box-head"><h3>${icon('key')}<span>${escapeHTML(label)}</span></h3><code class="key-handle-badge">{{key:${escapeHTML(keyId)}}}</code></header>
     ${reason ? `<p class="card-sub">${escapeHTML(reason)}</p>` : ''}
     <form class="key-box-form" data-key-box-form data-request-id="${escapeHTML(reqId)}" data-bot-id="${escapeHTML(owner)}" data-key-id="${escapeHTML(keyId)}" data-label="${escapeHTML(label)}" novalidate>
-      <label class="field"><span>Giá trị bí mật (chỉ gửi thẳng vào két, không lưu vào tin nhắn)</span><div class="key-box-secret-row"><input type="password" autocomplete="off" data-key-value placeholder="Dán API key hoặc token…" required><button type="button" class="quiet-button key-box-toggle" data-key-toggle aria-pressed="false">Hiện</button></div></label>
+      <label class="field"><span>Giá trị bí mật (chỉ gửi thẳng vào két, không lưu vào tin nhắn)</span><div class="secret-field"><input type="password" autocomplete="off" data-key-value placeholder="Dán API key hoặc token…" required><button type="button" data-key-toggle aria-pressed="false">Hiện</button></div></label>
       <label class="field"><span>Phạm vi được phép dùng (targets)</span><input type="text" autocomplete="off" data-key-targets value="${escapeHTML(targets.join(', '))}" placeholder="mcp:discord, tool:web_fetch"></label>
       <div class="key-box-options">
         <label class="field"><span>Nơi lưu</span><select data-key-storage><option value="vault">Két mã hóa (secrets.db)</option><option value="ram">Chỉ RAM tạm thời</option></select></label>
@@ -1151,6 +1151,7 @@ function cancelTurn(token, message, byline) {
   busy(runs.has(currentConversation));
   const t = $('.message-byline time', token.node); if (t) t.textContent = byline;
   $('.streaming-caret', token.node)?.remove();
+  $('.live-message .dots', token.node)?.closest('.live-message').remove();
   const copy = $('.live-copy', token.node);
   if (copy) { const note = document.createElement('p'); note.className = 'stream-interruption'; note.textContent = message; copy.append(note); }
   const prevGroupKey = groups.map(g => g.id).join(',');

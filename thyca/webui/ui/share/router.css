@@ -26,7 +26,7 @@ html[data-ornaments="off"] .gate-orbit{display:none}
 .vault-gate-brand{display:inline-flex;align-items:baseline;gap:8px;color:var(--muted);font-size:var(--fs-2xs)}
 .vault-gate-brand .version-brand{color:var(--name);font-size:var(--fs-lg)}
 .vault-gate-stage{position:relative;display:grid;place-items:center;padding:10px 0 24px}
-.vault-gate-card{position:relative;display:grid;gap:16px;width:min(430px,100%);margin-top:112px;padding:64px 28px 22px;border-radius:26px;background:var(--sheet)}
+.vault-gate-card{--control:48px;position:relative;display:grid;gap:16px;width:min(430px,100%);margin-top:112px;padding:64px 28px 22px;border-radius:26px;background:var(--sheet)}
 .vault-gate-card.is-shaking{animation:shake .34s cubic-bezier(.36,.07,.19,.97)}
 @keyframes shake{20%,60%{transform:translateX(-5px)}40%,80%{transform:translateX(5px)}}
 .vault-gate-hero{display:grid;justify-items:center;gap:6px;text-align:center}
@@ -36,12 +36,6 @@ html[data-ornaments="off"] .gate-orbit{display:none}
 .vault-banner{margin:0;padding:10px 14px;border-radius:13px;font-size:var(--fs-sm);line-height:1.5}
 .vault-banner-warn{background:var(--warn-bg);color:var(--warn-ink)}
 .vault-unlock-form,.vault-pass-form,.vault-section{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
-.vault-input-group{display:flex;border:1.5px solid var(--edge);border-radius:14px;background:var(--raised);overflow:hidden}
-.vault-input-group:focus-within{border-color:var(--name);box-shadow:0 0 0 3px var(--focus-ring)}
-.vault-input-group input{flex:1;min-width:0;min-height:48px;padding:0 15px;border:0;outline:0;background:none}
-.vault-reveal-btn{min-width:64px;padding:0 15px;color:var(--name);font-size:var(--fs-sm);font-weight:600}
-.vault-reveal-btn:hover{background:var(--chip)}
-.vault-reveal-btn:focus-visible{outline-offset:-4px;border-radius:14px}
 .vault-error,.vault-feedback{margin:0;font-size:var(--fs-sm);line-height:1.5;color:var(--danger-ink)}
 .vault-feedback:not(.is-error){color:var(--ok-ink)}
 .vault-submit-btn{width:100%;min-height:48px;font-size:var(--fs-md)}

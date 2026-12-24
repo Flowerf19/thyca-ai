@@ -939,7 +939,7 @@ function renderBotKeysBody(botId) {
           <label class="field"><span>Mã khóa (key_id)</span><input id="bot-key-id" type="text" autocomplete="off" placeholder="discord_token" required></label>
           <label class="field"><span>Tên hiển thị</span><input id="bot-key-label" type="text" autocomplete="off" placeholder="Discord Bot Token"></label>
         </div>
-        <label class="field"><span>Giá trị bí mật</span><div class="bot-secret-row"><input id="bot-key-val" type="password" autocomplete="new-password" placeholder="Dán mã bí mật…" required><button type="button" class="quiet-button" id="bot-key-val-toggle">Hiện</button></div></label>
+        <label class="field"><span>Giá trị bí mật</span><div class="secret-field"><input id="bot-key-val" type="password" autocomplete="new-password" placeholder="Dán mã bí mật…" required><button type="button" id="bot-key-val-toggle">Hiện</button></div></label>
         <label class="field"><span>Phạm vi được phép (targets)</span><input id="bot-key-targets" type="text" autocomplete="off" placeholder="mcp:discord, tool:web_fetch" required></label>
         <div class="bot-inline-grid">
           <label class="field"><span>Nơi lưu</span><select id="bot-key-storage"><option value="vault">Két mã hóa</option><option value="ram">Chỉ RAM tạm thời</option></select></label>

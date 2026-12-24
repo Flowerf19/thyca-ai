@@ -42,7 +42,7 @@ button.scope-chip:hover{background:var(--chip)}
 .fold-body{padding:4px 18px 18px 42px}
 .fold-foot{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 16px;margin-top:14px}
 .fact-list{list-style:none;margin:0;padding:0}
-.fact-list li{display:grid;grid-template-columns:minmax(104px,170px) minmax(0,1fr);gap:2px 16px;padding:9px 0;border-top:1px solid var(--line);font-size:var(--fs-sm);line-height:1.5;overflow-wrap:anywhere}
+.fact-list li{display:grid;grid-template-columns:min(170px,34%) minmax(0,1fr);gap:2px 16px;padding:9px 0;border-top:1px solid var(--line);font-size:var(--fs-sm);line-height:1.5;overflow-wrap:anywhere}
 .fact-list li>:first-child{color:var(--muted)}
 .fact-list strong{font-weight:600}
 @container workspace (max-width:760px){

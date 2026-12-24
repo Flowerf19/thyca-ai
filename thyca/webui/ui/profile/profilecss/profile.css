@@ -26,7 +26,6 @@
 .bot-add-box{margin:12px -14px 0}
 .bot-add-box .fold-body{padding-inline:14px}
 .bot-inline-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:14px}
-.bot-secret-row{display:flex;gap:8px}
 .profile-doc{display:grid;gap:14px;margin-top:16px}
 .profile-doc-head{display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:8px 16px}
 .profile-doc-title{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px}

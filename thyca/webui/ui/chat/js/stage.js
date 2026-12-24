@@ -6,11 +6,12 @@ const seat = { cat: null, look: '', mood: '', swapping: 0 }, hello = { cat: null
 const lookOf = b => [b.id, planetFor(b), ringEnabledFor(b), moonsEnabledFor(b)].join();
 const mountCat = (el, b, variant) => Planet25D.mount(el, { planet: planetFor(b), variant, ring: ringEnabledFor(b), moons: moonsEnabledFor(b) });
 
-/** The bot on the composer: the one being talked to, or in a group the one speaking, answering or called by name in the draft message. */
+const lastSpeaker = () => $$('#message-list .message-assistant').at(-1)?.dataset.bot;
+/** The bot on the composer: the one being talked to, or in a group the one speaking, called by name in the draft message, or heard last. */
 function seatedBot(group) {
   if (!group) return getBot(selectedBot);
   const speaker = activeGroup?.id === group.id ? activeGroup.speaker : null;
-  return getBot(speaker || runs.get(currentConversation)?.botId || resolveTurnRecipient(currentConversation, $('#message').value, selectedBot));
+  return getBot(speaker || runs.get(currentConversation)?.botId || resolveTurnRecipient(currentConversation, $('#message').value, lastSpeaker() || selectedBot));
 }
 function dressCat(slot, b, mood) {
   if (slot.mood === mood) return;

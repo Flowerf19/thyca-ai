@@ -77,6 +77,11 @@ html[data-theme="dark"] .theme-icon-sun{display:block}
 .field input,.field select,.field textarea,.inline-field{width:100%;min-width:0;min-height:var(--control);padding:7px 12px;border:1.5px solid var(--edge);border-radius:12px;background:var(--raised);color:var(--ink);font-size:var(--fs-md);line-height:1.4}
 .field textarea{min-height:120px;resize:vertical;line-height:1.55}
 .field :is(input,select,textarea):focus,.inline-field:focus{outline:0;border-color:var(--name);box-shadow:0 0 0 3px var(--focus-ring)}
+.secret-field{display:flex;min-height:var(--control);border:1.5px solid var(--edge);border-radius:12px;background:var(--raised)}
+.secret-field:focus-within{border-color:var(--name);box-shadow:0 0 0 3px var(--focus-ring)}
+.field .secret-field input{flex:1;min-height:0;border:0;background:none;box-shadow:none}
+.secret-field button{min-width:56px;padding:0 12px;border-radius:10px;color:var(--name);font-size:var(--fs-sm);font-weight:600}
+.secret-field button:hover{background:var(--chip)}
 :is(input,textarea)::placeholder{color:var(--muted);opacity:1}
 input:is([type=checkbox],[type=radio]){accent-color:var(--fill);width:18px;height:18px;margin:0;flex-shrink:0}
 .checkbox-row{display:inline-flex;align-items:center;gap:9px;min-height:32px;font-size:var(--fs-sm);cursor:pointer}
@@ -98,6 +103,7 @@ input:is([type=checkbox],[type=radio]){accent-color:var(--fill);width:18px;heigh
 .dialog-heading p{margin:4px 0 0;font-size:var(--fs-sm);line-height:1.5;color:var(--muted)}
 .dialog-close{margin-top:-5px}
 .dialog-body{padding:6px 28px 28px}
+.dialog-form{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
 .dialog-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
 .toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 150px);transform:translateX(-50%);z-index:100;max-width:min(90vw,520px);padding:10px 18px;border-radius:14px;background:var(--ink);color:var(--sheet);font-size:var(--fs-sm);text-align:center;animation:rise .24s ease-out}
 @keyframes rise{from{opacity:0;translate:0 10px}}

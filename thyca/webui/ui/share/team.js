@@ -325,7 +325,7 @@ function syncDock() {
 function announceNow(peek = null) {
   const b = getBot(peek || activeBot()), group = peek ? null : openGroupForView(), [title, note] = $('#now').children;
   setText(title, b ? b.name : group ? group.title : 'Cả đội');
-  setText(note, b ? b.role : group ? group.subtitle : `${bots.length} người bạn`);
+  setText(note, b ? b.role : group ? groupStatusLabel(group) : `${bots.length} người bạn`);
 }
 function wearTheme() {
   const owner = getBot(activeBot()) || bots.find(b => b.system) || bots[0];

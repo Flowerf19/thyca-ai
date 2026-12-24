@@ -115,13 +115,13 @@ Each bot has a `bots/<id>/settings.json` file — `{"model": {"id", "thinking"}}
   (the model's `reasoningEfforts`, else the shared `low/medium/high/xhigh/max`).
 
 Profile page → with no `?bot`, you see the shared canonical files
-(USER.md / SOUL.md / IDENTITY.md — the common profile). Click a bot in the
-sidebar (the page stays put, it never jumps to Chat): the tab shows only
+(USER.md / SOUL.md / IDENTITY.md — the common profile). Click a bot on the
+bar at the top (the page stays put, it never jumps to Chat): the tab shows only
 that bot — its identity summary and read-only TWIN.md persona, followed
 by a separate model/thinking card. Change model/effort, press Save; the provider
 line is read-only and derived from the chosen model. The “Hồ sơ chung”
 button returns to the shared files. There is no all-bot picker inside the
-content; selection lives in the sidebar (`?bot`). `?bot=ghost` stays on an
+content; selection lives on the bar (`?bot`). `?bot=ghost` stays on an
 honest unknown-bot view instead of showing another bot.
 `TWIN.md` keeps identity/persona/policy
 and carries no `model` key in canonical writes (old bots read both

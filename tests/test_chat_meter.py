@@ -5,7 +5,7 @@ meterText, lastTurnTools, #meter/#tool-meter) and shared/js/format.js were
 dropped in the UI rebuild. Their replacements:
   - dashboard/js/dashboard.js keeps page-local vi-VN formatters (fmtInt,
     fmtCost, share) for the /api/traces usage screen,
-  - share/sidebar.js fillDrawerContext renders the per-bot context meter
+  - share/team.js fillDrawerContext renders the per-bot context meter
     (.ctx-meter/.ctx-bar, bands mirroring context_budget.py) fed by
     share/data.js botContext()'s dm -> dm-operations fetch pair.
 This file pins the removal, evaluates the real formatters, exercises the

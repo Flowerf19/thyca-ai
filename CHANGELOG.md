@@ -3,6 +3,21 @@
 Thay đổi của Thyca cho người dùng: ngắn, dễ hiểu, nói về trải nghiệm dùng app.
 Không ghi nhật ký kỹ thuật (tên code, số test, trạng thái phát hành).
 
+## 0.90.0.dev0 — Development
+
+- Mười bot giờ là mười hành tinh mèo nhìn có chiều sâu, mỗi bạn có nét và biểu cảm riêng, thay cho bộ hình phẳng cũ.
+- Cả đội đứng trên một thanh ở đầu mọi trang. Bấm ai thì người đó to lên, những bạn khác quay sang nhìn.
+- Trang đổi màu theo bot bạn đang nói chuyện, cả ở giao diện sáng và tối.
+- Bấm lại bot đang chọn để xem nó diễn một cảnh ngắn. Khi rảnh, các bot tự trêu nhau; có việc thật là dừng ngay. Tắt được trong menu, mục "Diễn khi rảnh".
+- Nút "Đội" mở bảng có đủ bot và nhóm: ghim, xem thông tin, tạo nhóm mới.
+- Các trang, két bảo mật và nút giao diện tối nằm trong menu ở góc phải.
+- Trong nhóm, ai đang nói thì to nhất. Hai bot trao đổi riêng thì quay sang nhìn nhau.
+- Trên điện thoại, trượt ngón tay dọc thanh nhân vật rồi nhấc tay để mở bot ở dưới ngón tay.
+- Nhật ký, Hồ sơ, Provider và Sử dụng có bố cục mới, dễ đọc hơn trên màn hình nhỏ và khi chọn chữ lớn.
+- Biểu đồ Sử dụng dùng bộ màu mới, dễ phân biệt hơn.
+- Sửa lỗi thẻ xin duyệt có lúc vẫn hiện "đang chờ" dù bạn đã trả lời.
+- Các động tác vuốt ve và bộ dấu hiệu thiên văn cũ đã bỏ; 14 cảnh diễn mới thay cho chúng.
+
 ## 0.88.0.dev2 — Development
 
 - Thyca khởi động nhanh hơn khi có MCP server chậm hoặc treo; server lỗi không còn làm kẹt cả app.

@@ -76,7 +76,7 @@ html[data-theme="dark"] .theme-icon-sun{display:block}
 .field>span,.field>legend{color:var(--muted);font-size:var(--fs-xs)}
 .field input,.field select,.field textarea,.inline-field{width:100%;min-width:0;min-height:var(--control);padding:7px 12px;border:1.5px solid var(--edge);border-radius:12px;background:var(--raised);color:var(--ink);font-size:var(--fs-md);line-height:1.4}
 .field textarea{min-height:120px;resize:vertical;line-height:1.55}
-.field :is(input,select,textarea):focus,.inline-field:focus{outline:0;border-color:var(--name);box-shadow:0 0 0 3px var(--focus-ring)}
+.field :is(input,select,textarea):focus,.inline-field:focus{outline:2px solid transparent;border-color:var(--name);box-shadow:0 0 0 3px var(--focus-ring)}
 .secret-field{display:flex;min-height:var(--control);border:1.5px solid var(--edge);border-radius:12px;background:var(--raised)}
 .secret-field:focus-within{border-color:var(--name);box-shadow:0 0 0 3px var(--focus-ring)}
 .field .secret-field input{flex:1;min-height:0;border:0;background:none;box-shadow:none}

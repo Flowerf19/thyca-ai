@@ -834,7 +834,7 @@ def test_live_preview_groups_and_legacy_finish(node: str) -> None:
         liveCallStarted(b, { kind: 'tool', name: 'other', call_id: 'd1', conversation: 's-other' });
         const groups = livePreviewGroups(b, 's1');
         const preview = previewLine(b);
-        const extra = previewExtraCount(b);
+        const extra = livePreviewGroups(b, currentChatWindow()).extra;
         // One finish removes one colliding call; out-of-order second clears it.
         const ambiguous = liveCallFinished(b, 'c1');
         const r1 = liveCallFinished(b, 'c1', {kind: 'tool', conversation: 's1'});
@@ -961,7 +961,7 @@ def test_live_more_opens_separate_full_list(node: str) -> None:
         openLiveList('a');
         return { label: more.textContent, says: more.getAttribute('aria-label'), shown, closed: !$('.live-more'), back, empty: $$('#live-list-rows li').map(li => li.textContent), asked: ThycaRouter.dispatched.length };
     """)
-    assert out["label"] == "+1 việc" and out["says"] == "Xem toàn bộ việc đang chạy của Alpha"
+    assert out["label"] == "+1 việc" and out["says"] == "Xem toàn bộ 3 việc đang chạy của Alpha"
     assert out["shown"]["open"] is True and out["shown"]["sub"] == "Alpha · 3 nhóm việc"
     assert out["shown"]["rows"] == ["bash×2", "skill read", "edit"]
     assert out["back"] is True
@@ -980,7 +980,7 @@ def test_live_calls_never_cross_windows(node: str) -> None:
         currentConversation = 'dm:a';
         b.state = 'working';
         for (const name of ['secret', 'hidden', 'private']) liveCallStarted(b, { kind: 'tool', name, call_id: name, conversation: 'dm:other' });
-        const read = () => { updateCard(b); openLiveList('a'); return [previewLine(b), previewExtraCount(b), $('.info-label', $('#bot-a')).textContent, $$('.live-more').length, $$('#live-list-rows li').map(li => li.textContent)]; };
+        const read = () => { updateCard(b); openLiveList('a'); return [previewLine(b), livePreviewGroups(b, currentChatWindow()).extra, $('.info-label', $('#bot-a')).textContent, $$('.live-more').length, $$('#live-list-rows li').map(li => li.textContent)]; };
         const here = read();
         liveCallStarted(b, { kind: 'tool', name: 'bash', call_id: 'c1', conversation: 'dm:a' });
         const own = read();
@@ -2397,8 +2397,10 @@ def test_chat_css_transcript_composer_and_title_head() -> None:
     assert "height:100%" in scroll_rule and "overflow-y:auto" in scroll_rule
     low = css.split("@media(min-width:761px) and (max-height:600px)", 1)[1]
     assert ".composer{" in low and ".hello{" in low and "send-button" not in low
+    narrow = css.split("@container workspace (max-width:760px)", 1)[1].split("@media", 1)[0]
+    assert ".composer-team-hint{display:none}" in narrow and ".composer{" in narrow and "--perch" not in narrow
     phone = css.split("@media(max-width:760px)", 1)[1].split("@media", 1)[0]
-    assert ".composer-team-hint{display:none}" in phone and ".composer{" in phone
+    assert ":root{--perch:138px" in phone and ".chat-title-head{position:absolute" in phone, "the title moves to the bar with the frame"
     label = INDEX_HTML.read_text(encoding="utf-8").split('id="composer-label-text"', 1)[0].rsplit("<label", 1)[1]
     assert 'class="sr-only"' in label, "the composer keeps a label for screen readers"
 

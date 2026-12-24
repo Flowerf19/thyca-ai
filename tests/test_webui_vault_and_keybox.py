@@ -60,9 +60,18 @@ BROWSER_VAULT_E2E = r"""
     obj.browserErrors = window.__e2eErrors;
     document.body.dataset.sourceE2eResult = JSON.stringify(obj);
   };
+  const strokes = async (selector, ms = 700) => {
+    let count = 0;
+    const watch = new MutationObserver(list => { count += list.filter(({ target }) => target.closest('svg')).length; });
+    watch.observe(document.querySelector(selector), { subtree: true, childList: true, attributes: true });
+    await new Promise(r => setTimeout(r, ms));
+    watch.disconnect();
+    return count;
+  };
   (async () => {
     try {
       await wait(() => window.ThycaRouter?.setupState() === 'vault_locked' && !document.querySelector('#vault-unlock-gate').hidden, 'vault_locked');
+      await wait(() => !!document.querySelector('#vault-gate-mascot svg.planet25d'), 'gate_mascot');
       const gateInitial = {
         setup: window.ThycaRouter.setupState(),
         gateVisible: !document.querySelector('#vault-unlock-gate').hidden,
@@ -70,8 +79,7 @@ BROWSER_VAULT_E2E = r"""
         defaultHintText: (document.querySelector('#vault-default-hint')?.textContent || '').trim(),
         gateWarnBanners: document.querySelectorAll('#vault-unlock-gate .vault-banner-warn').length,
         hasLegacyWarning: !!document.querySelector('#vault-legacy-warning'),
-        motionPausedWhileLocked: typeof isSolarMotionPaused === 'function' ? isSolarMotionPaused() : null,
-        mascotVisible: !!document.querySelector('#vault-gate-mascot svg.solar-avatar'),
+        mascotVisible: document.querySelector('#vault-gate-mascot svg.planet25d').getBoundingClientRect().width > 100,
         chatHidden: document.querySelector('#chat-workspace').hidden,
         providerHidden: !document.querySelector('[data-page-workspace="provider"]') || document.querySelector('[data-page-workspace="provider"]').hidden,
       };
@@ -82,17 +90,13 @@ BROWSER_VAULT_E2E = r"""
       const themeRestored = document.documentElement.dataset.theme;
       const passEl = document.querySelector('#vault-passphrase');
       const revealBtn = document.querySelector('#vault-passphrase-toggle');
-      const origApply = window.SolarAvatarComposer.applyExpressionToSvg;
-      let mascotApplyDuringTyping = 0;
-      window.SolarAvatarComposer.applyExpressionToSvg = function (...args) {
-        mascotApplyDuringTyping += 1;
-        return origApply.apply(this, args);
-      };
+      const mascot = document.querySelector('#vault-gate-mascot');
+      const moods = [mascot.dataset.expression];
       for (const ch of ['t', 'h', 'y', 'c', 'a', '1']) {
         passEl.value += ch;
         passEl.dispatchEvent(new Event('input', { bubbles: true }));
+        if (mascot.dataset.expression !== moods.at(-1)) moods.push(mascot.dataset.expression);
       }
-      window.SolarAvatarComposer.applyExpressionToSvg = origApply;
       passEl.value = '';
       passEl.dispatchEvent(new Event('input', { bubbles: true }));
       revealBtn.click();
@@ -107,7 +111,6 @@ BROWSER_VAULT_E2E = r"""
       passEl.value = 'thyca';
       document.querySelector('#vault-unlock-form').requestSubmit();
       await wait(() => window.ThycaRouter?.setupState() === 'ready' && document.querySelector('#vault-unlock-gate').hidden, 'unlocked_ready');
-      const motionPausedAfterUnlock = typeof isSolarMotionPaused === 'function' ? isSolarMotionPaused() : null;
       const vaultBtnVisible = !document.querySelector('#vault-open-btn').hidden;
 
       await window.ThycaRouter.navigate('chat', { search: '?bot=thyca', hash: '' });
@@ -161,19 +164,26 @@ BROWSER_VAULT_E2E = r"""
       await window.ThycaRouter.navigate('profile', { search: '?bot=scout', hash: '' });
       await wait(() => document.querySelector('#bot-keys-body')?.textContent.includes('{{key:march7th/shared_api}}'), 'scout_shared_key');
       const scoutKeysText = document.querySelector('#bot-keys-body').textContent;
-      const scoutHasDeleteOnShared = !!document.querySelector('.bot-key-row.is-shared [data-delete-key]');
+      const scoutKeyRows = document.querySelectorAll('#bot-keys-body .bot-key-row').length;
+      const scoutHasDeleteOnShared = !!document.querySelector('#bot-keys-body [data-delete-key]');
       const mcpSecretLeakedInProfile = document.body.innerHTML.includes('tvly-e2e-secret-777');
 
+      window.ThycaShell.playScene('flare');
+      const strokesInScene = await strokes('#dock');
       document.querySelector('#vault-open-btn').click();
       await wait(() => document.querySelector('#vault-dialog').open, 'vault_dialog_open');
       document.querySelector('#vault-lock-now').click();
       await wait(() => window.ThycaRouter?.setupState() === 'vault_locked' && !document.querySelector('#vault-unlock-gate').hidden, 'relocked');
+      await new Promise(r => setTimeout(r, 200));
+      window.ThycaShell.playScene('flare');
+      const behindGate = { cats: document.querySelectorAll('#dock svg.planet25d').length, strokes: await strokes('#app'), mascot: await strokes('#vault-gate-mascot') };
 
       finish({
         passed: true,
         gateInitial,
-        mascotApplyDuringTyping,
-        motionPausedAfterUnlock,
+        moods,
+        strokesInScene,
+        behindGate,
         themeToggle: { before: themeBefore, after: themeAfterToggle, restored: themeRestored },
         revealToggle: { revealedType, maskedType },
         wrongErr,
@@ -185,6 +195,7 @@ BROWSER_VAULT_E2E = r"""
         marchKeysText,
         mcpText,
         scoutKeysText,
+        scoutKeyRows,
         scoutHasDeleteOnShared,
         mcpHasBundledText,
         mcpPendingHasHeaderBadge,
@@ -377,9 +388,10 @@ def test_webui_vault_gate_keybox_share_profile_and_lock_e2e(tmp_path: Path) -> N
         assert "thyca" in result["gateInitial"]["defaultHintText"]
         assert result["gateInitial"]["gateWarnBanners"] == 0
         assert result["gateInitial"]["hasLegacyWarning"] is False
-        assert result["gateInitial"]["motionPausedWhileLocked"] is True
-        assert result["mascotApplyDuringTyping"] == 1
-        assert result["motionPausedAfterUnlock"] is False
+        assert result["moods"] == ["idle", "offline"]
+        assert result["strokesInScene"] > 0
+        assert result["behindGate"]["cats"] == 3 and result["behindGate"]["strokes"] == 0
+        assert result["behindGate"]["mascot"] > 0
         assert result["gateInitial"]["mascotVisible"] is True
         assert result["gateInitial"]["chatHidden"] is True
         assert result["gateInitial"]["providerHidden"] is True
@@ -395,6 +407,7 @@ def test_webui_vault_gate_keybox_share_profile_and_lock_e2e(tmp_path: Path) -> N
         assert "{{key:discord_token}}" in result["marchKeysText"]
         assert "Đang chạy" in result["mcpText"]
         assert "{{key:march7th/shared_api}}" in result["scoutKeysText"]
+        assert "{{key:thyca/tavily_key}}" in result["scoutKeysText"] and result["scoutKeyRows"] == 2
         assert result["scoutHasDeleteOnShared"] is False
         assert result["mcpHasBundledText"] is True
         assert result["mcpPendingHasHeaderBadge"] is False

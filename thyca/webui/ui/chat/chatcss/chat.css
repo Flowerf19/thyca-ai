@@ -9,7 +9,7 @@
 .chat-workspace:not([data-kind="group"])>.chat-title-head>.icon-button{display:none}
 .chat-canvas{grid-row:2;min-height:0}
 .site-footer{grid-row:3}
-.conversation-scroll{height:100%;overflow-y:auto;overscroll-behavior:contain;scroll-padding:36px 0 24px;padding:26px var(--side) 136px;border-radius:inherit;outline-offset:-6px;-webkit-mask:linear-gradient(transparent 11px,black 34px,black calc(100% - 22px),transparent);mask:linear-gradient(transparent 11px,black 34px,black calc(100% - 22px),transparent)}
+.conversation-scroll{height:100%;overflow-y:auto;overscroll-behavior:contain;scroll-padding:36px 0 24px;padding:26px var(--side) calc(var(--perch)*.74);scrollbar-gutter:stable both-edges;border-radius:inherit;outline-offset:-6px;-webkit-mask:linear-gradient(transparent 11px,black 34px,black calc(100% - 22px),transparent);mask:linear-gradient(transparent 11px,black 34px,black calc(100% - 22px),transparent)}
 .conversation-scroll:has(.hello:not([hidden])){padding-bottom:26px}
 .conversation-content{min-height:100%;display:flex;flex-direction:column}
 .day-divider{align-self:center;max-width:58ch;margin:0 0 20px;color:var(--muted);font-size:var(--fs-xs);line-height:1.5;text-align:center;text-wrap:balance}
@@ -48,9 +48,9 @@
 .conversation-empty p{margin:8px 0 0;color:var(--muted)}
 
 .hello{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
-.hello-body{width:min(300px,64vw,31vh);margin-bottom:8px}
+.hello-body{width:min(300px,64cqi,31vh);margin-bottom:8px}
 .hello-body.is-group{display:flex;justify-content:center;align-items:flex-end;width:100%}
-.hello-body.is-group planet-cat{--cat:min(150px,24vw);margin:0 -10px}
+.hello-body.is-group planet-cat{--cat:min(150px,24cqi);margin:0 -10px}
 .hello h2{color:var(--name)}
 .hello p{max-width:46ch;margin:8px 0 0;color:var(--muted);text-wrap:balance}
 .hello .hello-state{color:var(--ink);font-size:var(--fs-sm)}
@@ -64,7 +64,7 @@
 .doing.is-on{opacity:1;transform:none}
 .to-bottom{position:absolute;z-index:2;right:14px;bottom:calc(100% + 14px);width:44px;height:44px;display:grid;place-items:center;padding:0;border:1px solid var(--edge);border-radius:50%;background:var(--raised);color:var(--name)}
 .composer{position:relative;z-index:1;padding:12px 12px 10px 18px;border:1.5px solid var(--edge);border-radius:20px;background:var(--raised);box-shadow:0 10px 28px -18px color-mix(in oklab,var(--name) 60%,transparent);transition:border-color var(--change)}
-.composer:focus-within{border-color:var(--name);box-shadow:0 0 0 3px var(--focus-ring)}
+.composer:focus-within{outline:2px solid transparent;border-color:var(--name);box-shadow:0 0 0 3px var(--focus-ring)}
 .composer textarea{display:block;width:100%;min-height:24px;max-height:150px;padding:0;border:0;outline:0;background:none;resize:none;line-height:1.5}
 .composer-toolbar{display:flex;align-items:center;gap:12px;margin-top:8px}
 .attach-button{display:inline-flex;align-items:center;gap:7px;min-height:44px;margin-left:-10px;padding:0 10px;border-radius:12px;color:var(--muted)}
@@ -144,20 +144,22 @@
 .message-footer button{min-width:44px;min-height:44px}
 .file-chip button{width:44px;height:44px}
 }
-@media(max-width:760px){
-:root{--perch:138px;--perch-left:-10px}
-.chat-title-head{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%)}
-.chat-title-head>.icon-button{display:none}
-.conversation-scroll{padding-top:20px;padding-bottom:104px}
+@container workspace (max-width:760px){
+.conversation-scroll{padding-top:20px;scrollbar-gutter:auto}
 .site-footer{margin:0 10px;padding-bottom:max(10px,env(safe-area-inset-bottom))}
 .to-bottom{right:6px;bottom:calc(100% + 10px)}
 .composer{padding:10px 10px 8px 14px;border-radius:18px}
 .composer-toolbar{margin-top:4px}
 .composer-team-hint{display:none}
 }
+@media(max-width:760px){
+:root{--perch:138px;--perch-left:-10px}
+.chat-title-head{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%)}
+.chat-title-head>.icon-button{display:none}
+}
 @media(min-width:761px) and (max-height:600px){
 :root{--perch:120px}
-.conversation-scroll{padding-top:18px;padding-bottom:92px}
+.conversation-scroll{padding-top:18px}
 .site-footer{padding-bottom:8px}
 .composer{padding:8px 8px 6px 14px}
 .composer-toolbar{margin-top:0}

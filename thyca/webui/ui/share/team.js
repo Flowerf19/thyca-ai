@@ -87,7 +87,6 @@ function pickBot(id) {
 function previewLine(b) {
   return livePreviewGroups(b, currentChatWindow()).shown.map(g => `${g.kind === 'skill' ? 'skill ' : ''}${g.name}${g.active > 1 ? ` ×${g.active}` : ''}`).join(', ');
 }
-const previewExtraCount = b => livePreviewGroups(b, currentChatWindow()).extra;
 function formatElapsed(sec) {
   const s = Math.max(0, Math.round(Number(sec) || 0));
   if (!s) return '';
@@ -124,8 +123,8 @@ const cardTools = (kind, label, pressed, fixed, info) => `<button type="button" 
 function pillMarkup(b, { group, exchange }) {
   if (group) return `<button type="button" class="card-pill away-pill" data-action="jump-group" data-group-id="${escapeHTML(group.id)}" aria-label="${escapeHTML('Mở nhóm ' + group.title)}">${escapeHTML(group.title)} ↗</button>`;
   if (exchange) return `<span class="card-pill peer-pill" data-dir="${exchange.dir}">${escapeHTML(exchange.pillText)}</span>`;
-  const extra = previewExtraCount(b);
-  return extra ? `<button type="button" class="card-pill live-more" data-action="live-more" aria-label="${escapeHTML(`Xem toàn bộ việc đang chạy của ${b.name}`)}">+${extra} việc</button>` : '';
+  const { extra, total } = livePreviewGroups(b, currentChatWindow());
+  return extra ? `<button type="button" class="card-pill live-more" data-action="live-more" aria-label="${escapeHTML(`Xem toàn bộ ${total} việc đang chạy của ${b.name}`)}">+${extra} việc</button>` : '';
 }
 function card(b) {
   const view = botView(b), selected = b.id === activeBot();

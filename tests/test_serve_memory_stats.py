@@ -87,12 +87,13 @@ def test_stats_json_and_static(tmp_path: Path) -> None:
         assert 'src="js/memories.js"' not in html
         assert 'src="../share/router.js"' in html
         assert "../share/shell.js" in html
-        assert "../share/sidebar.css" in html
+        assert "../share/dock.css" in html and "../share/team.css" in html
         assert "../share/app-shell.css" not in html
         assert 'class="session-item" type="button" data-view=' not in html
-        with urlopen(_url(httpd, "/ui/share/shell.js"), timeout=2) as response:
-            shell_js = response.read()
-        assert b'id="team-bot-list"' in shell_js
+        assert 'id="dock"' in html and 'id="team-bot-list"' in html
+        with urlopen(_url(httpd, "/ui/share/team.js"), timeout=2) as response:
+            assert "javascript" in response.headers.get_content_type()
+            assert b"$('#team-bot-list')" in response.read()
         with urlopen(_url(httpd, "/ui/memories/js/memories.js"), timeout=2) as response:
             assert "javascript" in response.headers.get_content_type()
             memory_js = response.read()
@@ -109,8 +110,9 @@ def test_stats_json_and_static(tmp_path: Path) -> None:
         assert 'id="memory-bot"' not in html and b'id="memory-bot"' not in memory_js
         assert 'id="memory-kind"' in html
         assert 'id="memory-use"' not in html and 'id="memory-reload"' not in html
-        assert 'id="memory-scope-card"' in html
-        assert b'mem-scope-clear' in memory_js
+        assert 'id="memory-scope"' in html
+        assert b"fillScope($('#memory-scope'), memState.scope)" in memory_js
+        assert b"if (e.target.closest('button')) selectBot('');" in memory_js
         assert b"'?bot=' + encodeURIComponent" in memory_js
         assert b'LEAF_PAGE = 60' in memory_js
         assert b'mem-pager' in memory_js
@@ -299,9 +301,13 @@ def test_default_webui_has_index() -> None:
         "ui/share/data.js",
         "ui/share/shell.js",
         "ui/share/shell-app.js",
-        "ui/share/sidebar.js",
+        "ui/share/dock.js",
+        "ui/share/team.js",
+        "ui/share/theme.js",
         "ui/share/util.js",
         "ui/share/avatars/avatars.js",
+        "ui/share/avatars/planet-cat.js",
+        "ui/share/avatars/planets/engine.js",
         "ui/share/avatars/idle.js",
         "ui/share/avatars/studio.js",
     ):
@@ -316,9 +322,9 @@ def test_default_webui_has_index() -> None:
 
 
 def test_profile_screen_renders_markdown() -> None:
-    """Hồ sơ is its own screen: one tab per relationship ("Bạn và <bot>") —
-    the shared tab renders the canonical files as markdown cards, other bots
-    a read-only TWIN.md card.
+    """Hồ sơ is its own screen: "Hồ sơ của <bot>" for one bot, "Hồ sơ chung"
+    for everyone — the shared side renders the canonical files as markdown
+    cards, a bot its settings and a read-only TWIN.md card.
 
     The root app serves the Chat document and mounts Profile into its retained
     workspace. The factory owns the tab/doc markup, markdown pipeline, and
@@ -326,7 +332,7 @@ def test_profile_screen_renders_markdown() -> None:
     script = (WEBUI / "ui" / "profile" / "js" / "profile.js").read_text(encoding="utf-8")
     css = (WEBUI / "ui" / "profile" / "profilecss" / "profile.css").read_text(encoding="utf-8")
     util = (WEBUI / "ui" / "share" / "util.js").read_text(encoding="utf-8")
-    shell_css = (WEBUI / "ui" / "share" / "app-shell.css").read_text(encoding="utf-8")
+    base_css = (WEBUI / "ui" / "share" / "base.css").read_text(encoding="utf-8")
     memories = (WEBUI / "ui" / "memories" / "js" / "memories.js").read_text(encoding="utf-8")
 
     assert "['profile', 'Hồ sơ', '../profile/index.html', 'nav-profile']" in util
@@ -334,15 +340,14 @@ def test_profile_screen_renders_markdown() -> None:
     assert 'src="../profile/js/profile.js"' in app
     assert "../share/shell.js" in app
     assert 'id="profile-root"' in app
-    assert "'Bạn và '" in script
+    assert "`Hồ sơ của ${b.name}`" in script and "'Hồ sơ chung'" in script
     assert "sharedBotId" not in script
-    assert "let selectedBot = '';" in script
     assert "state.tab" in script
     assert 'id="edit-dialog"' not in script
     assert 'id="profile-doc-tabs"' in script
-    assert "profile-section-grid" in script and "profile-bot-grid" in script
+    assert "profile-section-grid" in script and "profile-column" in script
     assert 'id="edit-form"' in script and 'id="edit-preview"' in script
-    assert ".profile-doc-tabs" in css and ".profile-section-grid" in css and ".profile-bot-grid" in css
+    assert ".profile-section-grid" in css and ".profile-bot{" in css
     assert ".profile-inline-editor" in css and "#edit-content" in css
     assert "../share/markdown.js" in app
     assert "window.formatMarkdown" in script
@@ -370,14 +375,14 @@ def test_profile_screen_renders_markdown() -> None:
     assert 'id="profile-content" aria-live' not in script
 
     assert "max-width: 75%;" not in css
-    assert ".page-status[hidden]" in shell_css
+    assert "\n[hidden]{display:none!important}" in base_css
     assert "node.hidden = !text" in script
 
     assert 'class="paper-card profile-doc"' in script
     assert 'data-edit="' in script
     assert ".profile-doc" in css
-    assert 'class="paper-card profile-bot"' in script
-    assert "profile-readonly" in script
+    assert 'class="profile-bot"' in script
+    assert '<h2 title="TWIN.md">Tính cách</h2>' in script and "Chỉ đọc. Bot tự cập nhật qua chat." in script
     assert "session-body" not in script
 
 
@@ -389,7 +394,7 @@ def test_index_html_parses() -> None:
     HTMLParser().feed(raw)
     for script in ("js/app.js", "js/chat.js", "js/data.js"):
         assert f'src="{script}"' in raw
-    for asset in ("../share/util.js", "../share/data.js", "../share/sidebar.css"):
+    for asset in ("../share/util.js", "../share/data.js", "../share/dock.css", "../share/team.css"):
         assert asset in raw
     for page in ("dashboard", "memories", "profile", "provider"):
         assert f'src="../{page}/js/{page}.js"' in raw, page

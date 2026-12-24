@@ -155,14 +155,16 @@
   }
 
   function moonFlex(s) {
-    const flexers = { earth: 'moonPride', mars: 'moonPride', saturn: 'cronians', uranus: 'uranians', neptune: 'neptunians', pluto: 'plutonians' };
+    const flexers = { earth: 'moonPride', mars: 'moonPride', saturn: 'cronians', uranus: 'uranians', neptune: 'neptunians', pluto: 'plutonians' }, flexing = (id) => s.has(id) && s.wears(id, ['moons']);
+    const boast = (when, id, line, life) => { if (flexing(id)) s.at(when, () => s.say(id, line, life)); };
     s.at(0, () => { s.mood('jupiter', 'smug'); s.effect('jupiter', 'galileans'); s.say('jupiter', 'Hơn 100 trăng nè!', 1.8); s.focus('jupiter'); });
-    Object.entries(flexers).filter(([id]) => s.has(id) && s.wears(id, ['moons'])).forEach(([id, orbits], i) => s.at(0.7 + i * 0.12, () => { s.mood(id, ['earth', 'pluto'].includes(id) ? 'excited' : 'smug'); s.effect(id, orbits); }));
-    s.at(0.9, () => { s.say('saturn', 'Ta hơn 280!', 1.6); s.say('earth', 'Một mà chất!', 1.6); });
-    s.at(1.9, () => s.say('neptune', 'Có bé chạy ngược!', 1.7));
+    Object.entries(flexers).filter(([id]) => flexing(id)).forEach(([id, orbits], i) => s.at(0.7 + i * 0.12, () => { s.mood(id, ['earth', 'pluto'].includes(id) ? 'excited' : 'smug'); s.effect(id, orbits); }));
+    boast(0.9, 'saturn', 'Ta hơn 280!', 1.6);
+    boast(0.9, 'earth', 'Một mà chất!', 1.6);
+    boast(1.9, 'neptune', 'Có bé chạy ngược!', 1.7);
     s.at(2.1, () => { s.mood('mercury', 'confused'); s.say('mercury', 'Không có trăng…', 1.7); s.focus('mercury'); s.mood('sun', 'confused'); });
     s.at(2.6, () => { s.mood('venus', 'angry'); s.effect('venus', 'fuming'); s.say('venus', 'Ai cần đâu!!', 1.8); s.shove('venus', 0, 90); });
-    s.at(3.4, () => s.say('pluto', 'Nhà có 5 bé!', 1.7));
+    boast(3.4, 'pluto', 'Nhà có 5 bé!', 1.7);
     s.at(3.8, () => { s.mood('mercury', 'angry'); s.effect('mercury', 'fuming'); });
     s.end(5.8);
     return 'Ai có mặt trăng thì khoe, ai không có thì dỗi.';

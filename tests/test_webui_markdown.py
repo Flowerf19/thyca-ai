@@ -2,18 +2,17 @@
 plus structure/behavior checks for the rebuilt pages that render it.
 
 The page scripts are classic scripts ('use strict', shared globals), so the
-behavior tests eval them in Node with a tiny auto-vivifying DOM stub instead
-of importing them."""
+behavior tests run them on the shared page runner instead of importing them."""
 from __future__ import annotations
 
 import json
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
-import pytest
-from test_team_frontend import _unit_factory_source
+from test_dashboard_journal import _eval_dash
+from test_team_frontend import _run
+from test_trace_journal import _eval_trace
 
 ROOT = Path(__file__).resolve().parents[1]
 WEBUI = ROOT / "thyca" / "webui"
@@ -26,7 +25,6 @@ CHAT_CSS = UI / "chat" / "chatcss" / "chat.css"
 DASH_JS = UI / "dashboard" / "js" / "dashboard.js"
 DASH_CSS = UI / "dashboard" / "dashboardcss" / "dashboard.css"
 TRACE_JS = UI / "trace" / "js" / "trace.js"
-MEM_JS = UI / "memories" / "js" / "memories.js"
 
 
 def _render(src: str) -> str:
@@ -114,124 +112,6 @@ def test_ui_classic_scripts_parse() -> None:
     assert result.stdout == "markdown-module-ok"
 
 
-_HARNESS = r"""
-import fs from 'node:fs';
-function makeEl(tag = 'div') {
-  return {
-    tag, attrs: {}, dataset: {}, listeners: {}, children: [],
-    style: {}, value: '', hidden: false, disabled: false, open: false,
-    _html: '', _text: '', _qs: new Map(),
-    setAttribute(k, v) { this.attrs[k] = String(v); },
-    getAttribute(k) { return this.attrs[k] ?? null; },
-    removeAttribute(k) { delete this.attrs[k]; },
-    addEventListener(t, fn) { (this.listeners[t] ??= []).push(fn); },
-    insertAdjacentHTML(_p, h) { this._html += h; },
-    append(...n) { this.children.push(...n); },
-    replaceChildren(...n) { this.children = [...n]; this._html = ''; },
-    showModal() { this.open = true; },
-    close() { this.open = false; },
-    focus() {},
-    querySelector(s) { if (!this._qs.has(s)) this._qs.set(s, makeEl()); return this._qs.get(s); },
-    querySelectorAll() { return []; },
-    closest() { return null; },
-    get options() { return this.children; },
-    get innerHTML() { return this._html; },
-    set innerHTML(v) { this._html = String(v); this.children = []; },
-    get textContent() { return this._text; },
-    set textContent(v) { this._text = String(v); this.children = []; },
-  };
-}
-const document = makeEl('document');
-document.body = makeEl('body');
-document.documentElement = makeEl('html');
-document.createElement = t => makeEl(t);
-document.createElementNS = (_n, t) => makeEl(t);
-
-const calls = { gets: [], posts: [], toasts: [], urls: [] };
-const hooks = {
-  getJson: async () => ({}),
-  postJson: async () => ({ ok: true }),
-};
-const ROSTER = [
-  { id: 'coder', name: 'Coder', role: 'dev', state: 'idle', palette: {} },
-  { id: 'researcher', name: 'Researcher', role: 'research', state: 'idle', palette: {} },
-];
-const deps = {
-  $: (s, root) => (root || document).querySelector(s),
-  $$: () => [],
-  document,
-  window: {},
-  location: { hash: '', search: '', pathname: '/index.html', href: '' },
-  history: { replaceState(_s, _t, u) { calls.urls.push(u); } },
-  addEventListener() {},
-  matchMedia: () => ({ matches: false, addEventListener() {} }),
-  localStorage: { getItem: () => null, setItem() {} },
-  bots: ROSTER,
-  groups: [],
-  /* Sidebar globals page scripts may drive (memories re-renders the roster
-     and marks the scoped card on selectBot). */
-  selectedBot: '',
-  renderTeam() {},
-  dmKey: botId => 'dm:' + botId,
-  groupKey: groupId => 'group:' + groupId,
-  convParts: key => {
-    const text = String(key || '');
-    if (text.startsWith('dm:')) return { kind: 'dm', bot_id: text.slice(3) };
-    if (text.startsWith('group:')) return { kind: 'group', group_id: text.slice(6) };
-    return null;
-  },
-  getBot: id => ROSTER.find(b => b.id === id) || null,
-  states: { idle: ['idle', 'Rảnh'] },
-  avatar: () => '',
-  paletteStyle: () => '',
-  icon: () => '',
-  escapeHTML: s => String(s)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;').replace(/'/g, '&#39;'),
-  getJson: async (u, o) => { calls.gets.push(u); return hooks.getJson(u, o); },
-  postJson: async (u, b) => { calls.posts.push({ url: u, body: b }); return hooks.postJson(u, b); },
-  toast: t => calls.toasts.push(t),
-  confirm: () => true,
-  bootShell: async () => {},
-};
-const ctx = { root: document, route: { page: 'dashboard', search: deps.location.search, hash: deps.location.hash }, shellReady: deps.bootShell(), $: (s) => s === '.workspace' ? document : deps.$(s, document), $$: (s) => deps.$$(s, document), navigate(page, parts = {}) { this.route = { page, search: '', hash: '', ...parts }; }, updateRoute(parts) { Object.assign(this.route, parts); calls.urls.push({ ...this.route }); }, highlightBot() {}, renderTeam() {}, isActive: () => true, onRoute: () => () => {} };
-deps.ctx = ctx;
-const settle = async () => { for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r)); };
-const fire = (el, type, event = {}) => {
-  event.preventDefault ??= () => {};
-  for (const fn of el.listeners[type] ?? []) fn(event);
-};
-"""
-
-
-def _node() -> str:
-    binary = shutil.which("node")
-    if not binary:
-        pytest.skip("node not installed")
-    return binary
-
-
-def _run_page(page_js: Path, ret: str, scenario: str, setup: str = "") -> dict:
-    source = page_js.read_text(encoding="utf-8")
-    if page_js in (DASH_JS, TRACE_JS, MEM_JS):
-        source = _unit_factory_source(page_js, source)
-    script = (
-        _HARNESS
-        + setup
-        + f"\nctx.route.page = {json.dumps(page_js.parent.parent.name)};\nconst source = {json.dumps(source)};\n"
-        + f"const page = new Function(...Object.keys(deps), source + {json.dumps(ret)})"
-          "(...Object.values(deps));\n"
-        + "if (globalThis.__controller?.ready) await globalThis.__controller.ready;\n"
-        + scenario
-        + "\n"
-    )
-    result = subprocess.run(
-        [_node(), "--input-type=module", "-e", script],
-        cwd=ROOT, check=True, capture_output=True, text=True, timeout=15,
-    )
-    return json.loads(result.stdout)
-
-
 _DASH_SETUP = r"""
 const STATS = {
   totals: { requests: 12, tool_calls: 3, prompt_tokens: 1000, cached_tokens: 100,
@@ -263,58 +143,34 @@ const TRACES = { traces: [{
     model: 'mid-model', requests: 2, tool_calls: 1, total_tokens: 300,
     cost_usd: 0.05, latency_ms: 900,
   }], total: 1 };
-hooks.getJson = async url => {
-  if (url.startsWith('/api/traces/stats')) return STATS;
-  if (url.startsWith('/api/traces')) return TRACES;
-  return {};
-};
+team = [{ id: 'coder', name: 'Coder', role: 'dev' }, { id: 'researcher', name: 'Researcher', role: 'research' }];
+answer = url => (url.startsWith('/api/traces/stats') ? STATS : TRACES);
 """
 
-_DASH_RET = """; return {
-  get statsData() { return statsData; },
-  get dayMetric() { return dayMetric; },
-  setDayMetric, setUsageGroup, setCostGroup,
-  renderStats, renderDayChart, renderCostChart, renderTraceTable,
-  setRange(from, to) { rangeFrom = from; rangeTo = to; },
-  fmtCost, fmtInt, fmtDur, traceState, loadTraces, dayColumns,
-};"""
-
-_DASH_SCENARIO = r"""
-await settle();
-page.setRange('2026-09-14', '2026-09-15');
-page.setUsageGroup('model');
-const modelLegend = document.querySelector('#usage-chart-legend').innerHTML;
-page.setUsageGroup('bot');
-const botLegend = document.querySelector('#usage-chart-legend').innerHTML;
-page.setDayMetric('requests');
-page.renderCostChart();
-const chartDay = document.querySelector('#chart-day').innerHTML;
-const chartCost = document.querySelector('#chart-cost').innerHTML;
-const costLegend = document.querySelector('#cost-chart-legend').innerHTML;
-page.setRange('2026-09-14', '2026-09-14');
-page.renderDayChart();
-const chartHour = document.querySelector('#chart-day').innerHTML;
-console.log(JSON.stringify({
-  usageTotal: document.querySelector('#usage-chart-total').textContent,
-  costTotal: document.querySelector('#cost-chart-total').textContent,
-  modelLegend,
-  botLegend,
-  costLegend,
-  chartDay,
-  chartCost,
-  chartHour,
-  traceRows: document.querySelector('#trace-conversations').innerHTML,
-  filterModel: document.querySelector('#filter-model').children.map(o => o.textContent),
-  gets: calls.gets,
-}));
-"""
-
-
-def test_dashboard_renders_stats_models_and_paged_rows() -> None:
+def test_dashboard_renders_stats_models_and_paged_rows(node: str) -> None:
     """Usage renders unified stacked charts with model/bot legends, auto-switches
     to 24-hour bars on a 1-day range, keeps unpriced models as '—' in Cost,
     and renders flat paged Trace rows."""
-    out = _run_page(DASH_JS, _DASH_RET, _DASH_SCENARIO, _DASH_SETUP)
+    out = _eval_dash(node, """
+        rangeFrom = '2026-09-14'; rangeTo = '2026-09-15';
+        const legend = () => $('#usage-chart-legend').innerHTML;
+        setUsageGroup('model');
+        const modelLegend = legend();
+        setUsageGroup('bot');
+        const botLegend = legend();
+        setDayMetric('requests');
+        renderCostChart();
+        const chartDay = $('#chart-day').innerHTML;
+        rangeTo = '2026-09-14';
+        const chartCost = $('#chart-cost').innerHTML, costLegend = $('#cost-chart-legend').innerHTML;
+        renderDayChart();
+        return {
+            usageTotal: $('#usage-chart-total').textContent, costTotal: $('#cost-chart-total').textContent,
+            modelLegend, botLegend, costLegend, chartDay, chartCost, chartHour: $('#chart-day').innerHTML,
+            traceRows: $('#trace-conversations').innerHTML,
+            filterModel: $$('#filter-model option').map(option => option.textContent), gets: asked,
+        };
+    """, _DASH_SETUP)
 
     assert out["usageTotal"] != "—"
     assert out["costTotal"] == "$1.23"
@@ -374,7 +230,7 @@ def test_dashboard_page_structure() -> None:
     assert dash_tpl.index('id="chart-cost"') < dash_tpl.index('id="cost-chart-footer"')
     assert all(dash_tpl.count(f'data-usage-view="{view}"') == 1 for view in ("usage", "cost", "trace"))
     assert "dc-col" in js and "dc-bar" in js and "dc-seg-series" in js
-    assert ".day-chart" in css and ".dc-bar" in css and ".chart-legend" in css and ".chart-mode-select" in css and ".chart-footer" in css
+    assert ".day-chart" in css and ".dc-bar" in css and ".chart-legend" in css and ".chart-footer" in css
 
     assert 'id="filter-model"' in dash_tpl and 'id="filter-status"' in dash_tpl
     assert "q.set('offset', offset)" in js
@@ -383,20 +239,17 @@ def test_dashboard_page_structure() -> None:
     assert "#trace-more').onclick" in js and "loadTraces(false)" in js
 
 
+def _block(css: str, selector: str) -> str:
+    match = re.search(r"(?m)^" + re.escape(selector) + r"\s*\{([^}]*)\}", css)
+    assert match, selector
+    return match.group(1)
+
+
 def re_block(css: str, selector: str, *needles: str) -> bool:
-    match = re.search(re.escape(selector) + r"\s*\{([^}]*)\}", css)
-    return bool(match) and all(n in match.group(1) for n in needles)
+    return all(n in _block(css, selector) for n in needles)
 
 
 _TRACE_SETUP = r"""
-const TRACES = { traces: [
-    { kind: 'dm', turn_index: 0, title: 'Phiên A',
-      started_at: '2026-09-14T10:00:00Z', status: 'completed', bot_id: 'coder',
-      model: 'mid-model', total_tokens: 120, cost_usd: 0.02, latency_ms: 600 },
-    { kind: 'dm', turn_index: 1, title: 'Phiên A',
-      started_at: '2026-09-14T10:05:00Z', status: 'completed', bot_id: 'coder',
-      model: 'mid-model', total_tokens: 140, cost_usd: 0.01, latency_ms: 900 },
-  ], total: 2 };
 const TURN = {
   kind: 'dm', turn_index: 1, title: 'Phiên A', bot_id: 'coder',
   model: 'mid-model', requests: 2, rounds: 1, tool_calls: 1,
@@ -415,27 +268,17 @@ const TURN = {
       ts: '2026-09-14T10:05:02Z', meta: {} },
   ],
 };
-hooks.getJson = async url => {
-  if (url.startsWith('/api/traces/')) return TURN;
-  if (url.startsWith('/api/traces')) return TRACES;
-  return {};
-};
-deps.window.formatMarkdown = s => '<md>' + s + '</md>';
-"""
-
-_TRACE_RET = "; return { render: detail => window.ThycaTraceDetail.render(detail) };"
-
-_TRACE_SCENARIO = r"""
-console.log(JSON.stringify({ detailHtml: page.render(TURN) }));
+globalThis.TURN = TURN;
+team = [{ id: 'coder', name: 'Coder', role: 'dev' }];
+window.formatMarkdown = s => '<md>' + s + '</md>';
 """
 
 
-def test_trace_detail_renderer_renders_turn_content() -> None:
+def test_trace_detail_renderer_renders_turn_content(node: str) -> None:
     """The retained detail renderer preserves markdown and numbered tool
     steps without owning a route, list, or API request."""
-    out = _run_page(TRACE_JS, _TRACE_RET, _TRACE_SCENARIO, _TRACE_SETUP)
-    detail = out["detailHtml"]
-    assert "tl-detail-head" in detail
+    detail = _eval_trace(node, "return ThycaTraceDetail.render(TURN);", _TRACE_SETUP)
+    assert "tl-detail-line" in detail and "Lượt #1" in detail
     assert "Coder" in detail
     assert "tl-body markdown-body" in detail
     assert "<md>**Chào** bạn</md>" in detail
@@ -461,20 +304,17 @@ def test_trace_page_structure() -> None:
     assert "contentHtml(m.content)" in js
     assert "tl-body markdown-body" in js
     dashboard_css = DASH_CSS.read_text(encoding="utf-8")
-    assert ".dashboard-shell .tl-detail-head" in dashboard_css
 
-    for sel, needles in (
-        (".dashboard-shell .tl-user", ("border-radius:14px 14px 3px 14px", "background:var(--surface-pill)")),
-        (".message-user", ("border-radius:14px 14px 3px 14px", "background:var(--surface-pill)")),
-        (".dashboard-shell .tl-byline", ("var(--bot-ink,var(--forest))", "var(--serif)")),
-        (".message-byline", ("color:var(--heading)", "var(--sans)")),
-        (".dashboard-shell .tl-body", ("var(--serif)", "color:var(--ink-body)")),
-        (".live-copy", ("var(--sans)", "color:var(--ink-body)")),
+    for replayed, spoken, needles in (
+        (".tl-user", ".message-user", ("border-radius:18px 18px 5px 18px", "background:var(--bubble)", "padding:11px 16px 8px")),
+        (".tl-byline", ".message-byline", ("color:var(--name)", "font-weight:600")),
     ):
-        sheet = dashboard_css if sel.startswith(".dashboard-shell") else chat
-        assert re_block(sheet, sel, *needles), sel
-    assert "ui-monospace" in re.search(
-        r"\.dashboard-shell \.tl-code\s*\{([^}]*)\}", dashboard_css).group(1)
+        assert re_block(dashboard_css, replayed, *needles), replayed
+        assert re_block(chat, spoken, *needles), spoken
+    for sheet, words in ((dashboard_css, ".tl-body"), (chat, ".live-copy")):
+        assert "font-family" not in _block(sheet, words) and "color" not in _block(sheet, words), words
+    assert "var(--mono)" in _block(dashboard_css, ".tl-code")
+    assert "ui-monospace" in _block((UI / "share" / "base.css").read_text(encoding="utf-8"), ":root")
 
 
 _MEM_SETUP = r"""
@@ -493,34 +333,23 @@ const STATS = {
       get_count: 0, search_count: 2, bots: ['researcher'] },
   ],
 };
-hooks.getJson = async url => (url === '/api/memory/stats' ? STATS : {});
+installFetch(url => ({ '/api/memory/stats': STATS, '/api/bots': { bots: [{ id: 'coder', name: 'Coder' }, { id: 'researcher', name: 'Researcher' }] } }[url] ?? {}));
 """
 
-_MEM_RET = """; return {
-  memState, loadStats, renderAll, renderLeaves, filteredLeaves,
-  splitHeading, dayLabel,
-};"""
-
-_MEM_SCENARIO = r"""
-await settle();
-const leavesHtml = document.querySelector('#memory-leaves').innerHTML;
-const count = document.querySelector('#memory-count').textContent;
-fire(document.querySelector('#memory-search'), 'input', { target: { value: 'hai' } });
-console.log(JSON.stringify({
-  stats: document.querySelector('#memory-stats').innerHTML,
-  count,
-  countAfter: document.querySelector('#memory-count').textContent,
-  leavesHtml,
-  filteredHtml: document.querySelector('#memory-leaves').innerHTML,
-}));
-"""
-
-
-def test_memories_groups_leaves_by_day_and_filters() -> None:
+def test_memories_groups_leaves_by_day_and_filters(node: str) -> None:
     """The leaf list replaces the old view picker: payload order is kept
     inside day groups sorted newest-first, and the toolbar search filters
     across title/snippet/conversation instead of re-sorting."""
-    out = _run_page(MEM_JS, _MEM_RET, _MEM_SCENARIO, _MEM_SETUP)
+    out = _run(node, """
+        await __controller.ready; await tick();
+        const leavesHtml = $('#memory-leaves').innerHTML, count = $('#memory-count').textContent;
+        $('#memory-search').value = 'hai';
+        $('#memory-search').fire('input');
+        return {
+            stats: $('#memory-stats').innerHTML, count, countAfter: $('#memory-count').textContent,
+            leavesHtml, filteredHtml: $('#memory-leaves').innerHTML,
+        };
+    """, via="memories", setup=_MEM_SETUP)
 
     assert "Tất cả" in out["stats"]
     assert out["count"] == "3 lá"
@@ -541,34 +370,20 @@ def test_memories_groups_leaves_by_day_and_filters() -> None:
     assert out["countAfter"] == "1/3 lá"
 
 
-def test_shared_sidebar_renders_team_and_groups() -> None:
-    """The shared sidebar lists the roster as bot cards on every page; the
-    "Hội thoại chung" group section now only ships in chat's static markup,
-    so sidebar.js guards its #group-list lookups. Card actions still
-    delegate to the page's selectBot/loadConversation, whose shared defaults
-    route back into the chat page."""
-    sidebar = (UI / "share" / "sidebar.js").read_text(encoding="utf-8")
-    shell = (UI / "share" / "shell.js").read_text(encoding="utf-8")
-    shell_app = (UI / "share" / "shell-app.js").read_text(encoding="utf-8")
-
-    chat = (UI / "chat" / "index.html").read_text(encoding="utf-8")
-
-    assert 'id="team-bot-list"' in shell
-    assert "sidebarEntries()" in sidebar
-    assert "bot-card" in sidebar
-
-    assert 'id="group-list"' not in shell
-    assert "groups.map(group=>" in sidebar
-    assert "group-card" in sidebar
-    assert 'id="group-list"' not in chat
-    assert 'id="team-shared-create"' in chat
-    assert 'id="team-shared-create"' in shell
-    assert "if(teamSharedCreate)" in sidebar
-
-    assert "$('#team-bot-list')?.addEventListener('click'" in sidebar
-    assert "$('#team-bot-list-right')?.addEventListener('click'" in sidebar
-    assert "[data-group]" in sidebar
-    assert "selectBot(b.id)" in sidebar
-    assert "loadConversation(groupKey(g.id)" in sidebar
-    assert "ThycaRouter.dispatch('selectBot', id)" in shell_app
-    assert "ThycaRouter.dispatch('loadConversation', id, botId)" in shell_app
+def test_team_panel_lists_bots_and_groups_on_every_page(node: str) -> None:
+    """The one team panel holds the roster as bot cards and the shared
+    conversations as group cards, whichever page is open. Card actions go
+    through the router, which leads back into the chat page where needed."""
+    out = _run(node, """
+        bots.length = 0;
+        bots.push(...roster([{ id: 'coder', name: 'Coder' }]));
+        groups.push({ id: 'g1', title: 'Nhóm A', subtitle: '1 người bạn', bots: ['coder'] });
+        renderTeam();
+        $('#team-bot-list [data-action="select"]').click();
+        $('#team-bot-list [data-action="group-open"]').click();
+        return { page: ThycaRouter.page, panel: $('#team-bot-list').closest('dialog').id, cards: $$('#team-bot-list .bot-card').map(card => card.className), create: Boolean($('#team-shared-create')), asked: ThycaRouter.dispatched };
+    """, via="dashboard")
+    assert out == {
+        "page": "dashboard", "panel": "team-dialog", "cards": ["bot-card", "bot-card group-card chat-only"], "create": True,
+        "asked": [["selectBot", "coder"], ["loadConversation", "group:g1", "coder"]],
+    }

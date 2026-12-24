@@ -1322,9 +1322,9 @@ def test_stream_sentinel_without_terminal_writes_fallback_failure(
 
 
 def test_chat_nav_opens_new_conversation() -> None:
-    """The + button only opens the group picker — a conversation is POSTed when the
-    dialog submits, and DM conversations are find-or-create through the bot."""
-    sidebar = (WEBUI / "ui" / "share" / "sidebar.js").read_text(encoding="utf-8")
+    """The "Nhóm mới" button only opens the group picker — a conversation is POSTed when
+    the dialog submits, and DM conversations are find-or-create through the bot."""
+    team = (WEBUI / "ui" / "share" / "team.js").read_text(encoding="utf-8")
     chat = (WEBUI / "ui" / "chat" / "js" / "chat.js").read_text(encoding="utf-8")
     html = (WEBUI / "ui" / "chat" / "index.html").read_text(encoding="utf-8")
 
@@ -1333,14 +1333,17 @@ def test_chat_nav_opens_new_conversation() -> None:
     assert 'id="message-list"' in html
     assert 'id="composer"' in html
 
-    assert "const teamSharedCreate=$('#team-shared-create');" in sidebar
-    open_body = sidebar[sidebar.index("teamSharedCreate.onclick"):]
-    open_body = open_body[: open_body.index("\n")]
+    def body_of(name: str) -> str:
+        body = team[team.index(name):]
+        return body[: body.index("\n}")]
+
+    assert "$('#team-shared-create').addEventListener('click', openGroupForm);" in team
+    assert "$('#group-form').addEventListener('submit', createGroup);" in team
+    open_body = body_of("function openGroupForm()")
     assert "$('#group-dialog').showModal()" in open_body
-    assert "getJson" not in open_body
-    form_body = sidebar[sidebar.index("$('#group-form').onsubmit"):]
-    assert "'/api/groups'" in form_body
-    assert "method:'POST'" in form_body
+    assert "getJson" not in open_body and "postJson" not in open_body
+    form_body = body_of("async function createGroup(e)")
+    assert "postJson('/api/groups'" in form_body
     assert "loadConversation(groupKey(detail.group_id)" in form_body
     assert "/api/bots/${encodeURIComponent(id)}/dm" in chat
 
@@ -1524,48 +1527,27 @@ def test_compact_over_http(tmp_path: Path) -> None:
 
 
 def test_chat_mobile_pick_pattern() -> None:
-    """On mobile the bot/conversation list is an off-canvas overlay, not a separate
-    pick screen: `.mobile-open` slides it in over the content, the backdrop
-    or Esc closes it, and loading a conversation closes it too — the same shared
-    wiring every page gets from share/shell-app.js. The unified header
-    #sidebar-toggle (.menu-button) opens the drawer on mobile and toggles
-    the desktop rail on wider screens."""
+    """Phones and desktops share one way to pick: the bots stand on the bar, the
+    full list is the team dialog behind "Đội", and the pages sit in the menu
+    popover. Nothing slides over the content, so there is no drawer to open or
+    to forget open, and picking from the dialog closes it."""
     html = (WEBUI / "ui" / "chat" / "index.html").read_text(encoding="utf-8")
-    chat = (WEBUI / "ui" / "chat" / "js" / "chat.js").read_text(encoding="utf-8")
-    shell_app = (WEBUI / "ui" / "share" / "shell-app.js").read_text(encoding="utf-8")
-    sidebar_css = (WEBUI / "ui" / "share" / "sidebar.css").read_text(encoding="utf-8")
+    team = (WEBUI / "ui" / "share" / "team.js").read_text(encoding="utf-8")
     base_css = (WEBUI / "ui" / "share" / "base.css").read_text(encoding="utf-8")
+    dock_css = (WEBUI / "ui" / "share" / "dock.css").read_text(encoding="utf-8")
 
-    assert 'class="sidebar" id="chat-sidebar"' in html
-    assert 'class="nav-sidebar" id="nav-sidebar"' in html
-    assert 'id="mobile-overlay"' in html
-    assert 'class="icon-button nav-toggle" id="nav-toggle"' in html
-    assert 'aria-controls="nav-sidebar"' in html
-    assert 'class="icon-button menu-button" id="sidebar-toggle"' in html
-    assert 'aria-controls="chat-sidebar"' in html
-    assert 'mobile-page-nav' not in html
-    assert 'class="sidebar-footer"' in html
-    assert 'class="splitter"' not in html
-    assert 'id="page-menu-toggle"' not in html
-    assert ".menu-button{display:none}" not in base_css
-    assert ".menu-button{display:inline-flex" in base_css
-    assert ".nav-sidebar.mobile-open" in base_css
-    assert "screen-shell" not in html
-    assert "max-width:850px" in sidebar_css
-    assert ".sidebar.mobile-open" in sidebar_css
-    assert "function openNavMobile" in shell_app
-    assert "function closeNavMobile" in shell_app
-    assert "function openMobile" in shell_app
-    assert "function closeMobile" in shell_app
-    assert "mobile-open" in shell_app
-    assert "$('#mobile-overlay').onclick" in shell_app and "closeMobile()" in shell_app
-    assert "$('.menu-button')" in shell_app
-    assert "$('.menu-button')?.setAttribute" in shell_app
-    assert "matchMedia('(max-width:850px)')" in shell_app
-    load_conversation = chat[chat.index("async function loadConversation") : chat.index("async function selectBot")]
-    assert "closeMobile()" in load_conversation
-    assert "pick-shell" not in html + chat + shell_app
-    assert "is-picking" not in html + chat + shell_app
+    assert '<nav class="dock" id="dock" aria-label="Bot trong đội">' in html
+    assert 'id="team-open" type="button" aria-haspopup="dialog"' in html
+    assert '<dialog class="screen-dialog team" id="team-dialog"' in html
+    assert 'id="menu-open" type="button" popovertarget="menu"' in html
+    assert '<div class="menu" id="menu" popover>' in html
+    assert '<nav class="page-links" id="page-links"' in html
+    assert "const leave = go => { $('#team-dialog').close(); go(); };" in team
+    assert ".tool{min-width:44px;height:44px;" in base_css
+    assert "@media(pointer:coarse){:root{--control:44px}}" in base_css
+    assert "@media(max-width:760px){" in dock_css
+    for gone in ("mobile-page-nav", 'class="splitter"', 'id="page-menu-toggle"', "screen-shell", "pick-shell", "is-picking"):
+        assert gone not in html, gone
 
 
 def test_retry_hook_emits_llm_retry_events(tmp_path: Path) -> None:

@@ -22,8 +22,8 @@ CHAT_JS = UI / "chat" / "js" / "chat.js"
 APP_JS = UI / "chat" / "js" / "app.js"
 DATA_JS = UI / "chat" / "js" / "data.js"
 SHARED_DATA_JS = UI / "share" / "data.js"
-SIDEBAR_JS = UI / "share" / "sidebar.js"
-SIDEBAR_CSS = UI / "share" / "sidebar.css"
+TEAM_JS = UI / "share" / "team.js"
+TEAM_CSS = UI / "share" / "team.css"
 BASE_CSS = UI / "share" / "base.css"
 CHAT_CSS = UI / "chat" / "chatcss" / "chat.css"
 DASH_JS = UI / "dashboard" / "js" / "dashboard.js"
@@ -32,14 +32,14 @@ INDEX_HTML = UI / "chat" / "index.html"
 
 def _sources() -> dict[str, str]:
     return {
-        "sidebar.js": SIDEBAR_JS.read_text(encoding="utf-8"),
+        "team.js": TEAM_JS.read_text(encoding="utf-8"),
         "chat.js": CHAT_JS.read_text(encoding="utf-8"),
         "app.js": APP_JS.read_text(encoding="utf-8"),
         "chat/data.js": DATA_JS.read_text(encoding="utf-8"),
         "share/data.js": SHARED_DATA_JS.read_text(encoding="utf-8"),
         "index.html": INDEX_HTML.read_text(encoding="utf-8"),
         "chat.css": CHAT_CSS.read_text(encoding="utf-8"),
-        "sidebar.css": SIDEBAR_CSS.read_text(encoding="utf-8"),
+        "team.css": TEAM_CSS.read_text(encoding="utf-8"),
         "base.css": BASE_CSS.read_text(encoding="utf-8"),
         "dashboard.js": DASH_JS.read_text(encoding="utf-8"),
     }
@@ -76,7 +76,24 @@ def test_retired_team_and_kit_anatomy_is_gone() -> None:
     for marker in banned:
         assert marker not in visible, marker
     assert "team-bot-flap" not in _sources()["chat.css"]
-    assert ".conversation-action" not in _sources()["sidebar.css"]
+    assert ".conversation-action" not in _sources()["team.css"]
+
+
+def test_retired_drawer_and_flat_avatars_are_gone() -> None:
+    """The bar, the team dialog and the 2.5D planets replaced the two bot wings,
+    the page drawer and the flat avatars: no file, class or global of theirs is left."""
+    for rel in ("share/sidebar.js", "share/sidebar.css", "share/avatars/solar"):
+        assert not (UI / rel).exists(), rel
+    blob = "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in sorted(UI.rglob("*"))
+        if path.is_file() and path.suffix in {".js", ".css", ".html"} and "vendor" not in path.parts
+    )
+    for marker in ("chat-sidebar", "nav-sidebar", "sidebar-toggle", "sidebar-footer", "nav-toggle",
+                   "mobile-overlay", "mobile-open", "menu-button", "header-status-label", "team-bot-list-right",
+                   "task-pocket", "solar-avatar", "SolarAvatar", "SolarExpressions", "triggerComic", "triggerA2A",
+                   "isSolarMotionPaused", "ThycaGroupSpeaker"):
+        assert marker not in blob, marker
 
 
 def test_superseded_tool_and_journal_shapes_are_gone() -> None:

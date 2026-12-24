@@ -38,7 +38,7 @@
 #section-edit-body,#edit-content,#bot-mcp-env{font-family:var(--mono);font-size:var(--fs-sm);line-height:1.6;white-space:pre-wrap}
 .profile-editor-panes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 #edit-content{display:block;width:100%;height:100%;min-height:min(560px,56dvh);padding:14px 16px;border:1.5px solid var(--edge);border-radius:14px;background:var(--sheet);resize:vertical}
-#edit-content:focus{outline:0;border-color:var(--name);box-shadow:0 0 0 3px var(--focus-ring)}
+#edit-content:focus{outline:2px solid transparent;border-color:var(--name);box-shadow:0 0 0 3px var(--focus-ring)}
 .profile-editor-preview{min-height:min(560px,56dvh);max-height:72dvh;padding:12px 18px;overflow:auto;border:1px solid var(--line);border-radius:14px}
 .profile-inline-editor:not([data-mode="split"]) .profile-editor-panes{grid-template-columns:minmax(0,1fr)}
 .profile-inline-editor[data-mode="write"] .profile-editor-preview,.profile-inline-editor[data-mode="preview"] .profile-editor-write{display:none}

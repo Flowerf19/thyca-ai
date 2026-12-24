@@ -23,7 +23,7 @@ _TUI_TAIL = """return {
   handleStreamEvent, sendTurn, cancelTurn, finishTurn, renderTranscript,
   setState, updateCard, card, normalizeBot, getBot, refreshConversations,
   loadConversation, followRunningTurn, readNdjson, busy, runs, bots, groups,
-  previewLine, previewExtraCount, livePreviewGroups, openLiveList,
+  previewLine, livePreviewGroups, openLiveList,
   get currentConversation() { return currentConversation; },
   set currentConversation(v) { currentConversation = v; },
   get selectedBot() { return selectedBot; },
@@ -45,7 +45,7 @@ ui.selectedBot = 'thyca';
 ui.currentConversation = 's1';
 globalThis.fetch = async () => { throw new Error('unstubbed fetch'); };
 
-const cardLabel = () => doc.querySelector('#bot-thyca .header-status-label').textContent;
+const cardLabel = () => doc.querySelector('#bot-thyca .info-label').textContent;
 const callSnapshot = () => b.liveCalls.map(f => ({
   kind: f.kind, name: f.name, call_id: f.call_id, invocation_id: f.invocation_id,
 }));
@@ -106,7 +106,7 @@ result.livePreview = {
   calls: callSnapshot(),
   groups: { shown: groups.shown.map(g => [g.kind, g.name, g.active]), extra: groups.extra, total: groups.total },
   preview: ui.previewLine(b),
-  extraCount: ui.previewExtraCount(b),
+  extraCount: groups.extra,
   moreText: moreButton?.textContent ?? null,
   moreLabel: moreButton?.getAttribute('aria-label') ?? null,
   acceptedReplayPreservedCalls: JSON.stringify(beforeAcceptedReplay) === JSON.stringify(afterAcceptedReplay),
@@ -217,7 +217,7 @@ def test_live_tool_skill_preview_groups_calls_not_events(status: dict) -> None:
     }
     assert preview["preview"] == "bash ×2, skill bash"
     assert preview["extraCount"] == 2
-    assert preview["moreText"] == "+2"
+    assert preview["moreText"] == "+2 việc"
     assert preview["moreLabel"] == "Xem toàn bộ 4 việc đang chạy của Thyca"
     assert "skill bash" in preview["fullListText"]
     assert "×2" in preview["fullListText"]

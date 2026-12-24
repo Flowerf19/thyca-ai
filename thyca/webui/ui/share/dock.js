@@ -171,7 +171,7 @@
     }
 
     function sync({ team, chosen: picked = [], speaker: talker = null, pairs = [], performs: stage = false }) {
-      const form = JSON.stringify(team.map(({ id, name, planet, ring, moons }) => [id, name, planet, ring, moons])), fresh = form !== shape, before = [...chosen].map((i) => stars[i].id), was = speaker;
+      const form = JSON.stringify(team.map(({ id, name, planet, ring, moons }) => [id, name, planet, ring, moons])), fresh = form !== shape, before = [...chosen].map((i) => stars[i].id), was = speaker, talked = partners;
       if (fresh) { shape = form; gather(team); }
       const busier = stars.some((star, i) => star.free && !team[i].free);
       stars.forEach((star, i) => {
@@ -188,7 +188,11 @@
       const moved = fresh || speaker !== was || before.join() !== [...chosen].map((i) => stars[i].id).join();
       caption();
       stars.forEach(label);
-      if (!moved) { stars.forEach(calm); return; }
+      if (!moved) {
+        stars.forEach(calm);
+        stars.filter((star) => !star.awake && partners.get(star.id) !== talked.get(star.id)).forEach(turn);
+        return;
+      }
       stop();
       quiet();
       pack();

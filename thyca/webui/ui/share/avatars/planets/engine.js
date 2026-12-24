@@ -7,7 +7,7 @@
   const { STILL, SUBSTEP, bodyPath, earPath, moonMarkup, gradients, createFace, createCritter } = CatBody;
   const { Ring, Corona, Heart } = root.Features;
 
-  const CX = 120, CY = 116, FLOOR = 184;
+  const CX = 120, CY = 116;
   const SETTLE = 1.2, LONGEST = 0.08;
   const CALM_FRAME = { normal: 0.03, slow: 0.06 }, SLOW_FRAME = 0.023, RETRY = 10;
   const SURFACE = { hero: { normal: 0.03, slow: 0.03 }, compact: { normal: 0.06, slow: 0.11 } };
@@ -21,25 +21,21 @@
   const inkAt = (night) => `--planet-ink:${mix('#2B1D1B', '#FFEFCF', ease((night - 0.4) / 0.25))}`;
   const COVER = 'x="-72" y="-72" width="144" height="144"';
 
-  function markup(id, { hero, mini, podium, floor }, planet) {
+  function markup(id, { hero, mini }, planet) {
     const u = (name) => `url(#${id}-${name})`;
     const { ring, air, corona, wind } = planet, soft = hero ? `filter="${u('soft')}"` : '', indoors = Boolean(wind && wind.inside);
     const moons = hero ? planet.moons : planet.moons.slice(0, planet.pair ? 2 : 1), line = hero ? 1 : mini ? 2.6 : 1.6;
-    const upright = `data-upright="1" gradientTransform="rotate(${-(planet.lean || 0)})"`, dusk = corona ? '#E88A2A' : 'var(--planet-shadow,#543A2E)';
+    const upright = `data-upright="1" gradientTransform="rotate(${-(planet.lean || 0)})"`;
     const halo = (width, alpha) => (air ? `<path data-air="1" data-outline="1" fill="none" stroke="${u('air')}" stroke-width="${n(width * (planet.airDepth || 1))}" stroke-opacity="${hero ? alpha : alpha * 0.55}" stroke-linejoin="round" ${soft}/>` : '');
     const outer = halo(hero ? 9 : 5, 0.95);
     return `<defs>
 ${gradients(id, planet)}${Ring.defs(id, planet)}${Corona.defs(id, planet)}${Weather.defs(id, planet)}
 ${air ? `<linearGradient id="${id}-air" gradientUnits="userSpaceOnUse" ${upright} x1="-42" y1="-46" x2="42" y2="44"><stop data-sky="1" offset="0" stop-color="${air}"/><stop data-sky="1" offset=".6" stop-color="${air}" stop-opacity=".7"/><stop data-sky="1" offset="1" stop-color="${air}" stop-opacity=".3"/></linearGradient>` : ''}
-${floor ? `<radialGradient id="${id}-floor"><stop offset="0" stop-color="${dusk}" stop-opacity=".5"/><stop offset=".5" stop-color="${dusk}" stop-opacity=".2"/><stop offset="1" stop-color="${dusk}" stop-opacity="0"/></radialGradient>` : ''}
 ${moons.map((m, i) => (m.critter ? '' : `<radialGradient id="${id}-moon${i}" cx=".38" cy=".36" r=".72" fx=".3" fy=".26"><stop offset="0" stop-color="${m.light}"/><stop offset=".45" stop-color="${m.mid}"/><stop offset="1" stop-color="${m.dark}"/></radialGradient>`)).join('')}
-${podium ? `<linearGradient id="${id}-side"><stop offset="0" stop-color="var(--podium-a,#EFE3CD)"/><stop offset=".35" stop-color="var(--podium-b,#E6D6BB)"/><stop offset="1" stop-color="var(--podium-c,#BFA486)"/></linearGradient><linearGradient id="${id}-top" x1="0" y1="0" x2="1" y2=".3"><stop offset="0" stop-color="var(--podium-top-a,#FFFBF1)"/><stop offset="1" stop-color="var(--podium-top-b,#EBDDC5)"/></linearGradient>` : ''}
 ${hero ? `<filter id="${id}-soft" x="-30%" y="-60%" width="160%" height="220%"><feGaussianBlur stdDeviation="2.6"/></filter>` : ''}
 ${indoors ? `<radialGradient id="${id}-murk" gradientUnits="userSpaceOnUse" cx="-20" cy="-22" r="84"><stop offset="0" stop-color="#F3C594"/><stop offset=".5" stop-color="#DB9560"/><stop offset="1" stop-color="#8A4229"/></radialGradient>` : ''}
 <clipPath id="${id}-body"><path data-outline="1"/></clipPath>
 </defs>
-${podium ? `<g><path d="M 28 186 L 28 201 A 92 17 0 0 0 212 201 L 212 186 Z" fill="${u('side')}"/><ellipse cx="120" cy="186" rx="92" ry="17" fill="${u('top')}"/></g>` : ''}
-${floor ? `<ellipse data-part="floorWide" rx="82" ry="12" fill="${u('floor')}"/><ellipse data-part="floorCore" rx="42" ry="6.5" fill="${u('floor')}"/>` : ''}
 <g data-part="moonBack"></g>${ring ? `<g data-part="airWrap">${outer}</g>` : ''}${Ring.back(id, planet, hero)}${Corona.back(id, planet)}<g data-part="fxBack"></g><g data-part="windBack"></g>
 <g data-part="body">${ring ? '' : outer}<path data-outline="1" fill="${planet.skin}"/>
 <g clip-path="${u('body')}"><g data-part="bands">${planet.bands.map((b) => `<path fill="${b[2]}" fill-opacity="${b[3]}"/>`).join('')}</g><g data-part="marks">${surfaceOf(planet, hero, false).map((mark) => markMarkup(mark)).join('')}</g>
@@ -51,18 +47,18 @@ ${moons.map((m, i) => `<g data-moon="${i}">${m.critter ? '' : moonMarkup(m, u('m
   }
 
   function mount(element, options) {
-    const hero = options.variant === 'hero', mini = options.variant === 'mini', podium = Boolean(options.podium), floor = podium || Boolean(options.floor);
+    const hero = options.variant === 'hero', mini = options.variant === 'mini';
     const form = root.PLANETS[options.planet];
     if (!form) throw new Error(`Unknown planet: ${options.planet}`);
     const planet = { ...form, ring: (options.ring ?? Boolean(form.ringed)) ? form.ring : null, moons: options.moons === false ? [] : form.moons };
     const baseY = CY - (planet.lift || 0), upright = planet.lean || 0;
     const id = `planet25d-${++serial}`;
     const svg = document.createElementNS(NS, 'svg');
-    const view = mini ? { x: 52, y: 46, width: 136, height: 124 } : { x: 0, y: 0, width: 240, height: podium ? 222 : floor ? 204 : 176 };
+    const view = mini ? { x: 52, y: 46, width: 136, height: 124 } : { x: 0, y: 0, width: 240, height: 176 };
     svg.setAttribute('viewBox', Object.values(view).join(' '));
     svg.setAttribute('aria-hidden', 'true');
     svg.setAttribute('class', 'planet25d');
-    svg.innerHTML = markup(id, { hero, mini, podium, floor }, planet);
+    svg.innerHTML = markup(id, { hero, mini }, planet);
     element.append(svg);
 
     const part = {}, pick = (name) => [...svg.querySelectorAll(`[data-${name}]`)];
@@ -242,15 +238,6 @@ ${moons.map((m, i) => `<g data-moon="${i}">${m.critter ? '' : moonMarkup(m, u('m
       });
     }
 
-    function drawFloor(lift, sx) {
-      if (!floor) return;
-      const high = clamp(lift / JUMP.high, -0.25, 1);
-      put(part.floorWide, 'transform', `translate(${n(CX + 9 + high * 5)} ${FLOOR}) scale(${n((1 - high * 0.3) * sx)} ${n(1 - high * 0.25)})`);
-      put(part.floorWide, 'opacity', n(1 - high * 0.5));
-      put(part.floorCore, 'transform', `translate(${n(CX + 5 + high * 5)} ${FLOOR}) scale(${n((1 - high * 0.35) * sx)} 1)`);
-      put(part.floorCore, 'opacity', n(clamp(1 - high * 1.1, 0, 1)));
-    }
-
     function draw() {
       const y = yaw.value, p = pitch.value, now = weather ? weather.now : AS_IS;
       const hover = Math.sin(time * 1.5) * 1.6, breathe = 1 + Math.sin(time * 1.5 + 0.8) * 0.009;
@@ -288,7 +275,6 @@ ${moons.map((m, i) => `<g data-moon="${i}">${m.critter ? '' : moonMarkup(m, u('m
       outside.draw(time, x, top - lag);
       if (inside) inside.draw(time, 0, 0);
       drawMoons(hover);
-      drawFloor(lift, sx * whole);
     }
 
     const lively = () => urgent || jumpAt >= 0 || face.next !== null || worn !== want || sprites.length > 0 || time - face.since < SETTLE || time > nextBlink ||
@@ -451,5 +437,5 @@ ${moons.map((m, i) => `<g data-moon="${i}">${m.critter ? '' : moonMarkup(m, u('m
     return { wake, leave: () => active.delete(instance) };
   }
 
-  root.Planet25D = { mount, join, isRunning: () => frame !== 0 };
+  root.Planet25D = { mount, join };
 })(window);

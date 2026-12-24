@@ -181,6 +181,7 @@ export class El extends Target {
     this.attrs[name] = String(value);
     if (name === 'style') this.style.cssText = value;
   }
+  get attributes() { return Object.entries(this.attrs).map(([name, value]) => ({ name, value })); }
   hasAttribute(name) { return this.getAttribute(name) !== null; }
   removeAttribute(name) { delete this.attrs[name]; if (name === 'style') this.style.cssText = ''; }
   toggleAttribute(name, force = !this.hasAttribute(name)) {
@@ -235,6 +236,7 @@ export class El extends Target {
   get textContent() { return this.childNodes.map(node => node.textContent).join(''); }
   set textContent(text) { this.replaceChildren(...(text == null || text === '' ? [] : [String(text)])); }
   get innerText() { return this.textContent; }
+  set outerHTML(html) { this.replaceWith(...parseHTML(html).childNodes); }
   get innerHTML() { return (this.content ?? this).childNodes.map(node => node.outerHTML).join(''); }
   set innerHTML(html) { (this.content ?? this).replaceChildren(...parseHTML(html).childNodes); }
   get outerHTML() {

@@ -57,7 +57,7 @@
 .tl-turn-idx{color:var(--muted);font:400 var(--fs-xs) var(--mono)}
 .tl-turn-main{display:grid;gap:3px;min-width:0}
 .tl-turn-line,.tl-turn-sub{display:flex;align-items:baseline;flex-wrap:wrap;gap:1px 12px;min-width:0}
-.tl-turn-line b{color:var(--name)}
+.tl-turn-line b{min-width:0;color:var(--name);overflow-wrap:anywhere}
 .tl-turn-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tl-turn-kind,.tl-turn-time,.tl-turn-sub{color:var(--muted);font-size:var(--fs-sm);font-variant-numeric:tabular-nums}
 .tl-turn-model{color:var(--ink)}

@@ -7,13 +7,13 @@ planet-cat[data-state="offline"]:not(.expression-preview){opacity:.72}
 planet-cat:empty{aspect-ratio:1}
 .empty-seat{display:block;width:62%;aspect-ratio:1;margin:0 auto;fill:var(--bubble);stroke:var(--edge);stroke-width:2;stroke-dasharray:.1 5;stroke-linecap:round}
 .group-lineup{display:flex;align-items:flex-end;justify-content:center;width:100%;padding-bottom:3px}
-.group-slot{--cat:54px;position:relative;margin:0 -2px}
+.group-slot{--cat:54px;position:relative;flex:0 1 var(--cat);min-width:0;margin:0 -2px}
 .group-slot[data-planet="sun"]{--cat:60px}
-.group-lineup:is([data-count="4"],[data-count="5"],[data-count="6"]) .group-slot{--cat:40px}
-.group-lineup:is([data-count="4"],[data-count="5"],[data-count="6"]) .group-slot[data-planet="sun"]{--cat:46px}
-.group-slot planet-cat{width:var(--cat)}
+.group-lineup:is([data-count="4"],[data-count="5"],[data-count="6"]) .group-slot{--cat:37px}
+.group-lineup:is([data-count="4"],[data-count="5"],[data-count="6"]) .group-slot[data-planet="sun"]{--cat:42px}
+.group-slot planet-cat{width:100%}
 .group-slot.is-speaker{z-index:1;transform:translateY(-5px) scale(1.18);transform-origin:50% 100%}
-.group-slot .empty-seat{width:calc(var(--cat)*.72);margin:0 calc(var(--cat)*.14) 5px;stroke-width:2.4}
+.group-slot .empty-seat{width:72%;margin:0 14% 5px;stroke-width:2.4}
 .group-slot-more,.group-mini-more{display:inline-grid;place-items:center;min-width:26px;height:22px;padding:0 6px;border-radius:11px;background:var(--bubble);color:var(--name);font-size:var(--fs-2xs);font-weight:600}
 .group-slot-more{margin:0 0 9px 4px}
 .group-cluster{display:inline-flex;align-items:center;flex-shrink:0}

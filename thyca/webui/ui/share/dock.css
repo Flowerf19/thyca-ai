@@ -13,15 +13,17 @@ html[data-ornaments="off"] .dock-path{display:none}
 .bubble:after{content:"";position:absolute;left:calc(50% + var(--tail,0px) - 5px);bottom:-4px;width:8px;height:8px;background:var(--raised);border:solid var(--edge);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
 @keyframes bubble{from{transform:scale(.4)}}
 .pick{position:absolute;z-index:41;left:0;bottom:0;pointer-events:none;transition:transform .5s var(--spring)}
-.pick :is(b,small){position:absolute;left:0;transform:translateX(-50%);white-space:nowrap;line-height:1}
-.pick b{bottom:20px;font-size:var(--fs-md);color:var(--name)}
-.pick small{bottom:4px;font-size:var(--fs-2xs);color:var(--muted)}
-.is-slim .pick b{bottom:5px;font-size:var(--fs-xs)}
+.pick :is(b,small),.star-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.5}
+.pick :is(b,small){position:absolute;left:0;max-width:var(--room);transform:translateX(-50%)}
+.pick b{bottom:calc(20px - .25em);font-size:var(--fs-md);color:var(--name)}
+.pick small{bottom:calc(4px - .25em);font-size:var(--fs-2xs);color:var(--muted)}
+.is-slim .pick b{bottom:calc(5px - .25em);font-size:var(--fs-xs)}
 .is-slim .pick small{display:none}
 .star{position:absolute;left:0;bottom:0;transition:transform .5s var(--spring)}
 .star button{position:absolute;bottom:0;height:var(--dock);padding:0;border-radius:14px}
 .star-body{position:absolute;left:50%;bottom:0;width:var(--big);margin-left:calc(var(--big) / -2);transform-origin:50% 100%;transition:transform .5s var(--spring)}
-.star-name{position:absolute;left:50%;bottom:7px;transform:translateX(-50%);font-size:var(--fs-2xs);line-height:1;font-weight:400;color:var(--muted);white-space:nowrap;display:none}
+.star-name{position:absolute;left:50%;bottom:calc(7px - .25em);max-width:100%;transform:translateX(-50%);font-size:var(--fs-2xs);font-weight:400;color:var(--muted);display:none}
+[data-peek] .star-name{max-width:150px}
 .is-wide .star-name,.dock:not(.is-slim) [data-peek] .star-name,.is-crew [data-selected="true"] .star-name{display:block}
 .dock:not(.is-crew) [data-selected="true"] .star-name{display:none}
 :is([data-peek],.is-crew [data-selected="true"]) .star-name{font-weight:600;color:var(--name)}

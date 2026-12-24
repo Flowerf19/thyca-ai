@@ -341,21 +341,21 @@ def test_root_spa_retains_all_workspaces_and_restores_history(
   };
   const finish = value => { value.scriptErrors = window.__scriptErrors || []; value.unhandledRejections = window.__promiseErrors || []; document.body.dataset.spaTestResult = JSON.stringify(value); };
   const activeStyles = () => [...document.querySelectorAll('link[data-page-style]')].filter(link => !link.disabled && matchMedia(link.media || 'all').matches).map(link => link.dataset.pageStyle);
-  const chatStyleSnapshot = () => { const e = document.querySelector('.chat-title-head .eyebrow'); const s = getComputedStyle(e); return [s.fontSize, s.marginBottom, s.letterSpacing, getComputedStyle(document.querySelector('#run-demo')).backgroundColor]; };
+  const chatStyleSnapshot = () => { const of = (selector, ...names) => { const s = getComputedStyle(document.querySelector(selector)); return names.map(name => s[name]); }; return [of('#chat-title', 'fontSize', 'fontFamily'), of('#composer', 'padding', 'borderRadius', 'backgroundImage'), of('#send-message', 'minHeight', 'padding'), of('#message-list', 'rowGap'), of('#conversation-scroll', 'paddingLeft', 'scrollbarGutter')]; };
   const profileGeometry = () => {
     const workspace = document.querySelector('.profile-shell [data-page-workspace="profile"]');
     const scroll = workspace.querySelector('.page-scroll');
     const edge = scroll.getBoundingClientRect().left + scroll.clientLeft;
     const right = edge + scroll.clientWidth;
-    const cards = [...document.querySelectorAll('#profile-root > .paper-card')];
+    const cards = [...document.querySelectorAll('#profile-root > .profile-bot')], inside = [...document.querySelectorAll('#profile-root :is(.profile-column,.paper-card,.profile-panel)')];
     const rects = cards.map(card => card.getBoundingClientRect());
     return { insets: rects.length ? [rects[0].left - edge, right - rects[0].right] : [],
       cardCount: cards.length,
       gap: rects.length > 1 ? rects[1].top - rects[0].bottom : null,
       scroll: { rect: (() => { const r = scroll.getBoundingClientRect(); return [r.left, r.right, r.width]; })(), clientWidth: scroll.clientWidth, scrollWidth: scroll.scrollWidth, clientLeft: scroll.clientLeft },
       cardRects: rects.map(rect => [rect.left, rect.right, rect.width]),
-      overflowElements: [document.documentElement, document.body, scroll, scroll.querySelector('.page-inner'), document.querySelector('#profile-root'), ...cards].filter(el => el.scrollWidth > el.clientWidth + 1).map(el => ({ tag: el.tagName, id: el.id, classes: el.className, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth })),
-      overflow: [document.documentElement, document.body, scroll, scroll.querySelector('.page-inner'), document.querySelector('#profile-root'), ...cards].some(el => el.scrollWidth > el.clientWidth + 1) };
+      overflowElements: [document.documentElement, document.body, scroll, scroll.querySelector('.page-inner'), document.querySelector('#profile-root'), ...cards, ...inside].filter(el => el.scrollWidth > el.clientWidth + 1).map(el => ({ tag: el.tagName, id: el.id, classes: el.className, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth })),
+      overflow: [document.documentElement, document.body, scroll, scroll.querySelector('.page-inner'), document.querySelector('#profile-root'), ...cards, ...inside].some(el => el.scrollWidth > el.clientWidth + 1) };
   };
   try {
     await wait(() => window.ThycaRouter);
@@ -471,21 +471,24 @@ def test_root_spa_retains_all_workspaces_and_restores_history(
         view.querySelector('#trace-conversations button[data-conv="dm:thyca"][data-turn="0"]').click();
         await wait(() => ThycaRouter.currentRoute().hash === '#dm/thyca/0' && !view.querySelector('#turn-detail-view').hidden);
       }
-      const nav = document.querySelector('.page-links');
+      const menu = document.querySelector('#menu'), nav = document.querySelector('.page-links');
+      document.querySelector('#menu-open').click();
+      await wait(() => menu.matches(':popover-open'), 'menu opened');
       const activeLink = nav.querySelector('[aria-current="page"]');
-      const navRect = nav.getBoundingClientRect(), linkRect = activeLink.getBoundingClientRect();
+      const menuRect = menu.getBoundingClientRect(), navRect = nav.getBoundingClientRect(), linkRect = activeLink.getBoundingClientRect();
+      menu.hidePopover();
       const scroller = view.querySelector('#usage-scroll'), inner = scroller.querySelector('.page-inner');
       const content = [document.documentElement, document.body, scroller, inner,
         view.querySelector(overview ? '#usage-overview' : '#turn-detail-view'),
-        ...view.querySelectorAll(overview ? '.tl-conversation' : '#detail-body, .tl-detail-head, .tl-timeline')];
+        ...view.querySelectorAll(overview ? '.tl-turn' : '#detail-body, .tl-detail-line, .tl-timeline')];
       const overflows = content.filter(element => element && element.scrollWidth > element.clientWidth + 1)
         .map(element => ({ id: element.id, className: element.className, scrollWidth: element.scrollWidth, clientWidth: element.clientWidth }));
       finish({ usageScreenshot: overview ? 'overview' : 'detail', viewport: innerWidth,
         documentWidth: document.documentElement.scrollWidth, bodyWidth: document.body.scrollWidth,
         contentWidth: inner.clientWidth, contentScrollWidth: inner.scrollWidth, overflows,
-        nav: [navRect.left, navRect.right], activeLink: [linkRect.left, linkRect.right],
+        menu: [menuRect.left, menuRect.right], nav: [navRect.left, navRect.right], activeLink: [linkRect.left, linkRect.right], activePage: activeLink.dataset.pageLink,
         route: ThycaRouter.currentRoute(), returnTo: history.state?.thycaReturn,
-        overviewVisible: !view.querySelector('#usage-overview').hidden, headerControlsHidden: view.querySelector('#usage-header-controls').hidden,
+        overviewVisible: !view.querySelector('#usage-overview').hidden, headerControlsHidden: !view.querySelector('.usage-range').getClientRects().length,
         detailVisible: !view.querySelector('#turn-detail-view').hidden,
         statValues: [view.querySelector('#usage-chart-total').textContent.trim(), view.querySelector('#cost-chart-total').textContent.trim()],
         turnText: view.querySelector('#trace-conversations').textContent, detailText: view.querySelector('#detail-body').textContent,
@@ -493,22 +496,20 @@ def test_root_spa_retains_all_workspaces_and_restores_history(
       return;
     }
     if (window.__spaMode === 'profile-screenshot') {
-      const menu = document.querySelector('.menu-button'); menu.click();
-      await wait(() => document.querySelector('#chat-sidebar').classList.contains('mobile-open'));
+      await wait(() => ThycaRouter.setupState() === 'ready');
+      const menu = document.querySelector('#menu'), sheet = document.querySelector('#thyca-page-host');
       const mobileViews = [];
-      const mainGrid = document.querySelector('.main-grid');
       for (const page of ['chat', 'memories', 'profile', 'provider', 'dashboard']) {
-        await ThycaRouter.navigate(page, page === 'profile' ? { search: '?bot=coder' } : {});
+        document.querySelector('#menu-open').click();
+        await wait(() => menu.matches(':popover-open'), 'menu opened before ' + page);
+        const menuRect = menu.getBoundingClientRect();
+        document.querySelector(`[data-page-link="${page}"]`).click();
         await wait(() => ThycaRouter.currentPage() === page && !!document.querySelector(`[data-page-workspace="${page}"]:not([hidden])`));
         const view = document.querySelector(`[data-page-workspace="${page}"]`);
-        const viewRect = view.getBoundingClientRect(), gridRect = mainGrid.getBoundingClientRect();
-        const gridStyle = getComputedStyle(mainGrid);
-        const gridLeft = gridRect.left + mainGrid.clientLeft + parseFloat(gridStyle.paddingLeft);
-        const gridRight = gridRect.left + mainGrid.clientLeft + mainGrid.clientWidth - parseFloat(gridStyle.paddingRight);
-        const layout = { page, left: viewRect.left, right: viewRect.right, width: viewRect.width,
-          gridLeft, gridRight, gridWidth: gridRight - gridLeft };
+        const viewRect = view.getBoundingClientRect(), sheetRect = sheet.getBoundingClientRect();
+        const layout = { page, left: viewRect.left, right: viewRect.right, sheetLeft: sheetRect.left, sheetRight: sheetRect.right,
+          menuLeft: menuRect.left, menuRight: menuRect.right, menuClosed: !menu.matches(':popover-open') };
         mobileViews.push(layout);
-        if (Math.abs(viewRect.left - gridLeft) > 1 || Math.abs(viewRect.right - gridRight) > 1 || Math.abs(viewRect.width - (gridRight - gridLeft)) > 1) throw new Error('mobile workspace does not fill the main-grid content edges: ' + JSON.stringify(layout));
       }
       await ThycaRouter.navigate('profile', { search: '?bot=coder' });
       await wait(() => ThycaRouter.currentPage() === 'profile' && !document.querySelector('[data-page-workspace="profile"]').hidden);
@@ -516,7 +517,7 @@ def test_root_spa_retains_all_workspaces_and_restores_history(
       finish({ screenshot: true, href: location.href, route: ThycaRouter.currentRoute(), mobileViews,
         viewport: innerWidth, documentWidth: document.documentElement.scrollWidth,
         bodyWidth: document.body.scrollWidth, frames: document.querySelectorAll('iframe').length,
-        ...geometry, mobileMenuClosed: !document.querySelector('#chat-sidebar').classList.contains('mobile-open') && document.querySelector('#mobile-overlay').hidden });
+        ...geometry });
       return;
     }
     // Phase detection is storage-based (like the main journey's reload marker):
@@ -524,27 +525,22 @@ def test_root_spa_retains_all_workspaces_and_restores_history(
     // ?spaMode query and only sessionStorage survives the phase-1 reload.
     if (window.__spaMode === 'background-audit' || sessionStorage.getItem('thyca-bg-phase')) {
       await wait(() => ThycaRouter.setupState() === 'ready' && ThycaRouter.currentPage() === 'chat');
-      const openDrawer = async () => {
-        if (innerWidth >= 850 || document.querySelector('#chat-sidebar').classList.contains('mobile-open')) return;
-        document.querySelector('.menu-button').click();
-        await wait(() => document.querySelector('#chat-sidebar').classList.contains('mobile-open'), 'background audit opened the narrow drawer');
+      const panel = document.querySelector('#team-dialog');
+      const openPanel = async () => {
+        document.querySelector('#team-open').click();
+        await wait(() => panel.open, 'background audit opened the team panel');
       };
       const alphaOf = color => { const match = String(color).match(/rgba?\(([^)]+)\)/); if (!match) return 1; const parts = match[1].split(',').map(part => part.trim()); return parts.length === 4 ? parseFloat(parts[3]) : 1; };
       const auditBackground = () => {
-        const shell = document.querySelector('.notebook-shell');
-        const constel = document.querySelector('.shell-constellation');
-        const view = document.querySelector('[data-page-workspace]:not([hidden])');
-        const side = getComputedStyle(document.querySelector('.sidebar'));
-        const pane = view ? getComputedStyle(view) : null;
+        const frame = getComputedStyle(document.querySelector('#app')), sheet = getComputedStyle(document.querySelector('#thyca-page-host'));
+        const view = document.querySelector('[data-page-workspace]:not([hidden])'), side = getComputedStyle(panel);
         return {
-          constellationDisplay: constel ? getComputedStyle(constel).display : 'missing',
-          art: getComputedStyle(shell, '::before').backgroundImage,
+          pathDisplay: getComputedStyle(document.querySelector('.dock-path')).display,
+          art: [frame.backgroundImage, sheet.backgroundImage, view ? getComputedStyle(view).backgroundImage : 'none'],
           hook: document.documentElement.dataset.ornaments || null,
           paneOrnaments: [...document.querySelectorAll('.workspace')].reduce((count, pane) => count + pane.querySelectorAll('.ornament,.staff').length, 0),
-          drawerOpen: document.querySelector('#chat-sidebar').classList.contains('mobile-open'),
-          sidebarBg: side.backgroundColor, sidebarAlpha: alphaOf(side.backgroundColor),
-          sidebarArt: side.backgroundImage,
-          workspaceBg: pane && pane.backgroundColor, workspaceAlpha: pane && alphaOf(pane.backgroundColor),
+          panelOpen: panel.open, panelAlpha: alphaOf(side.backgroundColor), panelArt: side.backgroundImage,
+          skyAlpha: alphaOf(frame.backgroundColor), sheetAlpha: alphaOf(sheet.backgroundColor), sheetIsSky: sheet.backgroundColor === frame.backgroundColor,
           documentWidth: document.documentElement.scrollWidth, bodyWidth: document.body.scrollWidth, viewport: innerWidth,
         };
       };
@@ -553,8 +549,9 @@ def test_root_spa_retains_all_workspaces_and_restores_history(
         for (const page of ['chat', 'memories', 'profile', 'provider', 'dashboard']) {
           await ThycaRouter.navigate(page, page === 'profile' ? { search: '?bot=coder' } : {});
           await wait(() => ThycaRouter.currentPage() === page && !!document.querySelector(`[data-page-workspace="${page}"]:not([hidden])`), `background audit reached ${page}`);
-          await openDrawer();  // navigation closes the narrow drawer; reopen per page
+          await openPanel();
           pages[page] = auditBackground();
+          panel.close();
         }
         return pages;
       };
@@ -566,7 +563,7 @@ def test_root_spa_retains_all_workspaces_and_restores_history(
       if (!sessionStorage.getItem('thyca-bg-phase')) {
         const onPages = await auditAllPages();
         await setOrnaments(false);
-        await wait(() => getComputedStyle(document.querySelector('.shell-constellation')).display === 'none', 'constellation hid');
+        await wait(() => getComputedStyle(document.querySelector('.dock-path')).display === 'none', 'dotted path hid');
         const offSettings = auditBackground();
         await ThycaRouter.navigate('chat');
         await wait(() => ThycaRouter.currentPage() === 'chat' && !!document.querySelector('[data-page-workspace="chat"]:not([hidden])'), 'background audit returned to chat');
@@ -581,8 +578,8 @@ def test_root_spa_retains_all_workspaces_and_restores_history(
       const reloadedPages = await auditAllPages();
       const offBoxUnchecked = readPrefs().ornaments === false;
       await setOrnaments(true);
-      await wait(() => getComputedStyle(document.querySelector('.shell-constellation')).display !== 'none', 'constellation restored');
-      await openDrawer();  // final screenshot shows the paper-backed drawer where narrow
+      await wait(() => getComputedStyle(document.querySelector('.dock-path')).display !== 'none', 'dotted path restored');
+      await openPanel();
       sessionStorage.removeItem('thyca-bg-phase'); sessionStorage.removeItem('thyca-bg-reload');
       finish({ backgroundAudit: true, route: ThycaRouter.currentRoute(), href: location.href,
         frames: document.querySelectorAll('iframe').length,
@@ -652,7 +649,7 @@ def test_root_spa_retains_all_workspaces_and_restores_history(
       }
       if (page === 'dashboard') {
         const view = document.querySelector('[data-page-workspace="dashboard"]');
-        if (document.querySelector('#chat-sidebar #usage-overview-scope')) throw new Error('Dashboard must not inject an Overview button into the team sidebar');
+        if (document.querySelectorAll('#dock li, #team-bot-list > *').length !== bots.length * 2 + groups.length) throw new Error('Dashboard must not add buttons of its own to the bar or the team panel');
         await wait(() => !!view.querySelector('#trace-conversations button[data-conv="dm:thyca"][data-turn="0"]'), 'Usage trace list loaded');
         const beforeTabs = await fetch(window.__spaControlBase + '/state').then(response => response.json());
         for (const tab of ['cost', 'usage', 'trace']) {
@@ -707,26 +704,28 @@ def test_root_spa_retains_all_workspaces_and_restores_history(
       const styles = activeStyles();
       if (page === 'chat' ? (!styles.includes('chat') || styles.includes('app-shell')) : (!styles.includes('app-shell') || !styles.includes(page) || styles.includes('chat'))) throw new Error(`wrong active CSS for ${page}: ${styles}`);
       const workspace = active[0];
-      const constel = document.querySelector('.shell-constellation');
-      if (!constel || getComputedStyle(constel).display === 'none') throw new Error(`shell constellation missing on ${page}`);
+      if (getComputedStyle(document.querySelector('.dock-path')).display === 'none' || document.querySelectorAll('#dock button').length !== bots.length) throw new Error(`the bar is not whole on ${page}`);
+      const onBar = document.querySelector('#dock button[data-bot-id="coder"]');
       if (workspace.querySelectorAll('.ornament,.staff').length) throw new Error(`stale per-pane ornament in ${page}`);
       if (page === 'profile') {
         if (document.querySelectorAll('#team-bot-list .bot-card[data-selected="true"]').length) throw new Error('unknown Profile bot kept a Chat selection');
-        document.querySelector('#profile-root [data-action="show-shared"]').click();
+        document.querySelector('#profile-actions [data-action="show-shared"]').click();
         await wait(() => ThycaRouter.currentPage() === 'profile' && ThycaRouter.currentRoute().search === '');
         if (document.querySelectorAll('#team-bot-list .bot-card[data-selected="true"]').length) throw new Error('shared Profile scope kept a selected bot');
-        document.querySelector('#team-bot-list [data-action="select"][data-bot-id="coder"]').click();
+        onBar.click();
         await wait(() => ThycaRouter.currentPage() === 'profile' && ThycaRouter.currentRoute().search === '?bot=coder');
-        if (document.querySelector('[data-bot-id="coder"] .bot-select').getAttribute('aria-label') !== 'Hồ sơ của Coder') throw new Error('Profile sidebar label was lost');
+        const labels = () => [document.querySelector('#bot-coder .bot-select'), document.querySelector('#dock button[data-bot-id="coder"]')].map(button => button.getAttribute('aria-label'));
+        if (labels().some(label => label !== 'Hồ sơ của Coder')) throw new Error('Profile labels were lost: ' + JSON.stringify(labels()));
         updateCard(getBot('coder'));
-        if (document.querySelector('[data-bot-id="coder"] .bot-select').getAttribute('aria-label') !== 'Hồ sơ của Coder') throw new Error('roster repaint overwrote Profile sidebar label');
+        if (labels().some(label => label !== 'Hồ sơ của Coder')) throw new Error('roster repaint overwrote the Profile labels: ' + JSON.stringify(labels()));
       }
       if (['memories', 'dashboard'].includes(page)) {
         if (document.querySelectorAll('#team-bot-list .bot-card[data-selected="true"]').length) throw new Error(`${page} inherited a Chat selection: page=${ThycaRouter.currentPage()} highlight=${JSON.stringify(ThycaRouter.highlightedBot())} selected=${JSON.stringify([...document.querySelectorAll('#team-bot-list .bot-card[data-selected="true"]')].map(card => card.dataset.botId))}`);
-        document.querySelector('#team-bot-list [data-action="select"][data-bot-id="coder"]').click();
+        document.querySelector('#bot-coder .bot-select').click();
         await wait(() => new URLSearchParams(ThycaRouter.currentRoute().search).get('bot') === 'coder');
-        if (page === 'dashboard') document.querySelector('[data-page-workspace="dashboard"] #scope-clear').click();
-        else document.querySelector('#team-bot-list [data-action="select"][data-bot-id="coder"]').click();
+        if (onBar.getAttribute('aria-current') !== 'true') throw new Error(`${page} filter is not marked on the bar`);
+        if (page === 'dashboard') document.querySelector('#usage-scope button').click();
+        else onBar.click();
         await wait(() => !new URLSearchParams(ThycaRouter.currentRoute().search).has('bot'));
         if (document.querySelectorAll('#team-bot-list .bot-card[data-selected="true"]').length) throw new Error(`${page} filter clear kept a selected bot`);
       }
@@ -795,7 +794,7 @@ def test_root_spa_retains_all_workspaces_and_restores_history(
     document.querySelector('#bot-thinking').value = 'max';
     await ThycaRouter.navigate('memories'); await ThycaRouter.navigate('profile', { search: '?bot=thyca' });
     await wait(() => document.querySelector('#bot-model')?.value === 'model-b' && document.querySelector('#bot-thinking')?.value === 'max');
-    document.querySelector('#profile-root [data-action="show-shared"]').click();
+    document.querySelector('#profile-actions [data-action="show-shared"]').click();
     await wait(() => ThycaRouter.currentRoute().search === '' && document.querySelector('[data-edit="USER.md"]'));
     if (document.querySelectorAll('#team-bot-list .bot-card[data-selected="true"]').length) throw new Error('shared Profile failed to clear bot selection');
     document.querySelector('[data-edit="USER.md"]').click();
@@ -826,7 +825,7 @@ def test_root_spa_retains_all_workspaces_and_restores_history(
     await wait(() => document.getElementById('file-USER.md')?.textContent.includes('Edited from SPA test'), 'canonical USER.md content refreshed');
     if (document.activeElement !== document.querySelector('[data-edit="USER.md"]')) throw new Error('canonical inline editor did not restore focus');
     await ThycaRouter.navigate('profile', { search: '?bot=coder' });
-    await wait(() => ThycaRouter.currentRoute().search === '?bot=coder' && !!document.querySelector('#profile-root .bot-effective')?.textContent.includes('model-b'));
+    await wait(() => ThycaRouter.currentRoute().search === '?bot=coder' && !!document.querySelector('#bot-effective')?.textContent.includes('model-b'));
     await wait(() => document.querySelector('#bot-model')?.value === 'model-b');
     const stableApiBefore = (await fetch(window.__spaControlBase + '/state').then(response => response.json())).apiCounts;
     for (let cycle = 0; cycle < 2; cycle++) {
@@ -1501,16 +1500,12 @@ def test_root_spa_retains_all_workspaces_and_restores_history(
             len(m_insets) == 2 and abs(m_insets[0] - m_insets[1]) <= 1 and 12 <= m_insets[0] <= 20
         ), mobile_result
         assert mobile_result["cardCount"] == 1, mobile_result
-        assert mobile_result["overflow"] is False and mobile_result["mobileMenuClosed"] is True, (
-            mobile_result
-        )
+        assert mobile_result["overflow"] is False, mobile_result
         assert [item["page"] for item in mobile_result["mobileViews"]] == list(PAGES), mobile_result
-        assert all(
-            abs(item["left"] - item["gridLeft"]) <= 1
-            and abs(item["right"] - item["gridRight"]) <= 1
-            and abs(item["width"] - item["gridWidth"]) <= 1
-            for item in mobile_result["mobileViews"]
-        ), mobile_result
+        for item in mobile_result["mobileViews"]:
+            assert abs(item["left"] - item["sheetLeft"]) <= 1 and abs(item["right"] - item["sheetRight"]) <= 1, item
+            assert item["left"] <= 1 and item["right"] >= width - 1, ("the sheet uses the full phone width", item)
+            assert item["menuLeft"] >= 0 and item["menuRight"] <= width and item["menuClosed"] is True, item
         browser_results["mobile"].append(mobile_result)
     for width in (1280, 320, 375):
         for mode in ("overview", "detail"):
@@ -1539,10 +1534,10 @@ def test_root_spa_retains_all_workspaces_and_restores_history(
                 and usage_result["bodyWidth"] <= width
             )
             assert usage_result["overflows"] == [], usage_result
-            assert (
-                usage_result["nav"][0] <= usage_result["activeLink"][0]
-                and usage_result["activeLink"][1] <= usage_result["nav"][1]
-            )
+            left, right = usage_result["activeLink"]
+            assert usage_result["activePage"] == "dashboard" and right - left > 100, usage_result
+            assert usage_result["nav"][0] <= left and right <= usage_result["nav"][1], usage_result
+            assert usage_result["menu"][0] >= 0 and usage_result["menu"][1] <= width, usage_result
             if mode == "detail":
                 assert (
                     usage_result["returnTo"]["page"] == "dashboard"
@@ -1590,24 +1585,13 @@ def test_root_spa_retains_all_workspaces_and_restores_history(
         )
         assert set(background_result["onPages"]) == set(PAGES), background_result["onPages"].keys()
         for page, audit in background_result["onPages"].items():
-            assert audit["constellationDisplay"] != "none", (page, audit)
-            assert audit["art"] == "none", (page, audit["art"])
+            assert audit["pathDisplay"] != "none", (page, audit)
+            assert set(audit["art"]) == {"none"}, (page, audit["art"])
             assert audit["hook"] == "on", (page, audit)
             assert audit["paneOrnaments"] == 0, (page, audit)
-            if width < 850:
-                assert audit["drawerOpen"] is True, (page, audit)
-                assert audit["sidebarArt"] == "none", (page, audit)
-                assert audit["sidebarAlpha"] == 1, (page, audit)
-            else:
-                assert audit["sidebarArt"] == "none", (
-                    page,
-                    audit,
-                )
-                assert audit["sidebarAlpha"] == 1, (
-                    page,
-                    audit,
-                )
-            assert audit["workspaceAlpha"] == 1, (page, audit)
+            assert audit["panelOpen"] is True and audit["panelArt"] == "none", (page, audit)
+            assert audit["panelAlpha"] == audit["skyAlpha"] == audit["sheetAlpha"] == 1, (page, audit)
+            assert audit["sheetIsSky"] is False, (page, audit)
             assert audit["documentWidth"] <= width and audit["bodyWidth"] <= width, (page, audit)
         off_states = [
             ("offSettings", background_result["offSettings"]),
@@ -1619,15 +1603,14 @@ def test_root_spa_retains_all_workspaces_and_restores_history(
         )
         for label, audit in off_states:
             assert audit["hook"] == "off", (label, audit)
-            assert audit["constellationDisplay"] == "none", (label, audit)
-            assert audit["art"] == "none", (label, audit)
-            assert audit["sidebarArt"] == "none", (label, audit)
+            assert audit["pathDisplay"] == "none", (label, audit)
+            assert set(audit["art"]) == {"none"} and audit["panelArt"] == "none", (label, audit)
             assert audit["paneOrnaments"] == 0, (label, audit)
             assert audit["documentWidth"] <= width and audit["bodyWidth"] <= width, (label, audit)
         assert background_result["offBoxUnchecked"] is True, background_result
         restored = background_result["restoredSettings"]
-        assert restored["hook"] == "on" and restored["constellationDisplay"] != "none", restored
-        assert restored["sidebarArt"] == "none", restored
+        assert restored["hook"] == "on" and restored["pathDisplay"] != "none", restored
+        assert restored["panelOpen"] is True and restored["panelArt"] == "none", restored
         assert (
             background_result["phase1Errors"] == [] and background_result["phase1Rejections"] == []
         ), background_result
@@ -1947,8 +1930,8 @@ def test_first_run_setup_gate_in_real_spa(tmp_path: Path) -> None:
             and required["beforeSave"]["chatInert"] is True
         )
         assert (
-            required["beforeSave"]["sidebarInert"] is True
-            and required["beforeSave"]["menuDisabled"] is True
+            required["beforeSave"]["barInert"] is True
+            and required["beforeSave"]["buttonsDisabled"] is True
         )
         assert required["beforeSave"]["noticeText"] == "Thiết lập model để bắt đầu"
         assert (
@@ -1959,9 +1942,8 @@ def test_first_run_setup_gate_in_real_spa(tmp_path: Path) -> None:
         assert required["afterEscape"] is True and required["afterResize"] is True
         assert required["afterOpen"] == {
             "inert": True,
-            "open": False,
-            "overlayHidden": True,
-            "menuDisabled": True,
+            "teamOpen": False,
+            "menuOpen": False,
             "chatInert": True,
             "groupDialogOpen": False,
         }
@@ -1987,7 +1969,7 @@ def test_first_run_setup_gate_in_real_spa(tmp_path: Path) -> None:
             and ready["ordinaryEventIgnored"] is True
         )
         assert ready["route"] == {"page": "profile", "search": "?bot=coder", "hash": ""}
-        assert ready["desktopSidebarUnlocked"] is True
+        assert ready["barUnlocked"] and ready["teamOpens"] and ready["menuOpens"], ready
         ready_mobile = _cdp_browser_result(
             chrome,
             f"http://127.0.0.1:{server.server_port}/ui/profile?bot=coder&gateCase=ready-mobile",
@@ -1997,9 +1979,9 @@ def test_first_run_setup_gate_in_real_spa(tmp_path: Path) -> None:
         )
         assert (
             ready_mobile.get("passed") is True
-            and ready_mobile["mobileSidebarInitiallyInert"]
-            and ready_mobile["mobileOpenAllowed"]
-            and ready_mobile["mobileCloseRestoresInert"]
+            and ready_mobile["barUnlocked"]
+            and ready_mobile["teamOpens"]
+            and ready_mobile["menuOpens"]
         )
         error = _cdp_browser_result(
             chrome,
@@ -2075,11 +2057,11 @@ SETUP_GATE_RESULT_SCRIPT = r"""
   try {
     if (gateCase === 'required') {
       await wait(()=>ThycaRouter?.setupState()==='required' && ThycaRouter.currentPage()==='provider');
-      const before={setupState:ThycaRouter.setupState(),route:ThycaRouter.currentRoute(),chatHidden:document.querySelector('#chat-workspace').hidden,chatInert:document.querySelector('#chat-workspace').inert,sidebarInert:document.querySelector('#chat-sidebar').inert,menuDisabled:document.querySelector('.menu-button').disabled,statePage:history.state?.thycaSpa?.page,dmHits:(await fetch('/api/test/state').then(r=>r.json())).dmHits,noticeText:document.querySelector('[data-setup-notice]').textContent};
-      document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})); const afterEscape=document.querySelector('#chat-sidebar').inert;
-      window.dispatchEvent(new Event('resize')); const afterResize=document.querySelector('#chat-sidebar').inert;
-      openMobile(); document.querySelector('.menu-button').click();
-      const afterOpen={inert:document.querySelector('#chat-sidebar').inert,open:document.querySelector('#chat-sidebar').classList.contains('mobile-open'),overlayHidden:document.querySelector('#mobile-overlay').hidden,menuDisabled:document.querySelector('.menu-button').disabled,chatInert:document.querySelector('#chat-workspace').inert,groupDialogOpen:document.querySelector('#group-dialog').open};
+      const before={setupState:ThycaRouter.setupState(),route:ThycaRouter.currentRoute(),chatHidden:document.querySelector('#chat-workspace').hidden,chatInert:document.querySelector('#chat-workspace').inert,barInert:document.querySelector('#dock').inert,buttonsDisabled:['#team-open','#menu-open'].every(id=>document.querySelector(id).disabled),statePage:history.state?.thycaSpa?.page,dmHits:(await fetch('/api/test/state').then(r=>r.json())).dmHits,noticeText:document.querySelector('[data-setup-notice]').textContent};
+      document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})); const afterEscape=document.querySelector('#dock').inert;
+      window.dispatchEvent(new Event('resize')); const afterResize=document.querySelector('#dock').inert;
+      openTeam(); document.querySelector('#team-open').click(); document.querySelector('#menu-open').click();
+      const afterOpen={inert:document.querySelector('#dock').inert,teamOpen:document.querySelector('#team-dialog').open,menuOpen:document.querySelector('#menu').matches(':popover-open'),chatInert:document.querySelector('#chat-workspace').inert,groupDialogOpen:document.querySelector('#group-dialog').open};
       await ThycaRouter.navigate('settings'); ThycaRouter.dispatch('selectBot','coder');
       document.querySelector('[data-page-link="settings"]')?.click();
       history.pushState({thycaSpa:{page:'settings',search:'',hash:''}},'', '/?bypass=1'); dispatchEvent(new PopStateEvent('popstate',{state:history.state}));
@@ -2102,13 +2084,13 @@ SETUP_GATE_RESULT_SCRIPT = r"""
     if (gateCase === 'ready' || gateCase === 'ready-mobile') {
       await wait(()=>ThycaRouter?.setupState()==='ready' && ThycaRouter.currentPage()==='profile');
       const before=await fetch('/api/test/state').then(r=>r.json());
-      const sidebar=document.querySelector('#chat-sidebar');
-      let desktopSidebarUnlocked=false,mobileSidebarInitiallyInert=false,mobileOpenAllowed=false,mobileCloseRestoresInert=false;
-      if (gateCase === 'ready') desktopSidebarUnlocked=!sidebar.inert&&!sidebar.classList.contains('mobile-open');
-      else { mobileSidebarInitiallyInert=sidebar.inert&&!sidebar.classList.contains('mobile-open'); openMobile(); mobileOpenAllowed=!sidebar.inert&&sidebar.classList.contains('mobile-open'); closeMobile(); mobileCloseRestoresInert=sidebar.inert&&!sidebar.classList.contains('mobile-open')&&document.querySelector('#mobile-overlay').hidden; }
+      const team=document.querySelector('#team-dialog'),menu=document.querySelector('#menu');
+      const barUnlocked=!document.querySelector('#dock').inert;
+      document.querySelector('#team-open').click(); const teamOpens=team.open; team.close();
+      document.querySelector('#menu-open').click(); const menuOpens=menu.matches(':popover-open'); menu.hidePopover();
       dispatchEvent(new Event('thyca:config-saved')); await new Promise(r=>setTimeout(r,100));
       const after=await fetch('/api/test/state').then(r=>r.json());
-      const result={passed:true,setupState:ThycaRouter.setupState(),route:ThycaRouter.currentRoute(),notice:!!document.querySelector('[data-setup-notice]'),dmHits:after.dmHits,ordinaryEventIgnored:before.statusHits===after.statusHits,desktopSidebarUnlocked,mobileSidebarInitiallyInert,mobileOpenAllowed,mobileCloseRestoresInert};
+      const result={passed:true,setupState:ThycaRouter.setupState(),route:ThycaRouter.currentRoute(),notice:!!document.querySelector('[data-setup-notice]'),dmHits:after.dmHits,ordinaryEventIgnored:before.statusHits===after.statusHits,barUnlocked,teamOpens,menuOpens};
       result.scriptErrors=window.__scriptErrors; result.unhandledRejections=window.__promiseErrors; document.body.dataset.spaTestResult=JSON.stringify(result); return;
     }
     if (gateCase === 'error') {
@@ -2131,7 +2113,7 @@ SETUP_GATE_RESULT_SCRIPT = r"""
     if (gateCase === 'stale') {
       await wait(async()=> (await fetch(window.__controlBase+'/state').then(r=>r.json())).statusStarted);
       const checkingNotice=document.querySelector('#thyca-page-host>[data-setup-notice]');
-      const checkingVisible=!!checkingNotice&&checkingNotice.getAttribute('role')==='status'&&getComputedStyle(checkingNotice).gridColumnStart==='2';
+      const checkingVisible=!!checkingNotice&&checkingNotice.getAttribute('role')==='status'&&checkingNotice.getBoundingClientRect().width>300&&checkingNotice.getBoundingClientRect().top>=document.querySelector('#dock').getBoundingClientRect().bottom;
       dispatchEvent(new Event('thyca:config-saved'));
       await wait(()=>ThycaRouter.setupState()==='required');
       await fetch(window.__controlBase+'/release');

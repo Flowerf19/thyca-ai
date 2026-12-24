@@ -23,7 +23,7 @@ Object.assign(globalThis, {
   openWindow(conversation, bot) { currentConversation = conversation; selectedBot = bot; },
   groupCard: id => $(`.group-card[data-group="${id}"]`),
   seats: id => $$('.group-slot[data-seat-empty="true"]', groupCard(id)).length,
-  faces: id => $$('.group-slot planet-cat', groupCard(id)).length,
+  faces: id => $$('.group-slot planet-cat[data-away="false"]', groupCard(id)).length,
   own(id) {
     const card = $('#bot-' + id);
     return { away: card.dataset.away, cat: $('.card-view planet-cat', card).dataset.away, role: $('.bot-role', card).textContent, pill: $('.pill-slot', card).textContent };
@@ -126,6 +126,39 @@ def test_away_survives_a_full_redraw_of_the_panel() -> None:
     """)
     assert out["during"] == {"preview": False, "away": "true", "cat": "true", "landing": False}
     assert out["after"] == {"preview": False, "away": "false", "cat": "false", "landing": True}
+
+
+def test_group_card_follows_the_talk_without_drawing_anybody_again() -> None:
+    """While a group talks its card shows who speaks and how everyone feels on the
+    same cats; only a change of seats draws the line-up again."""
+    out = _run_app(r"""
+        seed([{ id: 'thyca', name: 'Thyca' }, { id: 'coder', name: 'Coder' }, { id: 'ops', name: 'Ops' }], [{ id: G1, title: 'Nhóm A', bots: ['thyca', 'coder', 'ops'] }]);
+        serve();
+        await loadConversation(groupKey(G1), 'thyca');
+        const cats = () => $$('.group-slot planet-cat', groupCard(G1)), first = cats();
+        const read = () => ({
+            same: cats().length === first.length && cats().every((cat, i) => cat === first[i]),
+            moods: Object.fromEntries($$('.group-slot', groupCard(G1)).map(slot => [slot.dataset.memberId, $('planet-cat', slot)?.dataset.expression ?? 'empty seat'])),
+            speaker: $('.group-slot.is-speaker', groupCard(G1))?.dataset.memberId ?? null,
+        });
+        const quiet = read();
+        setGroupActivity(G1, 'coder');
+        const talking = read();
+        setGroupActivity(G1, 'ops');
+        const next = read();
+        setGroupActivity(null);
+        Object.assign(getBot('ops'), { state: 'done' });
+        updateCard(getBot('ops'));
+        const done = read();
+        Object.assign(getBot('coder'), { state: 'offline' });
+        updateCard(getBot('coder'));
+        return { quiet, talking, next, done, gone: read() };
+    """)
+    assert out["quiet"] == {"same": True, "moods": {"thyca": "idle", "coder": "idle", "ops": "idle"}, "speaker": None}
+    assert out["talking"] == {"same": True, "moods": {"thyca": "idle", "coder": "group", "ops": "idle"}, "speaker": "coder"}
+    assert out["next"] == {"same": True, "moods": {"thyca": "idle", "coder": "idle", "ops": "group"}, "speaker": "ops"}
+    assert out["done"] == {"same": True, "moods": {"thyca": "idle", "coder": "idle", "ops": "done"}, "speaker": None}
+    assert out["gone"] == {"same": False, "moods": {"thyca": "idle", "coder": "empty seat", "ops": "done"}, "speaker": None}
 
 
 def test_group_selection_composer_divider_and_card_clicks() -> None:

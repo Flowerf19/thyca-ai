@@ -79,12 +79,12 @@ BROWSER_SCRIPT = r"""
     const activePanel = view.querySelector('.usage-view-panel:not([hidden])');
     const content = [document.documentElement, document.body, scroller, inner,
       view.querySelector(overview ? '#usage-overview' : '#turn-detail-view'), activePanel,
-      ...view.querySelectorAll(overview ? '.tl-turn' : '#detail-body, .tl-detail-head, .tl-timeline')];
+      ...view.querySelectorAll(overview ? '.tl-turn' : '#detail-body, .tl-detail-line, .tl-timeline')];
     const overviewSection = view.querySelector('#usage-overview');
-    const workspaceDisplay = getComputedStyle(view).display;
-    const rangeActions = view.querySelector('#usage-header-controls .page-actions');
-    const rangeActionsRect = rangeActions.getBoundingClientRect();
-    const rangeChildren = [...rangeActions.children].filter(el => !el.hidden && getComputedStyle(el).display !== 'none');
+    const sheetBox = document.querySelector('#thyca-page-host').getBoundingClientRect(), scrollBox = scroller.getBoundingClientRect();
+    const box = el => { const rect = el.getBoundingClientRect(); return { left: rect.left, right: rect.right, top: rect.top, width: rect.width, height: rect.height }; };
+    const range = view.querySelector('.usage-range'), presets = view.querySelector('.range-presets'), overviewBox = box(overviewSection);
+    const rangeChips = [...presets.children].map(box);
     return {
       viewport: innerWidth,
       documentWidth: document.documentElement.scrollWidth,
@@ -95,41 +95,19 @@ BROWSER_SCRIPT = r"""
         .map(el => ({ id: el.id, className: el.className, clientWidth: el.clientWidth, scrollWidth: el.scrollWidth })),
       childOverflows: [...view.querySelectorAll('*')].filter(el => el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1)
         .map(el => ({ tag: el.tagName, id: el.id, className: String(el.className || ''), clientWidth: el.clientWidth, scrollWidth: el.scrollWidth })).slice(0, 15),
-      nav: [document.querySelector('.page-links').getBoundingClientRect().left, document.querySelector('.page-links').getBoundingClientRect().right],
-      activeLink: [document.querySelector('.page-links [aria-current="page"]').getBoundingClientRect().left, document.querySelector('.page-links [aria-current="page"]').getBoundingClientRect().right],
+      currentPage: document.querySelector('.page-links [aria-current="page"]').dataset.pageLink,
       overviewVisible: show(view, '#usage-overview'),
       overviewRowGap: getComputedStyle(overviewSection).rowGap,
-      workspaceDisplay,
+      scrollerFillsSheet: ['left', 'right', 'top', 'bottom'].every(side => Math.abs(sheetBox[side] - scrollBox[side]) <= 1) && sheetBox.height > innerHeight * .6,
       activePanel: activePanel?.id || null,
       costBotToggleHidden: view.querySelector('#cost-chart-mode').hidden,
       noAnalysisDrawer: !view.querySelector('#analysis-details') && !view.querySelector('#rows-bot') && !view.querySelector('#card-bot-cost'),
-      headerControlsHidden: view.querySelector('#usage-header-controls').hidden,
-      rangeControlsVisible: ['.range-presets'].every(selector => {
-        const rect = view.querySelector(selector).getBoundingClientRect();
-        return rect.width > 0 && rect.height > 0;
-      }) && !view.querySelector('#range-custom-toggle') && !view.querySelector('#stat-grid'),
-      filterBarSingleRow: (() => {
-        const tabsRect = view.querySelector('#usage-view-tabs').getBoundingClientRect();
-        const presetsRect = view.querySelector('.range-presets').getBoundingClientRect();
-        return Math.abs(tabsRect.top - presetsRect.top) <= 4;
-      })(),
-      rangeActionsFit: rangeActionsRect.left >= view.querySelector('.page-nav').getBoundingClientRect().left - 1 &&
-        rangeActionsRect.right <= view.querySelector('.page-nav').getBoundingClientRect().right + 1 &&
-        rangeActions.scrollWidth <= rangeActions.clientWidth + 1 && rangeChildren.every(el => {
-          const rect = el.getBoundingClientRect();
-          return rect.left >= rangeActionsRect.left - 1 && rect.right <= rangeActionsRect.right + 1;
-        }),
-      rangeActionLayout: {
-        nav: [view.querySelector('.page-nav').getBoundingClientRect().left, view.querySelector('.page-nav').getBoundingClientRect().right],
-        actions: [rangeActionsRect.left, rangeActionsRect.right, rangeActions.clientWidth, rangeActions.scrollWidth],
-        wrapper: [view.querySelector('#usage-header-controls').getBoundingClientRect().left, view.querySelector('#usage-header-controls').getBoundingClientRect().right],
-        note: [view.querySelector('#range-note').getBoundingClientRect().left, view.querySelector('#range-note').getBoundingClientRect().right],
-        title: [view.querySelector('.page-title').getBoundingClientRect().left, view.querySelector('.page-title').getBoundingClientRect().right],
-        presets: [view.querySelector('.range-presets').getBoundingClientRect().left, view.querySelector('.range-presets').getBoundingClientRect().right],
-        flexDirection: getComputedStyle(view.querySelector('#usage-header-controls')).flexDirection,
-        navFlex: getComputedStyle(view.querySelector('.page-nav')).flexDirection,
-        navAlign: getComputedStyle(view.querySelector('.page-nav')).alignItems,
-      },
+      headerControlsHidden: !range.getClientRects().length,
+      rangeControlsVisible: rangeChips.length === 3 && rangeChips.every(chip => chip.width >= 44 && chip.height >= 40)
+        && !view.querySelector('#range-custom-toggle') && !view.querySelector('#stat-grid'),
+      filterBarRows: new Set([view.querySelector('#usage-view-tabs'), presets].map(el => Math.round(box(el).top))).size,
+      rangeActionsFit: rangeChips.every(chip => chip.left >= overviewBox.left - 1 && chip.right <= overviewBox.right + 1),
+      rangeActionLayout: { overview: overviewBox, tabs: box(view.querySelector('#usage-view-tabs')), note: box(view.querySelector('#range-note')), presets: box(presets) },
       detailVisible: show(view, '#turn-detail-view'),
       statValues: [
         view.querySelector('#usage-chart-total').textContent.trim(),
@@ -247,14 +225,15 @@ BROWSER_SCRIPT = r"""
     const focusRestored = document.activeElement === filteredButton;
     const scrollAfter = scroller.scrollTop;
     if (scroller.scrollTop !== scrollBefore) throw new Error('detail return did not restore overview scroll position: ' + JSON.stringify({ scrollBefore, scrollAfter: scroller.scrollTop, scrollHeight: scroller.scrollHeight, clientHeight: scroller.clientHeight, route: ThycaRouter.currentRoute() }));
-    if (innerWidth <= 850 && !document.querySelector('#chat-sidebar').classList.contains('mobile-open')) {
-      document.querySelector('.menu-button').click();
-      await wait(() => document.querySelector('#chat-sidebar').classList.contains('mobile-open'), 'open mobile bot sidebar');
-    }
-    const sidebarBot = document.querySelector('#chat-sidebar #team-bot-list [data-action="select"][data-bot-id="coder"]');
-    if (!sidebarBot || sidebarBot.getAttribute('aria-label') !== 'Xem sử dụng của Coder') throw new Error('Usage bot action label is not explicit');
-    sidebarBot.click();
-    if (innerWidth <= 850) await wait(() => !document.querySelector('#chat-sidebar').classList.contains('mobile-open'), 'bot selection closes mobile drawer');
+    const team = document.querySelector('#team-dialog');
+    document.querySelector('#team-open').click();
+    await wait(() => team.open, 'open the team panel');
+    const teamBot = team.querySelector('#team-bot-list #bot-coder [data-action="select"]');
+    if (teamBot?.getAttribute('aria-label') !== 'Xem sử dụng của Coder') throw new Error('Usage bot action label is not explicit: ' + teamBot?.outerHTML);
+    const teamBox = teamBot.getBoundingClientRect();
+    if (teamBox.left < 0 || teamBox.right > innerWidth || teamBox.height < 44) throw new Error('team row does not fit the screen: ' + JSON.stringify(teamBox));
+    teamBot.click();
+    await wait(() => !team.open, 'bot selection closes the team panel');
     await wait(() => new URLSearchParams(ThycaRouter.currentRoute().search).get('bot') === 'coder' &&
       window.__sourceResponses.some(entry => entry.path === '/api/traces/stats' && entry.search.includes('bot_id=coder')) &&
       window.__sourceResponses.some(entry => entry.path === '/api/traces' && entry.search.includes('bot_id=coder') && entry.search.includes('offset=0')),
@@ -270,14 +249,16 @@ BROWSER_SCRIPT = r"""
     const scopedGroup = [...view.querySelectorAll('#trace-conversations button[data-conv]')].find(button => button.dataset.conv === 'group:' + groupId && button.dataset.turn === '0');
     if (!scopedGroup) throw new Error('scoped canonical shared turn missing');
     scopedGroup.click();
-    await wait(() => !detail.hidden && view.querySelector('#detail-body .own-contribution') && view.querySelector('#detail-body').textContent.includes('GROUP_CANONICAL_REPLY'), 'bot contribution plus full canonical detail');
+    await wait(() => !detail.hidden && [...view.querySelectorAll('#detail-body .paper-card h2')].some(title => title.textContent === 'Đóng góp của Coder') && view.querySelector('#detail-body').textContent.includes('GROUP_CANONICAL_REPLY'), 'bot contribution plus full canonical detail');
     const scopedDetailText = view.querySelector('#detail-body').textContent;
     if (!scopedDetailText.includes('Đóng góp của Coder') || !scopedDetailText.includes('toàn bộ lượt')) throw new Error('bot contribution and complete turn context are not distinguished');
     view.querySelector('#detail-back').click();
     await wait(() => detail.hidden && ThycaRouter.currentRoute().hash === '' && new URLSearchParams(ThycaRouter.currentRoute().search).get('bot') === 'coder', 'return to scoped Trace');
-    if (document.querySelector('#chat-sidebar #usage-overview-scope')) throw new Error('sidebar must not inject an Overview button');
-    view.querySelector('#scope-clear').click();
-    await wait(() => !new URLSearchParams(ThycaRouter.currentRoute().search).has('bot') && new URLSearchParams(ThycaRouter.currentRoute().search).get('view') === 'trace', 'scope card clear button clears bot');
+    if (document.querySelectorAll('#dock li').length !== 2 || document.querySelector('#dock [data-bot-id="coder"]').getAttribute('aria-current') !== 'true') throw new Error('the bar does not mark the filtered bot');
+    if (view.querySelector('#usage-scope button').textContent.trim().indexOf('Coder') < 0) throw new Error('the page does not name the filtered bot');
+    view.querySelector('#usage-scope button').click();
+    await wait(() => !new URLSearchParams(ThycaRouter.currentRoute().search).has('bot') && new URLSearchParams(ThycaRouter.currentRoute().search).get('view') === 'trace', 'scope chip clears bot');
+    if (document.querySelector('#dock [aria-current="true"]')) throw new Error('the bar still marks a bot after the filter was cleared');
     if (window.__sourceApiCalls.some(entry => entry.method !== 'GET')) throw new Error('read-only Usage E2E made a non-GET API call');
     if (document.querySelectorAll('iframe').length) throw new Error('SPA introduced an iframe');
     await new Promise(resolve => setTimeout(resolve, 100));
@@ -289,7 +270,7 @@ BROWSER_SCRIPT = r"""
       overviewApiCounts: { stats: statsCount, lists: window.__sourceResponses.filter(entry => entry.path === '/api/traces').length,
         detail: reopened.length }, scopedBot: 'coder', scopedSessions: scopedStats.totals.conversations,
       scopedTraceDetail: true, scopedCostHidden, requestsStackedByModel,
-      mobileMenuClosed: innerWidth > 850 || !document.querySelector('#chat-sidebar').classList.contains('mobile-open'),
+      teamPanelClosed: !team.open,
       overview: overviewScreenshot, returnedOverview: captureLayout(view, true),
       focusRestored, scrollBefore, scrollAfter,
       apiCalls: window.__sourceApiCalls, errors: window.__sourceErrors, iframeCount: document.querySelectorAll('iframe').length });
@@ -422,7 +403,7 @@ def test_source_usage_detail_and_overview_are_canonical_read_only(tmp_path: Path
     assert result.get("sourceBacked") and result.get("readOnlyFilesUnchanged") is True
     assert result.get("iframeCount") == 0 and result.get("errors") == []
     assert mobile.get("sourceBacked") and mobile.get("readOnlyFilesUnchanged") is True
-    assert mobile.get("mobileMenuClosed") is True and mobile.get("errors") == []
+    assert mobile.get("teamPanelClosed") is True and mobile.get("errors") == []
     assert mobile.get("runtimeStop") and all(item.get("stopped") and item.get("exitCode") == 0 for item in mobile["runtimeStop"])
     assert result.get("runtimeStop") and all(item.get("stopped") and item.get("exitCode") == 0 for item in result["runtimeStop"])
     assert result.get("focusRestored") is True and result.get("scrollBefore") == result.get("scrollAfter")
@@ -430,7 +411,7 @@ def test_source_usage_detail_and_overview_are_canonical_read_only(tmp_path: Path
     assert result["groupTurn"].get("requests") == 2 and result["groupTurn"].get("total_tokens") == 13
     assert "q=" in result["searchUrl"] and result["searchTotal"] < result["listTotal"]
     assert result["overview"].get("overflows") == []
-    assert result["overview"].get("overviewRowGap") == "12px"
+    assert result["overview"].get("overviewRowGap") == "20px"
     assert result["overview"].get("activePanel") == "usage-panel-trace"
     assert result["scopedBot"] == "coder" and result["scopedSessions"] == 2
     assert result["scopedTraceDetail"] is True and result["scopedCostHidden"] is True
@@ -462,10 +443,9 @@ def test_source_usage_overview_and_detail_responsive_screenshots(tmp_path: Path)
         assert layout["overflows"] == [], layout
         if mode == "source-overview":
             assert layout["rangeControlsVisible"] and layout["rangeActionsFit"], layout
-            if width >= 375:
-                assert layout["filterBarSingleRow"] is True, layout
+            assert layout["filterBarRows"] == (1 if width >= 700 else 2), layout
         assert layout["detailVisible"] is (mode == "source-detail"), layout
-        assert layout["workspaceDisplay"] == "flex", layout
+        assert layout["scrollerFillsSheet"] is True and layout["currentPage"] == "dashboard", layout
         assert layout["overviewVisible"] is (mode == "source-overview"), layout
         assert layout["headerControlsHidden"] is (mode == "source-detail"), layout
         artifacts.append({"mode": mode, "viewport": width, "screenshot": result["screenshot"],

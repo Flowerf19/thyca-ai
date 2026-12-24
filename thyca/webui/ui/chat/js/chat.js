@@ -133,6 +133,8 @@ function drainPendingToolWake(convId) {
   void sendTurn(combined, queued.botId);
   return true;
 }
+/** Draws an answered card again wherever it is now: the list may have been redrawn while the answer was on its way. */
+const redrawCard = (kind, reqId, html) => $$(`[data-${kind}-request-id]`).filter(card => card.dataset[`${kind}RequestId`] === reqId).forEach(card => { card.outerHTML = html; });
 function parseKeyTargets(raw) {
   return String(raw || '').split(/[\s,]+/).map(s => s.trim()).filter(Boolean);
 }
@@ -353,8 +355,7 @@ async function submitKeyBoxForm(form) {
       ttl_seconds: ttlSeconds,
     });
     resolvedKeyRequests.set(reqId, 'fulfilled');
-    const cardEl = form.closest('.card-key-box');
-    if (cardEl) cardEl.outerHTML = renderKeyBoxCard({ request_id: reqId, bot_id: botId, key_id: keyId, label }, botId);
+    redrawCard('key', reqId, renderKeyBoxCard({ request_id: reqId, bot_id: botId, key_id: keyId, label }, botId));
     toast('Đã lưu chìa khóa.');
     const keyDesc = label && keyId && label !== keyId ? `“${label}” (${keyId})` : `“${label || keyId}”`;
     wakeBotAfterToolAction(botId, `Đã lưu chìa khóa ${keyDesc} (phạm vi: ${targets.join(', ')}). Tiếp tục nhé.`);
@@ -378,8 +379,7 @@ async function denyKeyBoxForm(form) {
   try {
     await postJson(`/api/bots/${encodeURIComponent(botId)}/keys/deny`, { request_id: reqId });
     resolvedKeyRequests.set(reqId, 'denied');
-    const cardEl = form.closest('.card-key-box');
-    if (cardEl) cardEl.outerHTML = renderKeyBoxCard({ request_id: reqId, bot_id: botId, key_id: keyId, label }, botId);
+    redrawCard('key', reqId, renderKeyBoxCard({ request_id: reqId, bot_id: botId, key_id: keyId, label }, botId));
     toast('Đã từ chối yêu cầu chìa khóa.');
     const keyDesc = label && keyId && label !== keyId ? `“${label}” (${keyId})` : `“${label || keyId}”`;
     wakeBotAfterToolAction(botId, `Mình đã từ chối cấp chìa khóa ${keyDesc}.`);
@@ -413,8 +413,7 @@ async function submitKeyShareForm(form) {
       ttl_seconds: ttlSeconds,
     });
     resolvedShareRequests.set(reqId, 'approved');
-    const cardEl = form.closest('.card-key-share');
-    if (cardEl) cardEl.outerHTML = renderKeyShareCard({ request_id: reqId, owner_bot_id: owner, key_id: keyId, grantee_bot_id: grantee }, owner);
+    redrawCard('share', reqId, renderKeyShareCard({ request_id: reqId, owner_bot_id: owner, key_id: keyId, grantee_bot_id: grantee }, owner));
     const granteeName = peerDisplayName(grantee);
     toast(`Đã chia sẻ chìa khóa cho ${granteeName}.`);
     wakeBotAfterToolAction(owner, `Đã cho phép chia sẻ chìa khóa “${keyId}” cho ${granteeName} (phạm vi: ${targets.join(', ')}). Tiếp tục nhé.`);
@@ -436,8 +435,7 @@ async function denyKeyShareForm(form) {
   try {
     await postJson(`/api/bots/${encodeURIComponent(owner)}/keys/share/deny`, { request_id: reqId });
     resolvedShareRequests.set(reqId, 'denied');
-    const cardEl = form.closest('.card-key-share');
-    if (cardEl) cardEl.outerHTML = renderKeyShareCard({ request_id: reqId, owner_bot_id: owner, key_id: keyId, grantee_bot_id: grantee }, owner);
+    redrawCard('share', reqId, renderKeyShareCard({ request_id: reqId, owner_bot_id: owner, key_id: keyId, grantee_bot_id: grantee }, owner));
     const granteeName = peerDisplayName(grantee);
     toast('Đã từ chối chia sẻ chìa khóa.');
     wakeBotAfterToolAction(owner, `Mình đã từ chối chia sẻ chìa khóa “${keyId}” cho ${granteeName}.`);
@@ -467,16 +465,14 @@ async function submitMcpApprovalForm(form) {
     if (ttlEl) payload.ttl_seconds = ttlSeconds;
     const res = await postJson(`/api/bots/${encodeURIComponent(proposer)}/mcp/approve`, payload);
     resolvedMcpRequests.set(reqId, { status: 'approved', result: { server_status: res.server_status || null } });
-    if (cardEl) {
-      cardEl.outerHTML = renderMcpApprovalCard({
-        request_id: reqId,
-        proposer_bot_id: proposer,
-        target_bot_id: target,
-        server_name: serverName,
-        action,
-        bundled_shares: handles,
-      }, proposer);
-    }
+    redrawCard('mcp', reqId, renderMcpApprovalCard({
+      request_id: reqId,
+      proposer_bot_id: proposer,
+      target_bot_id: target,
+      server_name: serverName,
+      action,
+      bundled_shares: handles,
+    }, proposer));
     scheduleRosterSync();
     const targetName = peerDisplayName(target);
     const srvStatus = res.server_status || null;
@@ -516,16 +512,14 @@ async function denyMcpApprovalForm(form) {
   try {
     await postJson(`/api/bots/${encodeURIComponent(proposer)}/mcp/deny`, { request_id: reqId });
     resolvedMcpRequests.set(reqId, { status: 'denied', result: null });
-    if (cardEl) {
-      cardEl.outerHTML = renderMcpApprovalCard({
-        request_id: reqId,
-        proposer_bot_id: proposer,
-        target_bot_id: target,
-        server_name: serverName,
-        action,
-        bundled_shares: handles,
-      }, proposer);
-    }
+    redrawCard('mcp', reqId, renderMcpApprovalCard({
+      request_id: reqId,
+      proposer_bot_id: proposer,
+      target_bot_id: target,
+      server_name: serverName,
+      action,
+      bundled_shares: handles,
+    }, proposer));
     const targetName = peerDisplayName(target);
     toast('Đã từ chối đề xuất MCP riêng.');
     wakeBotAfterToolAction(proposer, action === 'remove'

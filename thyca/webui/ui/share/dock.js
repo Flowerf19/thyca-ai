@@ -63,7 +63,11 @@
         star.badge.style.transform = `translate(${(size * badge.x).toFixed(1)}px,${(-up - size * badge.y).toFixed(1)}px)`;
         if (x === null) star.button.style.cssText = `left:${(-slot / 2).toFixed(1)}px;width:${slot.toFixed(1)}px`;
       });
-      if (lone()) pick.style.transform = `translateX(${lone().at.toFixed(1)}px)`;
+      if (lone()) {
+        const { at } = lone(), { slot } = spots[stars.indexOf(lone())];
+        pick.style.transform = `translateX(${at.toFixed(1)}px)`;
+        pick.style.setProperty('--room', `${(rule === WIDE ? slot : 2 * Math.min(at, width - at)).toFixed(0)}px`);
+      }
     }
     function middle({ avatar: { view, center: { y } }, body, at, size, up }) {
       return { x: at, y: nav.clientHeight - up - (body.offsetHeight - (y - view.y) / view.width * big) * size / big, scale: size / view.width };

@@ -13,6 +13,7 @@ button{border:0;background:none;cursor:pointer;-webkit-tap-highlight-color:trans
 button,select,a{touch-action:manipulation}
 button:disabled{cursor:not-allowed;opacity:.5}
 a{color:inherit}
+:is(h1,h2,h3,h4){overflow-wrap:break-word}
 h1{font:600 var(--fs-2xl)/1.2 var(--serif);margin:0}
 h2{font:600 var(--fs-xl)/1.25 var(--serif);margin:0}
 h3{font:600 var(--fs-md)/1.35 var(--sans);margin:0}
@@ -100,6 +101,7 @@ input:is([type=checkbox],[type=radio]){accent-color:var(--fill);width:18px;heigh
 .screen-dialog[open]{animation:lift .34s cubic-bezier(.2,.9,.3,1)}
 @keyframes lift{from{transform:translateY(40px);opacity:0}}
 .dialog-heading{position:sticky;top:0;z-index:3;display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:18px 16px 12px 28px;background:var(--sheet)}
+.dialog-heading>div{min-width:0;overflow-wrap:anywhere}
 .dialog-heading p{margin:4px 0 0;font-size:var(--fs-sm);line-height:1.5;color:var(--muted)}
 .dialog-close{margin-top:-5px}
 .dialog-body{padding:6px 28px 28px}

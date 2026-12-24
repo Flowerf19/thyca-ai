@@ -32,6 +32,7 @@
 .framed-reply{color:var(--muted);font-size:var(--fs-xs)}
 .framed-msg.is-new{margin:0 -8px;padding:8px;border-radius:11px;border-top-color:transparent;background:var(--bubble)}
 .message-byline{display:flex;align-items:baseline;gap:10px;margin-bottom:6px;color:var(--name);font-weight:600}
+.message-byline>span{min-width:0;overflow-wrap:anywhere}
 .message-byline:after{content:"";flex:1;align-self:center;border-top:1px solid var(--line)}
 .live-copy{overflow-wrap:anywhere}
 .stream-text{white-space:pre-wrap}
@@ -85,6 +86,7 @@
 .mention-option small{color:var(--muted);font-size:var(--fs-xs);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 .exchange-group{display:flex;align-items:center;gap:12px;width:100%;min-height:60px;padding:8px 16px 8px 10px;border-radius:16px;background:var(--chip);text-align:left;line-height:1.35}
+.exchange-group>span:not([class]){min-width:0;overflow-wrap:anywhere}
 .exchange-group:hover{background:var(--bubble)}
 .exchange-group time{margin-left:auto;white-space:nowrap}
 .pair-faces{display:flex;align-items:center;flex-shrink:0}

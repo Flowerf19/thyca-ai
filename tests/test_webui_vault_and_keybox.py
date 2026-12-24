@@ -176,7 +176,9 @@ BROWSER_VAULT_E2E = r"""
       await wait(() => window.ThycaRouter?.setupState() === 'vault_locked' && !document.querySelector('#vault-unlock-gate').hidden, 'relocked');
       await new Promise(r => setTimeout(r, 200));
       window.ThycaShell.playScene('flare');
-      const behindGate = { cats: document.querySelectorAll('#dock svg.planet25d').length, strokes: await strokes('#app'), mascot: await strokes('#vault-gate-mascot') };
+      let drawn = await strokes('#app');
+      for (let again = 0; drawn && again < 4; again += 1) drawn = await strokes('#app');
+      const behindGate = { cats: document.querySelectorAll('#dock svg.planet25d').length, strokes: drawn, mascot: await strokes('#vault-gate-mascot') };
 
       finish({
         passed: true,

@@ -1,8 +1,8 @@
 #expressions-dialog{--dialog-max:1000px}
 .studio-top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:22px;align-items:start}
-.expression-stage{display:grid;justify-items:center;padding:14px 20px 18px;border-radius:21px;background:var(--sky);color:var(--ink);text-align:center}
+.expression-stage{display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;padding:14px 20px 18px;border-radius:21px;background:var(--sky);color:var(--ink);text-align:center}
 .stage-portrait planet-cat{--cat:min(260px,62vw);min-height:190px}
-.stage-copy{min-height:148px}
+.stage-copy{max-width:100%;min-height:148px;overflow-wrap:anywhere}
 .stage-copy p{margin:0}
 .stage-kicker{color:var(--name);font-weight:600}
 .stage-copy h3{margin:2px 0 4px}

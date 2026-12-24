@@ -1,10 +1,12 @@
 .page-scroll{height:100%;overflow:auto;overscroll-behavior:contain;scroll-padding:34px 0 24px;padding:26px var(--page-pad) max(30px,env(safe-area-inset-bottom));border-radius:inherit;outline-offset:-6px;-webkit-mask:linear-gradient(transparent 11px,black 30px);mask:linear-gradient(transparent 11px,black 30px)}
 .page-inner{display:grid;grid-template-columns:minmax(0,1fr);gap:20px}
 .page-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}
+.page-head>:is(h1,div){min-width:0}
 .page-head h1{color:var(--name)}
 .page-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-left:auto}
-.scope-chip{display:inline-flex;align-items:center;gap:8px;min-height:var(--control);padding:0 15px 0 6px;border-radius:14px;background:var(--bubble);color:var(--name);font-size:var(--fs-sm);font-weight:600}
+.scope-chip{display:inline-flex;max-width:100%;align-items:center;gap:8px;min-height:var(--control);padding:0 15px 0 6px;border-radius:14px;background:var(--bubble);color:var(--name);font-size:var(--fs-sm);font-weight:600}
 .scope-chip:not(:has(planet-cat)){padding-left:15px}
+.scope-chip>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 button.scope-chip:hover{background:var(--chip)}
 .scope-chip svg.icon{width:15px;height:15px;margin-right:-4px}
 .page-muted{margin:0;color:var(--muted);font-size:var(--fs-sm);line-height:1.55}

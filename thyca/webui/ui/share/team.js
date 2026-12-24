@@ -138,6 +138,15 @@ function setMarkup(el, html) {
   el.innerHTML = html;
   return true;
 }
+/** Shows a line-up. While the same members keep the same seats their cats stay in place, so a new mood does not draw them again. */
+function setLineup(view, html) {
+  if (view.shown === html) return;
+  const parts = root => $$('.group-lineup,.group-slot,.group-slot-more,planet-cat', root), who = el => [el.dataset.memberId, el.dataset.planet, el.dataset.seatEmpty, el.getAttribute('aria-label')].join();
+  const next = Object.assign(document.createElement('template'), { innerHTML: html }).content, now = parts(view), fresh = parts(next);
+  if (now.map(who).join() !== fresh.map(who).join()) { setMarkup(view, html); return; }
+  view.shown = html;
+  now.forEach((el, i) => [...fresh[i].attributes].forEach(({ name, value }) => { if (el.getAttribute(name) !== value) el.setAttribute(name, value); }));
+}
 function setCurrent(el, value) {
   if (value) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');
 }
@@ -158,7 +167,8 @@ function paintCard(b) {
     setText($('.info-label', el), view.doing);
     setMarkup($('.pill-slot', el), pillMarkup(b, view));
   }
-  $$(`planet-cat[data-bot-avatar="${b.id}"]:not(.expression-preview)`).forEach(cat => syncAvatar(cat, b, { state: view.state, away: Boolean(view.group && cat.closest('.bot-card')) }));
+  $$(`planet-cat[data-bot-avatar="${b.id}"]:not(.expression-preview)`).filter(cat => !cat.closest('.group-lineup'))
+    .forEach(cat => syncAvatar(cat, b, { state: view.state, away: Boolean(view.group && el?.contains(cat)) }));
   refreshLab(b);
 }
 function updateCards(list = bots) {
@@ -260,7 +270,7 @@ function syncGroupAvatars() {
     setText($('.bot-name', row), g.title);
     setText($('.bot-role', row), g.subtitle);
     setText($('.group-meta', row), groupStatusLabel(g));
-    setMarkup($('.card-view', row), groupLineupMarkup(g));
+    setLineup($('.card-view', row), groupLineupMarkup(g));
   });
   $$('.group-preview-member').forEach(btn => {
     const b = getBot(btn.dataset.speaker);

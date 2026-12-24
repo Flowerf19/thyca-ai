@@ -3444,3 +3444,40 @@ def test_cross_page_group_navigation_and_studio_group_preview(node: str) -> None
     assert out["forMember"]["activeId"] == "group-ffffffffffffffffffffffffffffffff" and out["forMember"]["speaker"] == "searcher"
     assert out["forMember"]["members"] == [["", None], ["thyca", "false"], ["march7th", "false"], ["searcher", "true"]]
     assert out["after"] is None
+
+
+def test_an_answered_card_is_right_even_when_the_list_was_redrawn_meanwhile(node: str) -> None:
+    """The conversation can be drawn again while the answer to a key, share or
+    MCP card is still on its way. The card on the screen then shows the answer,
+    and a card of another request is left alone."""
+    out = _run(node, _CHAT_SEED + r"""
+        const cards = {
+            key: { type: 'key_box', request_id: 'r-key', bot_id: 'coder', key_id: 'img', label: 'Khóa ảnh', targets: ['mcp:img'] },
+            share: { type: 'key_share_approval', request_id: 'r-share', owner_bot_id: 'coder', key_id: 'img', grantee_bot_id: 'thyca', targets: ['mcp:img'] },
+            mcp: { type: 'mcp_approval', request_id: 'r-mcp', proposer_bot_id: 'coder', target_bot_id: 'coder', action: 'upsert', server_name: 'images', command: 'npx' },
+        };
+        const article = card => cardArticle({ content: '', meta: { card, bot_id: 'coder' }, tool_calls: [] }, { bot_id: 'coder' }, '08:50', false);
+        const other = { ...cards.share, request_id: 'r-other' };
+        const draw = card => { $('#message-list').innerHTML = article(card) + article(other); };
+        const answers = {
+            key: form => { $('[data-key-value]', form).value = 'fixture-value'; return submitKeyBoxForm(form); },
+            share: submitKeyShareForm,
+            mcp: submitMcpApprovalForm,
+        };
+        const seen = {};
+        for (const [kind, card] of Object.entries(cards)) {
+            let answer;
+            installFetch(url => (url.includes('/approve') || url.includes('/fulfill') ? new Promise(done => { answer = done; }) : {}));
+            draw(card);
+            const sent = answers[kind]($('#message-list form'));
+            await tick();
+            draw(card);
+            const waiting = $(`[data-${kind}-request-id="${card.request_id}"]`).classList.contains('is-resolved');
+            answer({});
+            const ok = await sent, shown = $(`[data-${kind}-request-id="${card.request_id}"]`);
+            seen[kind] = { waiting, ok, resolved: shown.classList.contains('is-resolved'), form: Boolean($('form', shown)), other: $('[data-share-request-id="r-other"]').classList.contains('is-resolved') };
+        }
+        return seen;
+    """)
+    settled = {"waiting": False, "ok": True, "resolved": True, "form": False, "other": False}
+    assert out == {"key": settled, "share": settled, "mcp": settled}

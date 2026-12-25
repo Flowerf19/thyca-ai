@@ -223,7 +223,6 @@ def test_ledger_default_importances_preserved_in_remember_and_sidecar_extraction
         "Drinks tea each morning",
         kind="habit",
         habit="morning tea",
-        now=BASE_NOW,
     )
     registry = sidecar_memory_tools(facade)
     asyncio.run(

@@ -16,7 +16,7 @@ def _usage(ratio: float) -> dict:
 
 @pytest.mark.parametrize(
     ("ratio", "state"),
-    [(0.42, "roomy"), (0.83, "prepare"), (0.92, "mandatory"), (0.97, "backstop")],
+    [(0.83, "prepare"), (0.92, "mandatory"), (0.97, "backstop")],
 )
 def test_format_context_budget_states(ratio: float, state: str) -> None:
     text = format_context_budget(_usage(ratio), checkpoint="none")
@@ -24,6 +24,12 @@ def test_format_context_budget_states(ratio: float, state: str) -> None:
     assert f"state={state}" in text
     assert "checkpoint=none" in text
     assert "call memory_task" in text
+
+
+@pytest.mark.parametrize("checkpoint", ["none", "stale", "recorded"])
+def test_no_signal_while_roomy(checkpoint: str) -> None:
+    assert format_context_budget(_usage(0.42), checkpoint=checkpoint) == ""
+    assert format_context_budget(_usage(0.79), checkpoint=checkpoint, can_write=False) == ""
 
 
 def test_format_context_budget_recorded_and_stale() -> None:

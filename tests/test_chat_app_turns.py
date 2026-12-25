@@ -35,7 +35,7 @@ def test_turn_answers_and_persists(tmp_path: Path) -> None:
     try:
         assert app.turn(app.bot_dm("thyca")["conversation_id"], "ping")["reply"] == "pong"
         assert llm.requests[0][0].role == "system"
-        assert llm.requests[0][-1].content.split("\n<context_budget>\n")[0] == "ping"
+        assert llm.requests[0][-1].content == "ping"
     finally:
         app.shutdown()
     manager = ConversationManager(tmp_path / "sessions")
@@ -59,7 +59,7 @@ def test_dm_is_remembered_after_a_restart(tmp_path: Path) -> None:
         assert app.turn(app.bot_dm("thyca")["conversation_id"], "again")["reply"] == "two"
         roles = [m.role for m in second.requests[0]]
         assert roles == ["system", "user", "assistant", "user"]
-        users = [m.content.split("\n<context_budget>\n")[0] for m in second.requests[0] if m.role == "user"]
+        users = [m.content for m in second.requests[0] if m.role == "user"]
         assert users == ["first", "again"]
     finally:
         app.shutdown()

@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
+from thyca.conversations.runtime.wire import is_group_reading
 from thyca.core.protocol import Message
 
 ChatFn = Callable[[list[Message], list | None], Awaitable]
@@ -53,7 +54,9 @@ def _tool_hint(call: object) -> str:
 def _conversation_text(fresh: list[Message]) -> str:
     lines: list[str] = []
     for message in fresh:
-        if message.role == "user" and message.content:
+        if is_group_reading(message):
+            lines.append(f"Group messages the bot read: {message.content}")
+        elif message.role == "user" and message.content:
             lines.append(f"User: {message.content}")
         elif message.role == "assistant":
             if message.content:

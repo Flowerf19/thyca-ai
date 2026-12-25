@@ -449,13 +449,14 @@ def test_cursor_full_once_then_delta(tmp_path: Path) -> None:
 
         seen = len(llm.prompts)
         app.turn(room, "@coder second hello")
-        assert deltas(seen) == []
+        assert deltas(seen)[0].count("<room_history>") == 1
         internal = app._runtime.internal_conversation("coder", room)
         store = app._runtime._canonical_store(
             "coder", app._runtime._window_for_room(room),
             internal.conversation_id)
-        assert all((m.meta or {}).get("kind") != "room_context"
-                   for m in store.load(internal.conversation_id).messages)
+        assert [(m.meta or {}).get("kind")
+                for m in store.load(internal.conversation_id).messages
+                ].count("room_context") == 1
     finally:
         app.shutdown()
 

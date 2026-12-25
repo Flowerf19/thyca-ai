@@ -4,7 +4,8 @@ A group room reads like a group chat: every member sees the PUBLIC
 messages and who said them; nobody sees another bot's behind-the-screen
 work (thinking, tool calls/results, internal conversations, DMs, private A2A).
 A newcomer reads the full public history once (labeled); later turns get
-only what they have not seen yet (per-bot cursor).
+only what they have not seen yet (per-bot cursor). What a bot read is kept
+in its own log of that room (``.agents/decisions/2026-12-25-group-memory.md``).
 """
 from __future__ import annotations
 
@@ -142,9 +143,10 @@ def room_delta(messages, recipient_bot_id: str,
 
     Cursor = (public items delivered, fingerprint of the last one).
     First call (no cursor) delivers everything as unread history (which
-    may predate the bot's arrival). A matching cursor delivers only what
-    follows; a mismatch (room compacted/edited) redelivers everything as
-    the current version. Nothing new → ("", old cursor).
+    may predate the bot's arrival). While the last delivered item is still
+    there, only what follows it is delivered, also after the room was
+    shortened; once it is gone, everything is redelivered as the current
+    version. Nothing new → ("", cursor at the current end).
     """
     items = public_room_messages(messages, recipient_bot_id)
     if not items:
@@ -153,16 +155,14 @@ def room_delta(messages, recipient_bot_id: str,
     if cursor is None:
         return _render(items, HEADER_FIRST), new_cursor
     count, last_fp = cursor
-    if (
-        isinstance(count, int)
-        and 0 <= count <= len(items)
-        and count > 0
-        and items[count - 1]["fingerprint"] == last_fp
-    ):
-        fresh = items[count:]
-        if not fresh:
-            return "", cursor
-        return _render(fresh, HEADER_NEW), new_cursor
+    seen = next(
+        (index for index in range(len(items) - 1, -1, -1)
+         if items[index]["fingerprint"] == last_fp),
+        None,
+    )
+    if seen is not None:
+        fresh = items[seen + 1:]
+        return (_render(fresh, HEADER_NEW) if fresh else ""), new_cursor
     if count == 0:
         return _render(items, HEADER_FIRST), new_cursor
     return _render(items, HEADER_RESET), new_cursor

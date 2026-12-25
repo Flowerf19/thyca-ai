@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from thyca.conversations.runtime import ConversationManager
+from thyca.conversations.runtime.wire import is_group_reading
 from thyca.core.protocol import Message
 from thyca.memories.facade import MemoryFacade
 from thyca.memories.heading import HeadingMeta
@@ -139,7 +140,10 @@ class TaskReminders:
         itself is in the prompt then."""
         runtime = self._deps.runtime
         own = runtime.internal_conversation("thyca", chat)
-        if not any(message.role == "user" for message in own.messages):
+        if not any(
+            message.role == "user" and not is_group_reading(message)
+            for message in own.messages
+        ):
             return
         cfg = self._deps.current_cfg()
         window = self._deps.window_for(self._deps.conversations.store.load(chat))

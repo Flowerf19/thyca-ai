@@ -90,10 +90,11 @@ class AgentLoop:
         self._summarizer = summarizer
 
     def _hot_tokens(self, hot: object) -> int:
+        from thyca.bots.workspace_context import prompt_tokens  # noqa: PLC0415 -- reason: break circular import with bots.workspace_context
+
         if not isinstance(hot, ActiveSnapshot):
             return 0
-        return _chars_to_tokens(
-            self._prompts.build(hot) + self._prompts.budget_section(hot))
+        return prompt_tokens(self._prompts, hot)
 
     def _tools_tokens(self) -> int:
         if not self._tools:
@@ -143,6 +144,8 @@ class AgentLoop:
         bot_ctx: dict | None = None,
         persisted_user_msg: str | None = None,
         on_hot_ready: Callable[[object], None] | None = None,
+        group_row: Message | None = None,
+        on_saved: Callable[[], None] | None = None,
     ) -> str:
         if self._loop_max < 1:
             raise ValueError("loop_max must be positive")
@@ -150,9 +153,10 @@ class AgentLoop:
         calibration = calibration_factor(
             list(self._conversations.current.messages), model=self._model
         )
-        pending_tokens = estimate_wire_tokens(
-            [Message(role="user", content=user_msg)]
-        )
+        pending = [Message(role="user", content=user_msg)]
+        if group_row is not None:
+            pending.append(group_row)
+        pending_tokens = estimate_wire_tokens(pending)
         hot_tokens = self._hot_tokens(self._with_context_budget(
             hot, pending_tokens=pending_tokens, calibration=calibration
         ))
@@ -199,7 +203,12 @@ class AgentLoop:
             if persisted_user_msg is not None:
                 persisted = replace(
                     stage.messages[-1], content=persisted_user_msg)
+            if group_row is not None:
+                stage.messages.insert(len(stage.messages) - 1, group_row)
+                self._conversations.append(group_row)
             self._observe.user(stage, persisted_message=persisted)
+            if on_saved is not None:
+                on_saved()
         else:
             self._assemble.assemble(stage, user_msg, append_user=False)
         self._assemble.attach_budget(stage)

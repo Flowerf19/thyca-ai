@@ -10,6 +10,8 @@ _REMEMBER_TOOLS = frozenset({"memory_note", "memory_task"})
 
 
 def ask_remember(messages: list[Message], now: datetime) -> bool:
+    from thyca.conversations.runtime.wire import is_group_reading  # noqa: PLC0415 -- reason: break circular import with conversations.runtime.wire
+
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
     results = _tool_results(messages)
@@ -17,7 +19,11 @@ def ask_remember(messages: list[Message], now: datetime) -> bool:
     last_user_at: datetime | None = None
     last_ok_i = -1
     for index, message in enumerate(messages):
-        if message.role == "user" and (message.content or "").strip():
+        if (
+            message.role == "user"
+            and not is_group_reading(message)
+            and (message.content or "").strip()
+        ):
             last_user_i = index
             last_user_at = parse_ts(message.ts)
         if message.role != "assistant" or not message.tool_calls:

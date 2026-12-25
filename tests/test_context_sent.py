@@ -3,6 +3,7 @@ readable, and big rounds that do not end the turn."""
 from __future__ import annotations
 
 import asyncio
+import re
 from dataclasses import replace
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from memory_world import open_app
 
 from thyca.app.chat_app import ChatApp
 from thyca.configs import load, save
+from thyca.conversations.runtime import ConversationManager
 from thyca.core.protocol import Message, ToolCall, ToolResult
 from thyca.llms.llm_base import ChatReply
 from thyca.memories.identity import bind_bot_id, reset_bot_id
@@ -21,6 +23,8 @@ from thyca.tools.gateway.gateway import tool_read_spec
 from thyca.tools.path_guard import PathGuard
 from thyca.tools.registry import ToolRegistry, ToolSpec
 from thyca.tools.task_store import TaskStore
+
+FILLER = 70_000
 
 
 class Script:
@@ -58,9 +62,38 @@ def _wire(prompt: list[Message]) -> str:
     return "".join(f"|{m.role}|{m.content or ''}" for m in prompt)
 
 
-def test_the_budget_line_leaves_the_earlier_prompt_reusable(tmp_path: Path) -> None:
+def test_below_80_percent_a_request_begins_the_next_one(tmp_path: Path) -> None:
     app, script, room = _app(tmp_path, 100_000)
+    note = tmp_path / "note.txt"
+    note.write_text("nội dung\n", encoding="utf-8")
     try:
+        script.plan = [[("read", {"path": str(note)})]]
+        app.turn(room, "câu thứ nhất")
+        app.turn(room, "câu thứ hai")
+    finally:
+        app.shutdown()
+    last_of_first, second = script.seen[1], script.seen[2]
+    sent = [(m.role, m.content, m.tool_calls, m.tool_call_id) for m in second]
+    assert [(m.role, m.content, m.tool_calls, m.tool_call_id)
+            for m in last_of_first] == sent[: len(last_of_first)]
+    assert "<context_budget>" not in _wire(second)
+
+
+def _nearly_full(app: ChatApp, room: str) -> None:
+    """Earlier talk in Thyca's log that brings a 32k context past 80 %."""
+    runtime = app._runtime
+    internal = runtime.internal_conversation("thyca", room)
+    log = ConversationManager(store=runtime._canonical_store(
+        "thyca", runtime._window_for_room(room), internal.conversation_id))
+    log.load(internal.conversation_id)
+    log.append(Message(role="user", content="x" * FILLER))
+    log.append(Message(role="assistant", content="y"))
+
+
+def test_from_80_percent_the_budget_line_is_sent_and_never_saved(tmp_path: Path) -> None:
+    app, script, room = _app(tmp_path, 32_000)
+    try:
+        _nearly_full(app, room)
         app.turn(room, "câu thứ nhất")
         app.turn(room, "câu thứ hai")
     finally:
@@ -70,6 +103,7 @@ def test_the_budget_line_leaves_the_earlier_prompt_reusable(tmp_path: Path) -> N
     assert "<context_budget>" not in first[0].content
     assert first[-1].content.endswith("</context_budget>")
     assert first[-1].content.count("<context_budget>") == 1
+    assert "state=prepare" in second[-1].content
     assert _wire(second).count("<context_budget>") == 1
     previous = next(i for i, m in enumerate(second) if "câu thứ nhất" in (m.content or ""))
     reusable = next(
@@ -79,10 +113,11 @@ def test_the_budget_line_leaves_the_earlier_prompt_reusable(tmp_path: Path) -> N
 
 
 def test_one_turn_and_its_retry_keep_the_budget_on_the_user_message(tmp_path: Path) -> None:
-    app, script, room = _app(tmp_path, 100_000)
+    app, script, room = _app(tmp_path, 32_000)
     note = tmp_path / "note.txt"
     note.write_text("nội dung\n", encoding="utf-8")
     try:
+        _nearly_full(app, room)
         script.plan = [[("read", {"path": str(note)})]]
         app.turn(room, "đọc giúp")
         app.turn(room, retry=True)
@@ -213,3 +248,37 @@ def test_read_pages_a_file_by_lines_under_the_same_guard(tmp_path: Path) -> None
     secret = str(tmp_path / "home" / "secrets.db")
     refused = _submit(gateway, "read", {"path": secret, "offset": 0}, "coder")
     assert refused.is_error and "read denied" in refused.content
+
+
+def test_an_id_from_before_a_restart_never_names_a_newer_result(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    app, script, room = _app(home, 272_000)
+    for name in ("old", "new"):
+        (tmp_path / f"{name}.txt").write_text(_lines(name), encoding="utf-8")
+
+    def results() -> list[str]:
+        return [m.content for m in script.seen[-1] if m.role == "tool"]
+
+    def marker_id(text: str) -> str:
+        return re.search(r'tool_read id="(exec\d+)"', text).group(1)
+
+    try:
+        script.plan = [[("read", {"path": str(tmp_path / "old.txt")})]]
+        app.turn(room, "đọc file cũ")
+        old = marker_id(results()[-1])
+        script.plan = [[("tool_read", {"id": old, "offset": 1, "limit": 1})]]
+        app.turn(room, "đọc lại ở lượt sau")
+        assert "old line 00001" in results()[-1]
+    finally:
+        app.shutdown()
+    app = ChatApp(home, load(home / "config.json"), connect=script)
+    try:
+        script.plan = [
+            [("read", {"path": str(tmp_path / "new.txt")})],
+            [("tool_read", {"id": old, "offset": 1, "limit": 1})],
+        ]
+        app.turn(room, "sau khi mở lại")
+    finally:
+        app.shutdown()
+    assert marker_id(results()[-2]) != old
+    assert results()[-1].startswith(f"unknown execution id: {old} ")

@@ -12,6 +12,7 @@ from thyca.bots.context import current_bot_turn_context
 from thyca.bots.workspace_context import build_workspace_hot
 from thyca.configs import ModelCfg, PricingCfg, ProviderEntry, default_config, load, save
 from thyca.conversations.runtime import ConversationManager
+from thyca.conversations.runtime.wire import is_group_reading
 from thyca.conversations.store.contracts import _view
 from thyca.conversations.store.runtime import resolve_ref
 from thyca.conversations.store.turn_pipeline import project_for_trace
@@ -254,7 +255,6 @@ def test_workspace_hot_composer_shares_prepared_inputs_and_memory_gate(
         "runtime_tasks": (),
         "memory_catalog": (),
         "recalled": (),
-        "room_delta": "room text",
         "bot_user": "bot profile",
         "skills": "skills",
         "team": "team",
@@ -457,7 +457,8 @@ def test_root_and_child_retry_truncate_both_transcripts_and_keep_mail(tmp_path: 
             )
             assert (public_last_user.meta or {}).get("error", {}).get("code")
             internal_after_failure = _rows(app, bot_id, room)
-            assert [row.role for row in internal_after_failure].count("user") == 1
+            assert [row.role for row in internal_after_failure
+                    if not is_group_reading(row)].count("user") == 1
             assert not [row for row in internal_after_failure if row.role in {"assistant", "tool"}]
             assert (internal_after_failure[-1].meta or {}).get("error", {}).get("code")
 
@@ -467,7 +468,8 @@ def test_root_and_child_retry_truncate_both_transcripts_and_keep_mail(tmp_path: 
             public = app._conversations.store.load(room).messages
             internal = _rows(app, bot_id, room)
             assert [row.role for row in public].count("user") == public_users_before_retry
-            assert [row.role for row in internal].count("user") == 1
+            assert [row.role for row in internal
+                    if not is_group_reading(row)].count("user") == 1
             _proj2 = project_for_trace(_view(
                 resolve_ref(app._root, room),
                 {"title": None, "title_source": None,
@@ -479,7 +481,7 @@ def test_root_and_child_retry_truncate_both_transcripts_and_keep_mail(tmp_path: 
                 if message.role == "user"
             )
             assert not (public_last_user.meta or {}).get("error")
-            assert not (internal[0].meta or {}).get("error")
+            assert not any((row.meta or {}).get("error") for row in internal)
             assert not [row for row in internal if row.role == "tool"]
             assert [row.content for row in internal if row.role == "assistant"] == ["replayed"]
     finally:

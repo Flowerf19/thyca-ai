@@ -55,6 +55,7 @@ class ToolGateway:
         policy: Policy | None = None,
         vault: VaultService | None = None,
         spec_override: Callable[[str | None, str], ToolSpec | None] | None = None,
+        first_id: int = 1,
     ) -> None:
         self._registry = registry
         self._tasks = tasks
@@ -64,7 +65,7 @@ class ToolGateway:
         self._policy = policy or Policy()
         self._vault = vault
         self._spec_override = spec_override
-        self._ids = ExecIds()
+        self._ids = ExecIds(first_id)
         self._executions: dict[str, Execution] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._lock_guard = asyncio.Lock()

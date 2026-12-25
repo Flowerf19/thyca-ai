@@ -7,6 +7,7 @@ from pathlib import Path
 
 from thyca.configs import DEFAULT_TIMELINE_TIMEZONE, LimitsCfg
 from thyca.conversations.runtime.store import _runtime_conversation_path, _runtime_root_for
+from thyca.conversations.runtime.wire import is_group_reading
 from thyca.conversations.store.admin import AdminStore
 from thyca.conversations.store.contracts import (
     ConversationStoreError,
@@ -34,12 +35,12 @@ from .store import ConversationStore
 
 
 def _last_user_index(messages: list[Message]) -> int | None:
-    """Index of the last user message, or None when there is none.
+    """Index of the last message of the user, or None when there is none.
 
     The one reverse scan shared by ``truncate_to_last_user`` and
     ``mark_turn_error``."""
     for index in range(len(messages) - 1, -1, -1):
-        if messages[index].role == "user":
+        if messages[index].role == "user" and not is_group_reading(messages[index]):
             return index
     return None
 
@@ -227,12 +228,16 @@ class ConversationManager:
             self.store.append(conversation.path, msg, actor=actor)
             conversation.messages.append(msg)
 
-    def truncate_to_last_user(self, *, actor: str | None = None) -> bool:
+    def truncate_to_last_user(
+        self, *, actor: str | None = None, before: Message | None = None
+    ) -> bool:
         """Drop messages after the last user. No-op if the tail is already a user.
 
         A stale failure marker on the kept user message is stripped: a retry
         starts clean, and re-marks itself only if it fails again.
         Returns False when the transcript has no ``role=user`` message.
+        ``before`` (bot logs only) is put directly before that message in the
+        same rewrite.
         """
         runtime_root = _manager_runtime_root(self)
         if runtime_root is not None:
@@ -267,9 +272,11 @@ class ConversationManager:
                 }
                 messages[last] = replace(kept_user, meta=cleaned or None)
                 stripped = True
-            if last == len(messages) - 1 and not stripped:
+            if last == len(messages) - 1 and not stripped and before is None:
                 return True
             kept = messages[: last + 1]
+            if before is not None:
+                kept.insert(last, before)
             self.store.rewrite(
                 conversation.conversation_id,
                 conversation.path,

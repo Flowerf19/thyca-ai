@@ -44,6 +44,24 @@ def is_sidecar_message(message: Message) -> bool:
     return (message.meta or {}).get("kind") in _SIDECAR_KINDS
 
 
+_GROUP_READING_KIND = "room_context"
+
+
+def group_reading_row(text: str) -> Message:
+    """The log row holding the public group messages a bot read."""
+    return Message(
+        role="user",
+        content=f"<room_history>\n{text}\n</room_history>",
+        meta={"kind": _GROUP_READING_KIND},
+    )
+
+
+def is_group_reading(message: Message) -> bool:
+    """True for a group-reading row: it has the ``user`` role for the
+    provider, but the user did not say it to this bot."""
+    return (message.meta or {}).get("kind") == _GROUP_READING_KIND
+
+
 def updated_at(conversation: ConversationRuntime) -> str:
     if conversation.messages:
         return conversation.messages[-1].ts
@@ -67,16 +85,20 @@ def turn_slices(messages: list[Message]) -> list[list[Message]]:
     The one turn-grouping the wire ``turns`` count and the Trace rollup
     share, so the two can never drift: system rows (compaction markers) are
     excluded, rows before the first user message are dropped, and every user
-    message opens exactly one slice."""
+    message opens exactly one slice. A group-reading row belongs to the slice
+    of the user message after it."""
     slices: list[list[Message]] = []
     cur: list[Message] | None = None
+    read: list[Message] = []
     for item in messages:
         if item.role == "system":
             continue
-        if item.role == "user":
+        if is_group_reading(item):
+            read.append(item)
+        elif item.role == "user":
             if cur is not None:
                 slices.append(cur)
-            cur = [item]
+            cur, read = [*read, item], []
         elif cur is not None:
             cur.append(item)
     if cur is not None:

@@ -46,6 +46,7 @@ Mục tiêu của file này là mô tả trạng thái thật tại HEAD. Mã ng
 - Mỗi bot có một `WorkspaceTimeline` canonical duy nhất trong `thyca/bots/timeline.py`.
 - File trên đĩa là `bots/<bot>/workspace/timeline.jsonl`.
 - Hội thoại công khai là mô hình đọc tổng hợp (aggregate read model). Nó không phải bản ghi thực thi.
+- Tin công khai trong nhóm mà bot chưa đọc được lưu thành một dòng trong log của bot đó, ngay trước tin nó trả lời, nên các lượt sau vẫn thấy. Dòng này không được tính là lời user nói với bot (`is_group_reading`). Quy tắc: `.agents/decisions/2026-12-25-group-memory.md`.
 - Không còn `room_sessions.json`, timeline bóng (shadow), hay API thăng/giáng cấp (promotion/demotion), chuyển đổi (cutover) và khôi phục (rollback).
 - Lịch sử chat giữ tin nhắn của user và câu trả lời tổng hợp của assistant.
 - Delta suy nghĩ trực tiếp được stream trong lúc lượt chạy.
@@ -113,9 +114,9 @@ Mục tiêu của file này là mô tả trạng thái thật tại HEAD. Mã ng
 - Dòng thói quen: `thyca/memories/habit_sharing.py` là chỗ duy nhất gỡ, đánh dấu riêng (`<!-- private -->` trong `USER.md` của bot, `"about_user":false` ở mục ngày) hay mở lại; `profile_merge.json` ghi dòng nào của hồ sơ chung đến từ đâu (`links`).
 - Những gì bộ nhớ hứa với người dùng (thời hạn, việc có hạn, nhắc giờ, hồ sơ chung, quên) nằm ở `.agents/decisions/2026-12-25-memory-rules.md`; `tests/test_memory_rules.py` kiểm tra từng luật qua app thật. Đổi luật thì đổi bảng đó trước, có lời của user.
 - Lượt sắp chạm giới hạn ngữ cảnh: mọi chỗ hỏi "còn vừa không" (`thyca/agents/loop.py`, `thyca/bots/runtime.py`) phải tính cả đoạn `<context_budget>` (`WorkspaceContextBuilder.with_context_budget`), nếu không lượt bị từ chối thay vì được rút gọn.
-- `<context_budget>` không nằm trong system prompt: số của nó đổi mỗi lượt, nên nó đứng cuối tin user hiện tại, chỉ trong bản gửi model (`Assemble.attach_budget`, sau khi tin đã được lưu). Nhờ vậy provider dùng lại được cache của phần trước.
+- `<context_budget>` chỉ được gửi khi ngữ cảnh đầy từ 80% trở lên. Nó không nằm trong system prompt: số của nó đổi mỗi lượt, nên nó đứng cuối tin user hiện tại, chỉ trong bản gửi model (`Assemble.attach_budget`, sau khi tin đã được lưu). Dưới 80% không thêm gì, nên tin gửi đi giống hệt tin lưu trong lịch sử và provider dùng lại được cache. Lời nhắc ghi tiến độ khi xong một việc nằm cố định trong `thyca/seeds/prompts/rules.md`.
 - Guard giữa lượt (`thyca/agents/shrink.py`) rút kết quả cũ trước. Chỉ khi vẫn quá 95% nó mới rút cả 3 vòng cuối, vòng cũ trước, trong một vòng thì chia đều, mỗi kết quả giữ ít nhất 500 ký tự đầu.
-- Kết quả bị cắt vì quá 32KB được giữ nguyên văn (tối đa 1MB, đã che secret) dưới id `exec<N>` để đọc lại bằng `tool_read`; `read` nhận `offset`/`limit` theo dòng.
+- Kết quả bị cắt vì quá 32KB được giữ nguyên văn (tối đa 1MB, đã che secret) dưới id `exec<N>` để đọc lại bằng `tool_read` (app đánh số id từ giờ khởi động, nên id cũ trong lịch sử không trỏ sang kết quả của lần chạy sau); `read` nhận `offset`/`limit` theo dòng.
 - Markdown của bộ nhớ vẫn là nguồn sự thật của bộ nhớ. SQLite của bộ nhớ chỉ là mục lục suy ra (derived index).
 
 ## Việc còn mở (nói rõ, không giấu)

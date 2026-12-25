@@ -13,6 +13,3 @@ Memory write tools are unavailable for this bot; do not attempt an in-turn check
 
 [pressure]
 {action} {urgency} before large work: {lookup}call memory_task to record only the durable delta (goal, decisions, open work, next step, references). Do not dump the transcript, secrets, or DM content. After recording, call compact to summarize the session and free context.
-
-[roomy]
-You may proactively checkpoint at a task boundary: call memory_task, reusing existing task ids and references instead of copying memory text. After checkpointing a finished task, you may call compact to free context.

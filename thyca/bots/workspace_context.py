@@ -20,7 +20,9 @@ from thyca.bots.card import identity_text
 from thyca.bots.registry import SYSTEM_BOT_ID
 from thyca.bots.work_items import overlay_private_followups, prioritize_window, project_work_items
 from thyca.conversations.runtime import context_usage
+from thyca.conversations.runtime import estimate_tokens as _message_tokens
 from thyca.core.channel import WindowRef
+from thyca.core.protocol import Message
 from thyca.core.protocol import estimate_tokens as _chars_to_tokens
 from thyca.llms.prompt_manager import PromptManager
 from thyca.memories.active import ActiveSnapshot
@@ -30,6 +32,15 @@ from thyca.memories.task_ledger import (
     HOT_TASK_PROMPT_LIMIT,
     format_task_catalog,
 )
+
+
+def prompt_tokens(prompts: PromptManager, hot: ActiveSnapshot) -> int:
+    """Size of the system prompt and of the budget signal, each counted like a
+    message: a turn that fits before the call must also fit in the loop."""
+    texts = (prompts.build(hot), prompts.budget_section(hot))
+    return sum(
+        _message_tokens(Message(role="system", content=text)) for text in texts if text
+    )
 
 
 def overhead_tokens(
@@ -46,8 +57,7 @@ def overhead_tokens(
 
     hot_tokens = 0
     if hot is not None:
-        prompts = PromptManager(thyca_dir)
-        hot_tokens = _chars_to_tokens(prompts.build(hot) + prompts.budget_section(hot))
+        hot_tokens = prompt_tokens(PromptManager(thyca_dir), hot)
     tools_tokens = (
         _chars_to_tokens(_json.dumps(tool_schemas or [], ensure_ascii=False))
         if tool_schemas is not None else 0
@@ -102,7 +112,6 @@ class WorkspaceContextBuilder:
         runtime_tasks: tuple = (),
         memory_catalog: tuple = (),
         recalled: tuple = (),
-        room_delta: str = "",
         task_text: str = "",
         memory_task_text: str = "",
         bot_user: str = "",
@@ -179,8 +188,6 @@ class WorkspaceContextBuilder:
                     )
         if recalled and memory_ok:
             hot = replace(hot, recalled="\n".join(str(line) for line in recalled))
-        if room_delta:
-            hot = replace(hot, room_history=room_delta)
         if window is not None:
             hot = replace(hot, channel_brief=_channel_brief(window))
         if mcp_status:
@@ -231,7 +238,7 @@ class WorkspaceContextBuilder:
         can_read = tool_names is None or bool(tool_names & {"memory_search", "memory_get"})
         can_write = tool_names is None or "memory_task" in tool_names
         baseline = replace(hot, context_budget="")
-        baseline_hot = _chars_to_tokens((prompts or PromptManager()).build(baseline))
+        baseline_hot = prompt_tokens(prompts or PromptManager(), baseline)
 
         def _usage(signal_text: str) -> dict:
             signal_tokens = (
@@ -275,7 +282,6 @@ def build_workspace_hot(
     runtime_tasks: tuple = (),
     memory_catalog: tuple = (),
     recalled: tuple = (),
-    room_delta: str = "",
     task_text: str = "",
     memory_task_text: str = "",
     bot_user: str = "",
@@ -293,7 +299,6 @@ def build_workspace_hot(
         runtime_tasks=runtime_tasks,
         memory_catalog=memory_catalog,
         recalled=recalled,
-        room_delta=room_delta,
         task_text=task_text,
         memory_task_text=memory_task_text,
         bot_user=bot_user,

@@ -36,8 +36,8 @@ PAGE_DEFAULT_LIMIT = 200
 class ExecIds:
     """Per-gateway unified id counter: every tracked execution is exec<N>."""
 
-    def __init__(self) -> None:
-        self._counter: Iterator[int] = itertools.count(1)
+    def __init__(self, first: int = 1) -> None:
+        self._counter: Iterator[int] = itertools.count(first)
 
     def next(self) -> str:
         return f"exec{next(self._counter)}"

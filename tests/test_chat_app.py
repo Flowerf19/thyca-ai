@@ -232,7 +232,7 @@ def test_two_conversations_run_turns_in_parallel(tmp_path: Path) -> None:
 
     class Gated:
         async def chat(self, messages, tools=None):
-            text = messages[-1].content.split("\n<context_budget>\n")[0]
+            text = messages[-1].content
             if text == "slow":
                 first_started.set()
                 await asyncio.to_thread(release.wait)

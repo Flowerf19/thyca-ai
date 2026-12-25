@@ -7,6 +7,7 @@ awaits directly), so spawning stays at the call sites.
 """
 from __future__ import annotations
 
+import time
 from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, TextIO
@@ -62,7 +63,10 @@ def build_tool_gateway(
     spec_override=None,
 ) -> ToolGateway:
     """Assemble the execution front door over the registry + engines,
-    and register its poll tools (tool_read, tool_kill)."""
+    and register its poll tools (tool_read, tool_kill).
+
+    INVARIANT: ids are numbered from the current time in milliseconds, so an
+    id quoted in saved history never names a result of a later run."""
     gateway = ToolGateway(
         registry,
         tasks,
@@ -71,6 +75,7 @@ def build_tool_gateway(
         policy=policy,
         vault=vault,
         spec_override=spec_override,
+        first_id=time.time_ns() // 1_000_000,
     )
     registry.register(tool_read_spec(gateway))
     registry.register(tool_kill_spec(gateway))

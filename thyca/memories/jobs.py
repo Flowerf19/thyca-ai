@@ -12,6 +12,7 @@ import json
 import unicodedata
 from dataclasses import dataclass
 
+from thyca.conversations.runtime.wire import is_group_reading
 from thyca.core.protocol import Message, ToolCall, parse_ts
 from thyca.memories.identity import bind_bot_id, reset_bot_id
 from thyca.memories.ledger_common import (
@@ -76,6 +77,10 @@ def _row_cursor(rows: list[Message], idx: int, offset: int = 0) -> tuple[str, st
     ]
     digest = hashlib.sha256("\0".join(parts).encode("utf-8")).hexdigest()[:16]
     return (msg.ts or "", digest, offset)
+
+
+def _speaker(row: Message) -> str:
+    return "group" if is_group_reading(row) else row.role
 
 
 def _last_row_until(rows: list[Message], cursor_ts: str) -> int:
@@ -159,13 +164,13 @@ def _context_block(rows: list[Message], index: int, offset: int) -> str:
         text = (msg.content or "").strip()
         if len(text) > _CONTEXT_LINE_MAX_CHARS:
             text = text[: _CONTEXT_LINE_MAX_CHARS - 1].rstrip() + "…"
-        lines.append(f"[{msg.role} {msg.ts}] {text}")
+        lines.append(f"[{_speaker(msg)} {msg.ts}] {text}")
     if offset:
         msg = rows[index]
         read = (msg.content or "")[:offset].strip()
         if len(read) > _CONTEXT_LINE_MAX_CHARS:
             read = "…" + read[1 - _CONTEXT_LINE_MAX_CHARS :].lstrip()
-        lines = [*lines, f"[{msg.role} {msg.ts}] {read}"][-_CONTEXT_MESSAGES:]
+        lines = [*lines, f"[{_speaker(msg)} {msg.ts}] {read}"][-_CONTEXT_MESSAGES:]
     if not lines:
         return ""
     return (
@@ -204,7 +209,7 @@ def transcript_parts(
         while index < len(rows):
             row = rows[index]
             content = row.content or ""
-            head = f"[{row.role} {row.ts}{', continued' if offset else ''}] "
+            head = f"[{_speaker(row)} {row.ts}{', continued' if offset else ''}] "
             size = len(head) + len(content) - offset
             if size <= room:
                 lines.append(head + content[offset:])
@@ -343,7 +348,10 @@ def extraction_prompt(
         "the user, or when the user asked to keep it for long.\n"
         "8. ABOUT THE USER: Set about_user=true on a note, one fact per note, for a lasting fact "
         "about the user: name, language, health, family, home, work. Never for moods, one-time "
-        "events or secrets, and never when the user wants only this bot to know.\n\n"
+        "events or secrets, and never when the user wants only this bot to know.\n"
+        "9. GROUP: lines under `[group …]` are what others or the user said in the group to "
+        "someone else; use them only to understand the talk, never note them as a fact, habit "
+        "or task of their own.\n\n"
         f"{_open_tasks_block(open_tasks)}\n\n"
         f"{_today_closed_tasks_block(today_entries)}\n\n"
         f"{_today_notes_block(today_entries)}\n\n"

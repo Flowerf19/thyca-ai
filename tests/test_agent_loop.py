@@ -600,6 +600,7 @@ def test_loop_records_raw_estimate_beside_usage(tmp_path: Path) -> None:
 def test_loop_injects_context_budget_signal(tmp_path: Path) -> None:
 
     manager = _canonical_manager(tmp_path)
+    manager.append(Message(role="user", content="x" * 330_000))
     manager.append(
         Message(
             role="assistant",
@@ -615,6 +616,7 @@ def test_loop_injects_context_budget_signal(tmp_path: Path) -> None:
                     },
                 )
             ],
+            meta={"usage": {"prompt_tokens": 83_000}},
         )
     )
     manager.append(
@@ -646,7 +648,7 @@ def test_loop_injects_context_budget_signal(tmp_path: Path) -> None:
     assert "<context_budget>" not in (system.content or "")
     user = llm.requests[0][-1]
     assert "<context_budget>" in (user.content or "")
-    assert "state=roomy" in (user.content or "")
+    assert "state=prepare" in (user.content or "")
     assert "checkpoint=recorded" in (user.content or "")
 
 
@@ -682,6 +684,7 @@ def test_loop_checkpoint_tool_call_is_seen_next_turn(tmp_path: Path) -> None:
 
 
     manager = _canonical_manager(tmp_path)
+    manager.append(Message(role="user", content="x" * 330_000))
     conversation = manager.current
     facade = MemoryFacade(tmp_path / "home", timezone_name="Asia/Ho_Chi_Minh")
     registry = ToolRegistry()
@@ -699,7 +702,7 @@ def test_loop_checkpoint_tool_call_is_seen_next_turn(tmp_path: Path) -> None:
         ChatReply(
             content=None,
             tool_calls=[call],
-            usage={"prompt_tokens": 1000},
+            usage={"prompt_tokens": 83_000},
             model="m",
         ),
         ChatReply(content="saved"),
@@ -769,7 +772,7 @@ def test_loop_context_budget_marks_old_checkpoint_stale(tmp_path: Path) -> None:
         act=Act(FakeDispatcher({})),
         observe=Observe(manager),
         loop_max=3,
-        context_tokens=4000,
+        context_tokens=4100,
     )
     assert (
         asyncio.run(
@@ -785,6 +788,7 @@ def test_loop_context_budget_marks_old_checkpoint_stale(tmp_path: Path) -> None:
 def test_loop_context_budget_respects_unavailable_memory_tools(tmp_path: Path) -> None:
 
     manager = _canonical_manager(tmp_path)
+    manager.append(Message(role="user", content="x" * 330_000))
     llm = FakeLLM([ChatReply(content="ok")])
     loop = AgentLoop(
         conversations=manager,

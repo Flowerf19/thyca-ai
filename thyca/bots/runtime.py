@@ -52,6 +52,7 @@ from thyca.conversations.runtime import ConversationManager, calibration_factor
 from thyca.conversations.runtime.errors import ConversationNotFound
 from thyca.conversations.runtime.store import ConversationStore
 from thyca.conversations.runtime.summary import SUMMARY_MAX_CHARS
+from thyca.conversations.runtime.wire import group_reading_row
 from thyca.core.channel import WORK_REF_RE, ChannelEvent, WindowRef
 from thyca.core.channel import WindowRef as _PrivateWindow
 from thyca.core.context import BACKSTOP_RATIO
@@ -585,9 +586,9 @@ class BotRuntime:
         attribution context are the bot's own. Returns the reply plus the
         internal turn's aggregated assistant meta for room attribution.
 
-        ``room_text`` is the unread public room delta for this turn: it
-        rides the wire ephemerally (never persisted — the registry cursor
-        advances past it only on a successful turn).
+        ``room_text`` is the unread public room delta for this turn: it is
+        saved as a row of the bot's log, before the message it answers, and
+        the registry cursor moves past it as soon as both are saved.
         """
         from thyca.app.toolchain import build_agent_loop  # noqa: PLC0415 -- reason: break circular import with app.toolchain
         from thyca.app.turn_event import current_channel_event  # noqa: PLC0415 -- reason: break circular import with app.turn_event
@@ -687,8 +688,16 @@ class BotRuntime:
                     raise WorkspaceTurnConflict(
                         "private projection is not isolated"
                     )
-            if retry and not conversations.truncate_to_last_user():
-                raise InvalidTurnOption("no user")
+            group_row = group_reading_row(room_text) if room_text else None
+
+            def save_cursor() -> None:
+                if room_cursor_after is not None:
+                    self.set_room_cursor(card.bot_id, room_id, room_cursor_after)
+
+            if retry:
+                if not conversations.truncate_to_last_user(before=group_row):
+                    raise InvalidTurnOption("no user")
+                save_cursor()
         except asyncio.CancelledError:
             self._status.finish_turn(card.bot_id, own_span, "cancelled")
             raise
@@ -821,7 +830,6 @@ class BotRuntime:
                 memory_catalog=catalog_rows,
                 memory_task_text="",
                 recalled=bounded,
-                room_delta=room_text,
                 bot_user=bot_user_text,
                 skills=self._registry.skill_index_text(card.bot_id),
                 team=self._registry.team_index_text(),
@@ -839,7 +847,10 @@ class BotRuntime:
 
                     history = list(conversations.current.messages)
                     context_tokens = turn_cfg.effective_limits().contextTokens
-                    pending = estimate_wire_tokens([_Msg(role="user", content=wire_text)])
+                    pending_rows = [_Msg(role="user", content=wire_text)]
+                    if group_row is not None and not retry:
+                        pending_rows.append(group_row)
+                    pending = estimate_wire_tokens(pending_rows)
                     calibration = calibration_factor(history, model=model)
                     _, _tools_tokens = overhead_tokens(tool_schemas=filtered)
                     _hot_tokens, _ = overhead_tokens(
@@ -973,14 +984,14 @@ class BotRuntime:
                     persisted_user_msg=text,
                     persist_user=not retry,
                     on_hot_ready=on_hot_ready,
+                    group_row=None if retry else group_row,
+                    on_saved=save_cursor,
                 )
                 new_messages = [
                     message
                     for message in conversations.current.messages
                     if (getattr(message, "meta", None) or {}).get("span_id") == own_span
                 ]
-                if room_cursor_after is not None:
-                    self.set_room_cursor(card.bot_id, room_id, room_cursor_after)
                 if recall_armed:
                     self._reinject_pending.discard(reinject_key)
                 if (will_compact or _compaction_markers(

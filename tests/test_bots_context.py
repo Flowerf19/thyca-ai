@@ -708,24 +708,23 @@ def _internal_rows(app: ChatApp, bot_id: str, room_id: str):
 
 
 def _delta_prompts(llm, since: int = 0) -> list[str]:
-    """Wire prompts carrying an ephemeral room-delta block.
+    """Wire prompts after index ``since`` that carry a room-delta block.
 
-    The delta rides the hot snapshot (``<room_history>``) and is never
-    persisted, so per-turn delivery is observed on the wire, scoped to
-    prompts captured after index ``since``.
+    What a bot read stays in its log, so a later prompt carries the earlier
+    blocks too; per-turn delivery is counted on ``_room_context_blocks``.
     """
     return [p for p in llm.prompts[since:]
             if "lịch sử phòng chưa đọc" in p or "Tin mới trong phòng" in p]
 
 
 def _room_history_section(prompt: str) -> str:
-    """The ``<room_history>`` delta section of one wire prompt.
+    """The latest ``<room_history>`` delta section of one wire prompt.
 
     Content assertions scope to the delta itself: the surrounding prompt
     legitimately carries task indexes and the current user text.
     """
-    start = prompt.find("<room_history>")
-    end = prompt.find("</room_history>")
+    start = prompt.rfind("<room_history>")
+    end = prompt.find("</room_history>", start)
     assert start != -1 and end != -1, "no room_history section on the wire"
     return prompt[start:end]
 
@@ -767,7 +766,7 @@ def test_first_turn_sees_public_history_not_secrets(tmp_path: Path) -> None:
                              ts="2026-10-16T10:02:00Z"))
         since = len(llm.prompts)
         app.turn(room, "@coder go")
-        assert _room_context_blocks(app, "coder", room) == []
+        assert len(_room_context_blocks(app, "coder", room)) == 1
         blocks = _delta_prompts(llm, since)
         assert len(blocks) == 1
         delta = _room_history_section(blocks[0])
@@ -790,7 +789,7 @@ def test_second_turn_gets_no_repeat_of_answered_message(tmp_path: Path) -> None:
         assert len(_delta_prompts(llm, seeded)) == 1
         seen = len(llm.prompts)
         app.turn(room, "@coder again")
-        assert _delta_prompts(llm, seen) == []
+        assert _delta_prompts(llm, seen)[0].count("<room_history>") == 1
     finally:
         app.shutdown()
 
@@ -810,7 +809,7 @@ def test_next_turn_gets_only_fresh_message(tmp_path: Path) -> None:
                              ts="2026-10-16T10:05:00Z"))
         since = len(llm.prompts)
         app.turn(room, "@coder update?")
-        assert _room_context_blocks(app, "coder", room) == []
+        assert len(_room_context_blocks(app, "coder", room)) == 2
         blocks = _delta_prompts(llm, since)
         assert len(blocks) == 1
         delta = _room_history_section(blocks[-1])
@@ -859,7 +858,7 @@ def test_deliver_excludes_current_envelope_from_delta(tmp_path: Path) -> None:
         since = len(llm.prompts)
         reply = asyncio.run(app._deliver_envelope(envelope, ctx))
         assert reply == "ok reply"
-        assert _room_context_blocks(app, "coder", room) == []
+        assert len(_room_context_blocks(app, "coder", room)) == 1
         blocks = _delta_prompts(llm, since)
         assert len(blocks) == 1
         delta = _room_history_section(blocks[0])
@@ -872,7 +871,7 @@ def test_deliver_excludes_current_envelope_from_delta(tmp_path: Path) -> None:
         app.shutdown()
 
 
-def test_failed_turn_keeps_current_message_unread(tmp_path: Path) -> None:
+def test_failed_turn_keeps_what_it_read_once(tmp_path: Path) -> None:
 
 
     class DownLLM:
@@ -895,11 +894,10 @@ def test_failed_turn_keeps_current_message_unread(tmp_path: Path) -> None:
                 turn_cfg=app._current_cfg(), room_text="CTX",
                 room_cursor_after=(3, "fpcur"),
             ))
-        assert app._runtime.room_cursor("coder", room) is None
+        assert app._runtime.room_cursor("coder", room) == (3, "fpcur")
         rows = _internal_rows(app, "coder", room)
-        assert not [m for m in rows
-                    if isinstance(m.meta, dict)
-                    and m.meta.get("kind") == "room_context"]
+        assert _room_context_blocks(app, "coder", room) == [
+            "<room_history>\nCTX\n</room_history>"]
         assert any((m.content or "") == "@coder go"
                    and (m.meta or {}).get("error", {}).get("code")
                    for m in rows if m.role == "user")
@@ -997,11 +995,11 @@ def test_failed_bot_turn_keeps_user_row_with_error_marker(tmp_path: Path) -> Non
         _pusers = [m for m in _projected.messages
                    if m.role == "user" and (m.content or "") == "@coder go"]
         assert (_pusers[0].meta or {})["error"]["code"] == "chat_unavailable"
-        assert app._runtime.room_cursor("coder", room) is None
+        assert app._runtime.room_cursor("coder", room) is not None
         since = len(llm.prompts)
         app.turn(room, "@coder retry?")
         blocks = _delta_prompts(llm, since)
         assert len(blocks) == 1
-        assert "@coder go" in _room_history_section(blocks[-1])
+        assert blocks[0].count("@coder go") == 1
     finally:
         app.shutdown()

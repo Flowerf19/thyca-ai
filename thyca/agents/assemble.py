@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from thyca.conversations.runtime.wire import is_sidecar_message
+from thyca.conversations.runtime.wire import is_group_reading, is_sidecar_message
 from thyca.core.protocol import Message
 from thyca.llms.prompt_manager import PromptManager
 from thyca.memories.active import ActiveSnapshot
@@ -43,7 +43,7 @@ class Assemble:
         stage.messages = messages
 
     def attach_budget(self, stage: Stage) -> None:
-        """Put the budget signal on the last user message of the wire copy.
+        """Put the budget signal on the last message of the user in the wire copy.
 
         INVARIANT: call only after that message was persisted: the signal is
         never part of the saved conversation."""
@@ -54,7 +54,7 @@ class Assemble:
             return
         for index in range(len(stage.messages) - 1, -1, -1):
             message = stage.messages[index]
-            if message.role == "user":
+            if message.role == "user" and not is_group_reading(message):
                 stage.messages[index] = replace(
                     message, content=f"{message.content}\n{section}")
                 return

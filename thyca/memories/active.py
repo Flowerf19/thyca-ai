@@ -66,7 +66,6 @@ class ActiveSnapshot:
     tasks: str = ""
     memory_tasks: str = ""
     recalled: str = ""
-    room_history: str = ""
     context_budget: str = ""
     channel_brief: str = ""
     private_followup: str = ""

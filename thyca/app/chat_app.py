@@ -339,7 +339,6 @@ class ChatApp:
             tools_fn=lambda: self._tools,
             workspaces_store=self._runtime.workspaces.store,
             current_cfg=self._current_cfg,
-            room_delta_for=self._room_delta_for,
             memory_task_rows=self._memory_task_rows,
             owned_tasks=self._background_jobs.owned_tasks,
             resolve_responder=self._resolve_responder,

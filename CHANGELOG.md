@@ -5,6 +5,7 @@ Không ghi nhật ký kỹ thuật (tên code, số test, trạng thái phát h�
 
 ## 0.90.0.dev0 — Development
 
+- Trong nhóm, bot nhớ những tin đã đọc thay vì quên ngay ở lượt sau.
 - Mười bot giờ là mười hành tinh mèo nhìn có chiều sâu, mỗi bạn có nét và biểu cảm riêng, thay cho bộ hình phẳng cũ.
 - Cả đội đứng trên một thanh ở đầu mọi trang. Bấm ai thì người đó to lên, những bạn khác quay sang nhìn.
 - Trang đổi màu theo bot bạn đang nói chuyện, cả ở giao diện sáng và tối.

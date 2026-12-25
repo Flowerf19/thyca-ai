@@ -72,7 +72,6 @@ class BotOperationsDeps:
     tools_fn: Callable[[], list]
     workspaces_store: Any
     current_cfg: Callable[[], Config]
-    room_delta_for: Callable[..., tuple[str, Any]]
     memory_task_rows: Callable[[str], list]
     owned_tasks: Callable[[str, str, int], list]
     resolve_responder: Callable[..., str]
@@ -368,11 +367,6 @@ class BotOperationsService:
             _, tools_tokens = overhead_tokens(tool_schemas=filtered)
             canonical = self._workspace_conversation(room, bot_id, turn_cfg)
             messages = list(canonical.messages) if canonical is not None else []
-            room_delta = ""
-            if room.dm_bot is None:
-                room_delta, _ = self._deps.room_delta_for(
-                    bot_id, conversation_id, list(room.messages)
-                )
             limits = turn_cfg.effective_limits()
             zone = ZoneInfo(turn_cfg.timeline.timezone)
             pending = PrivateFollowupStore(self._deps.root).active(bot_id)
@@ -404,7 +398,6 @@ class BotOperationsService:
                     memory_catalog=(
                         tuple(self._deps.memory_task_rows(bot_id)) if memory_read else ()
                     ),
-                    room_delta=room_delta,
                     bot_user=(
                         self._deps.bots.bot_user_text(bot_id) if memory_read else ""
                     ),

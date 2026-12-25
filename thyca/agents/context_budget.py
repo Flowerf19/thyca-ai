@@ -41,12 +41,6 @@ _FALLBACK_GUIDANCE = {
         "content. After recording, call compact to summarize the conversation "
         "and free context."
     ),
-    "roomy": (
-        "You may proactively checkpoint at a task boundary: call memory_task, "
-        "reusing existing task ids and references instead of copying memory "
-        "text. After checkpointing a finished task, you may call compact to "
-        "free context."
-    ),
 }
 
 
@@ -164,13 +158,17 @@ def format_context_budget(
     can_read: bool = True,
     can_write: bool = True,
 ) -> str:
-    """One compact signal line plus the guidance for its state/capability."""
+    """One compact signal line plus the guidance for its state/capability;
+    empty while roomy, so that such a message reaches the provider exactly as
+    it is kept in the history."""
     context_tokens = int(usage.get("context_tokens") or 0)
     estimated = int(usage.get("estimated_tokens") or 0)
     ratio = float(usage.get("ratio") or 0.0)
     remaining = max(0, context_tokens - estimated)
     percent = round(ratio * 100)
     state = _BANDS[_band_index(ratio)]
+    if state == "roomy":
+        return ""
     if checkpoint not in ("recorded", "stale"):
         checkpoint = "none"
     head = (
@@ -182,7 +180,7 @@ def format_context_budget(
         guidance = templates["recorded"]
     elif not can_write:
         guidance = templates["no-write"]
-    elif state in ("prepare", "mandatory", "backstop"):
+    else:
         urgency = "now" if state != "prepare" else "soon"
         action = "Refresh the checkpoint" if checkpoint == "stale" else "Checkpoint"
         lookup = (
@@ -194,6 +192,4 @@ def format_context_budget(
         guidance = templates["pressure"].format(
             action=action, urgency=urgency, lookup=lookup
         )
-    else:
-        guidance = templates["roomy"]
     return f"{head}\n{guidance}"

@@ -32,6 +32,7 @@ from thyca.memories import habits as mem_habits
 from thyca.memories import jobs as mem_jobs
 from thyca.memories.facade import MemoryFacade
 from thyca.memories.identity import bind_bot_id, reset_bot_id
+from thyca.memories.jobs import TurnWaitingError
 from thyca.memories.task_mentions import TaskMentions
 from thyca.memories.visibility import MemoryView, bound_memory_view, current_memory_view
 
@@ -46,10 +47,6 @@ if TYPE_CHECKING:
     from thyca.configs import Config
     from thyca.conversations.runtime import ConversationManager
     from thyca.llms.llm_base import Connect
-
-
-class TurnWaitingError(Exception):
-    """Idle work stopped because a turn queues for the bot's workspace."""
 
 
 @dataclass
@@ -84,6 +81,20 @@ def _idle_watermark(messages: list, last_ts: str) -> tuple[str, int, str, str]:
     return (last_ts, 0, "", "")
 
 
+class _InterruptibleConnect:
+    """Connection wrapper that cancels a model call when a turn queues."""
+
+    def __init__(self, connect: Connect, owner: BackgroundJobsService, bot_id: str) -> None:
+        self._connect = connect
+        self._owner = owner
+        self._bot_id = bot_id
+
+    async def chat(self, messages, tools=None):
+        return await self._owner._unless_turn_waits(
+            self._bot_id, self._connect.chat(messages, tools)
+        )
+
+
 class BackgroundJobsService:
     """Sidecar jobs + memory hooks (see module doc)."""
 
@@ -111,8 +122,9 @@ class BackgroundJobsService:
         returns, in the caller. Best-effort: the runtime guards failures.
         ``strict`` is the idle job: a failed part raises, and a turn that
         queues for the bot stops the reading after the current part.
-        ``full_only`` reads only the full parts and leaves the growing last
-        part for later.
+        ``full_only`` reads a talk that goes on: only the full parts, not the
+        growing last one, and a queued turn cancels the running model call at
+        once, so that part is read again later.
 
         Policy decision (lane plan, explicit): this is Thyca-managed,
         system-driven extraction tied to system compaction, so it runs
@@ -143,6 +155,9 @@ class BackgroundJobsService:
             return
 
         async with self._bot_connect(card, turn_cfg) as connect:
+            extractor_connect = (
+                _InterruptibleConnect(connect, self, bot_id) if full_only else connect
+            )
             facade = self.job_facade()
             bot_user_path = self._deps.bots.bot_dir(bot_id) / "USER.md"
             resolved_window = None
@@ -174,7 +189,7 @@ class BackgroundJobsService:
                             facade, bot_id, bot_user_path
                         )
                         await mem_jobs.extract_memories(
-                            connect,
+                            extractor_connect,
                             facade,
                             part.text,
                             bot_id=bot_id,
@@ -221,7 +236,7 @@ class BackgroundJobsService:
         finally:
             await connect.aclose()
 
-    async def _unless_turn_waits(self, bot_id: str, work: Coroutine[Any, Any, dict]) -> dict:
+    async def _unless_turn_waits[T](self, bot_id: str, work: Coroutine[Any, Any, T]) -> T:
         """Result of ``work``, or cancel it as soon as a turn queues for the bot."""
         task = asyncio.ensure_future(work)
         turn = asyncio.ensure_future(self._deps.runtime.workspaces.until_wanted(bot_id))

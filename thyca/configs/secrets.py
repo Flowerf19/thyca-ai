@@ -7,10 +7,12 @@ Provider secrets live encrypted in ``secrets.db`` (managed by
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import replace
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
+from thyca.vault import VaultCorruptError
 from thyca.vault.handles import has_handles
 
 from .errors import ConfigError
@@ -40,6 +42,21 @@ def _resolve_api_key(apiKey: str | None, apiKeyEnv: str) -> str:
     return value
 
 
+def readable_provider_key(
+    vault: VaultService, pid: str
+) -> tuple[str, tuple[str, ...] | None] | None:
+    """Stored key binding, or None after one stderr line when the row cannot be read."""
+    try:
+        return vault.bound_provider_key(pid)
+    except VaultCorruptError:
+        print(
+            f"provider {pid}: its key cannot be read and must be typed again",
+            file=sys.stderr,
+            flush=True,
+        )
+        return None
+
+
 def merge_vault_keys(config: Config, vault: VaultService) -> Config:
     """Overlay unlocked vault provider keys and their address bindings.
 
@@ -51,7 +68,7 @@ def merge_vault_keys(config: Config, vault: VaultService) -> Config:
     providers = dict(config.providers)
     changed = False
     for pid in vault.provider_key_presence():
-        bound = vault.bound_provider_key(pid)
+        bound = readable_provider_key(vault, pid)
         if bound is None:
             continue
         key, addresses = bound
@@ -156,7 +173,11 @@ def _addresses(config: Config, provider_id: str) -> list[str]:
 
 
 def stored_env_moves(servers: object, saved: dict[str, McpServerCfg]) -> bool:
-    """Whether masked env values from ``saved`` would go to a changed command or args."""
+    """Whether masked env values from ``saved`` would go to a changed command, args, or env.
+
+    Only a non-empty plain stored value counts as filled from the store. Beside a
+    filled value, another env entry is a change when it is new or its value differs
+    from the stored one; an unchanged value or handle and a removed key are not."""
     if not isinstance(servers, dict):
         return False
     for name, entry in servers.items():
@@ -166,14 +187,25 @@ def stored_env_moves(servers: object, saved: dict[str, McpServerCfg]) -> bool:
         raw_env = entry.get("env")
         if stored is None or not isinstance(raw_env, dict):
             continue
-        fills = any(
-            value == "" and key in stored.env and not has_handles(stored.env[key])
+        filled = {
+            key
             for key, value in raw_env.items()
             if isinstance(key, str)
-        )
-        if fills and (
+            and value == ""
+            and key in stored.env
+            and stored.env[key] != ""
+            and not has_handles(stored.env[key])
+        }
+        if not filled:
+            continue
+        if (
             entry.get("command") != stored.command
             or entry.get("args", []) != stored.args
+            or any(
+                key not in stored.env or stored.env[key] != value
+                for key, value in raw_env.items()
+                if key not in filled
+            )
         ):
             return True
     return False

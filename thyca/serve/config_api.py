@@ -31,6 +31,7 @@ from thyca.configs import (
     merge_saved_keys,
     merge_saved_mcp_env,
     moved_key_providers,
+    readable_provider_key,
     resolve_model_base_url,
     same_address,
     save,
@@ -69,8 +70,12 @@ def _config_values(cfg) -> dict:
 def _config_meta(cfg, vault: VaultService | None = None) -> dict:
     """Non-secret status the settings panel can show (validity via verify)."""
     presence = vault.provider_key_presence() if vault is not None else {}
+    unlocked = vault is not None and not vault.is_locked()
     stored = {
-        pid: bool(entry.apiKey) or bool(presence.get(pid))
+        pid: bool(entry.apiKey) or (
+            bool(presence.get(pid))
+            and (not unlocked or readable_provider_key(vault, pid) is not None)
+        )
         for pid, entry in cfg.providers.items()
     }
     return {

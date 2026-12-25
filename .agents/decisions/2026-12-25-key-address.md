@@ -17,7 +17,7 @@ A stored key is worth as much as the address it is sent to. The first repair com
 | K1 | A stored provider key goes to an address other than its own only after the right vault password came in the same request. Without it nothing is sent and nothing is saved. |
 | K2 | K1 holds whoever changed the address and however: the page, the API, a bot or a hand in `config.json`, a model with its own address, a redirect, an edited `secrets.db`. |
 | K3 | A key typed with an address belongs to that address and needs no password. The saved address keeps working without a question. |
-| K4 | A stored plain secret of an MCP server goes to a changed command or changed arguments only after the vault password, or when it is typed again. |
+| K4 | A stored plain secret of an MCP server goes to a changed command, changed arguments or beside a new or changed variable only after the vault password, or when every stored secret is typed again. A variable such as `PYTHONPATH` decides which program runs as much as the command does. |
 | K5 | A turn that is refused because of K1 says why. "Thử lại" then answers the question that failed, not an older one. |
 
 ## How
@@ -28,5 +28,7 @@ The addresses of a key stand in the column `allowed_targets` of `secrets.db` and
 
 - Keys from environment variables have no saved address. Whoever can write `config.json` can name another variable and another address.
 - `{{key:...}}` handles of MCP servers follow the grants of the key box, not K4: a key granted to `mcp:<name>` serves whatever runs under that name.
-- K4 looks at the command and its arguments. A new or changed variable beside the stored secret (for example `LD_PRELOAD`) does not ask for the password.
+- An older version of Thyca cannot open keys that this version has saved or loaded once: their encryption names the addresses.
+- The secrets of MCP servers stand as plain text in `config.json` and `mcp.json`. K4 guards the page and the API, not these files.
+- A `secrets.db` copied before this decision still holds keys without an address. Put back, such a key is tied to whatever the config names at that start.
 - Whoever knows the vault password can do everything. The default password is public; the app and the README say so.

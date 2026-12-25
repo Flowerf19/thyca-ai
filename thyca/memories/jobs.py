@@ -39,6 +39,10 @@ class ExtractionError(RuntimeError):
     """Memory extraction failed (provider error)."""
 
 
+class TurnWaitingError(Exception):
+    """Idle work stopped because a turn queues for the bot's workspace."""
+
+
 def should_idle_sweep(last_activity_ts: str, now_ts: str, idle_s: int = IDLE_SWEEP_SECONDS) -> bool:
     """Pure idle decision: True when the session quieted past ``idle_s``."""
 
@@ -670,6 +674,8 @@ async def extract_memories(
             [Message(role="user", content=prompt)],
             tools,
         )
+    except TurnWaitingError:
+        raise
     except Exception as exc:
         if strict:
             raise ExtractionError(f"extractor chat failed: {type(exc).__name__}") from exc
@@ -697,6 +703,8 @@ async def extract_memories(
             [Message(role="user", content=resolve_prompt)],
             tools,
         )
+    except TurnWaitingError:
+        raise
     except Exception as exc:
         if strict:
             raise ExtractionError(f"extractor conflict chat failed: {type(exc).__name__}") from exc

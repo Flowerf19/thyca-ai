@@ -37,7 +37,9 @@ Không ghi nhật ký kỹ thuật (tên code, số test, trạng thái phát h�
 - Không còn trò chuyện trong terminal, hãy dùng trang web. Các lệnh thyca serve, stop và update vẫn như cũ.
 - Đổi địa chỉ của một kết nối mà vẫn dùng khóa đã lưu thì cần mật khẩu két. Nhập lại khóa thì không cần.
 - Địa chỉ bị sửa ngoài trang cài đặt thì khóa đã lưu cũng không được gửi đi; Thyca nói rõ lý do và chỉ chỗ để bạn xác nhận.
-- Đổi lệnh chạy của một MCP server mà vẫn dùng bí mật đã lưu thì cũng cần mật khẩu két.
+- Đổi lệnh chạy hoặc thêm biến môi trường cho một MCP server mà vẫn dùng bí mật đã lưu thì cũng cần mật khẩu két.
+- Khóa đã mở bằng bản này thì bản Thyca cũ hơn không đọc được nữa. Nếu định quay về bản cũ, hãy giữ sẵn khóa ở chỗ khác.
+- Một khóa trong két bị hỏng không còn làm cả Thyca ngừng chạy; chỉ cần nhập lại khóa đó.
 - Khi két còn dùng mật khẩu mặc định, menu có một dòng nhắc bạn đổi.
 - Công cụ đã tắt trên thẻ của bot giờ bị chặn hẳn, kể cả với Thyca.
 - Nếu bạn tự viết kịch bản gửi dữ liệu vào Thyca: nhớ ghi kiểu dữ liệu là JSON và gọi đúng địa chỉ trên máy.

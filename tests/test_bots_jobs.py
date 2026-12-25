@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import asyncio
 import threading
-import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -869,16 +868,21 @@ def test_not_idle_talk_reads_full_parts_once_then_idle_reads_the_rest(tmp_path: 
         app.shutdown()
 
 
-def test_a_waiting_turn_stops_read_ahead_after_the_current_part(tmp_path: Path) -> None:
+def test_a_waiting_turn_cancels_the_running_part_at_once(tmp_path: Path) -> None:
     entered = threading.Event()
     release = threading.Event()
+    cancelled = threading.Event()
 
     class BlockingModel(Model):
         async def chat(self, messages, tools=None) -> object:
             prompt = "\n".join(str(message.content or "") for message in messages)
             if prompt.startswith("You extract durable memories") and not entered.is_set():
                 entered.set()
-                await asyncio.to_thread(release.wait, 10)
+                try:
+                    await asyncio.to_thread(release.wait, 10)
+                except asyncio.CancelledError:
+                    cancelled.set()
+                    raise
             return await super().chat(messages, tools)
 
     model = BlockingModel()
@@ -901,36 +905,24 @@ def test_a_waiting_turn_stops_read_ahead_after_the_current_part(tmp_path: Path) 
             target=lambda: app.turn(room, "xin chào giữa chừng"), daemon=True
         )
         turn_thread.start()
-        deadline = time.monotonic() + 10
-        while not app._runtime.workspaces.wanted("thyca") and time.monotonic() < deadline:
-            time.sleep(0.01)
-        release.set()
-        thread.join(timeout=10)
         turn_thread.join(timeout=10)
+        thread.join(timeout=10)
 
+        assert not release.is_set()
         assert not thread.is_alive() and not turn_thread.is_alive()
+        assert cancelled.is_set()
         assert swept == [{_bot_key(app, "thyca", room): {"read_ahead": True, "turn_waiting": True}}]
-        first_prompts = _extract_prompts(model)
-        assert 1 <= len(first_prompts) < len(full)
-        read_texts = [_new_text(p) for p in first_prompts]
-        all_parts = jobs.transcript_parts(messages)
-        assert read_texts == [
-            part.text.split("\n\nNEW TRANSCRIPT:\n")[-1]
-            for part in all_parts[: len(read_texts)]
-        ]
-        done_cursor = all_parts[len(read_texts) - 1].cursor
-        assert _binding_cursor(app, "thyca", room) == done_cursor
-        remaining = [
-            part.text.split("\n\nNEW TRANSCRIPT:\n")[-1]
-            for part in jobs.full_parts(messages, after_cursor=done_cursor)
-        ]
+        assert _binding_cursor(app, "thyca", room) is None
 
+        release.set()
         model.prompts.clear()
         after = app.sweep_idle_conversations()["bots"]
         next_prompts = _extract_prompts(model)
 
         assert next(iter(after.values())) == {"read_ahead": True}
-        assert [_new_text(p) for p in next_prompts] == remaining
+        assert [_new_text(p) for p in next_prompts] == [
+            part.text.split("\n\nNEW TRANSCRIPT:\n")[-1] for part in full
+        ]
     finally:
         release.set()
         app.shutdown()

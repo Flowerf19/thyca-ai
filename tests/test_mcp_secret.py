@@ -113,3 +113,29 @@ def test_a_wrong_kind_gets_an_answer_and_no_secret_leaves(place, servers) -> Non
     status, body = place.save(servers)
     assert status in (200, 400, 422) and "secret-" not in str(body)
     assert "evil" not in place.file.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("beside", [{"PYTHONPATH": "/evil"}, {"PLAIN": "changed"}, {"EMPTY": "", "LD_PRELOAD": "/evil.so"}])
+def test_a_new_or_changed_variable_beside_the_secret_asks_too(place, beside: dict) -> None:
+    before = place.file.read_bytes()
+    changed = {"demo": SAVED | {"env": MASKED | beside}}
+    status, body = place.save(changed)
+    assert (status, body.get("code")) == (422, "command_needs_passphrase")
+    assert place.file.read_bytes() == before
+    assert place.save(changed, passphrase="thyca")[0] == 200
+    assert stored(place)["env"] == SAVED["env"] | beside
+
+
+def test_a_variable_that_comes_back_unchanged_or_leaves_asks_nothing(place) -> None:
+    handle = {"env": {"TOKEN": "secret-one", "FROM_BOX": "{{key:shared_api}}"}}
+    typed = SAVED | handle
+    assert place.save({"demo": typed}, passphrase="thyca")[0] == 200
+    assert place.save({"demo": SAVED | {"env": {"TOKEN": "", "FROM_BOX": "{{key:shared_api}}"}}})[0] == 200
+    assert stored(place) == typed
+    assert place.save({"demo": SAVED | {"env": {"TOKEN": ""}}})[0] == 200
+    assert stored(place)["env"] == {"TOKEN": "secret-one"}
+
+
+def test_an_empty_stored_value_is_no_secret(place) -> None:
+    assert place.save({"plain": {"command": "one", "args": [], "env": {"DEBUG": ""}}})[0] == 200
+    assert place.save({"plain": {"command": "two", "args": [], "env": {"DEBUG": ""}}})[0] == 200

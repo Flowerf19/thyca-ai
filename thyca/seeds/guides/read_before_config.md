@@ -158,6 +158,7 @@ Phân biệt 2 nút: **Kiểm tra** chỉ thử key + lấy danh sách model;
 | `model '...' không có trên provider (HTTP 404)` | Model không thuộc provider đang gọi | Gán model đúng provider (mục 1–2) |
 | `API key bị từ chối (HTTP 401/403)` | Sai key hoặc key của provider khác | Dán lại đúng key của provider đó rồi Test |
 | `không kết nối được provider` / quá thời gian | Sai endpoint, mất mạng, hoặc máy chủ chậm | Kiểm tra `baseUrl`, thử lại |
+| `Địa chỉ của nhà cung cấp đã khác lúc lưu key` | `baseUrl` của provider hoặc của model đã đổi mà key vẫn là key cũ; key chưa được gửi đi đâu | User mở trang Provider, xem lại địa chỉ, nhập mật khẩu két hoặc nhập lại key. Bot không tự xác nhận thay được |
 | `chưa có API key` | Provider chưa có key ở cả 2 cách (mục 4) | Điền key rồi lưu lại |
 
 Xem chi tiết lỗi ở 3 nơi (message ở cả 3 là một, không chứa key):

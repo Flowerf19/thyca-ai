@@ -265,3 +265,30 @@ def test_providers_of_a_wrong_kind_get_an_answer_and_change_nothing(place, provi
     assert status == 422 and body["error"]
     assert config.read_bytes() == before
     assert ping(httpd) == (200, None)
+
+
+def test_a_damaged_row_costs_only_its_own_provider(place, tmp_path: Path) -> None:
+    httpd, home, foreign, _config = place
+
+    def damage() -> None:
+        records(tmp_path, "UPDATE secrets SET allowed_targets = '[]' WHERE scope = 'provider' AND key_id = 'other'")
+
+    def shown() -> dict:
+        return _call(httpd, "/api/config")[1]["meta"]["providers"]
+
+    damage()
+    assert ping(httpd) == (200, None) and home.keys == ["Bearer sk-stored"]
+    assert shown() == {"default": True, "other": False}
+    assert ping(httpd, providerId="other", model="m-2")[0] == 422 and foreign.keys == []
+    assert resave(httpd) == (200, None)
+
+    assert resave(httpd, lambda values: values["providers"]["other"].update(apiKey="sk-again")) == (200, None)
+    assert shown() == {"default": True, "other": True}
+    assert ping(httpd, providerId="other", model="m-2") == (200, None) and foreign.keys == ["Bearer sk-again"]
+
+    def leave(values: dict) -> None:
+        del values["providers"]["other"], values["models"]["m-2"]
+
+    damage()
+    assert resave(httpd, leave) == (200, None)
+    assert shown() == {"default": True} and ping(httpd) == (200, None)

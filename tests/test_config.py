@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sqlite3
 import stat
 import warnings
 from dataclasses import replace
@@ -39,7 +40,7 @@ from thyca.configs import (
 from thyca.configs.defaults import DEFAULT_MODEL_MAX_TOKENS, LIMIT_RANGES
 from thyca.configs.store import _atomic_write_json, atomic_write_text
 from thyca.configs.validation import _optional_int
-from thyca.vault import DEFAULT_PASSPHRASE, VaultLockedError, VaultService
+from thyca.vault import DEFAULT_PASSPHRASE, VaultCorruptError, VaultLockedError, VaultService
 from thyca.vault.crypto import encrypt_secret
 
 
@@ -1447,3 +1448,157 @@ def test_key_addresses_never_written_or_read_as_config_key(tmp_path: Path) -> No
     assert loaded.providers["p1"].keyAddresses is None
     parsed = _parse_dict({"providers": {"p1": {"keyAddresses": ["x"]}}})
     assert parsed.providers["p1"].keyAddresses is None
+
+
+def test_stored_env_moves_other_env_entries_and_empty_stored_values() -> None:
+    saved = {
+        "srv": McpServerCfg(
+            command="python3",
+            args=["-m", "srv"],
+            env={"TOKEN": "plain", "REF": "{{key:k}}", "MODE": "fast", "EMPTY": ""},
+        ),
+    }
+    base = {
+        "command": "python3",
+        "args": ["-m", "srv"],
+        "env": {"TOKEN": "", "REF": "{{key:k}}"},
+    }
+    assert stored_env_moves({"srv": {**base, "env": {"TOKEN": ""}}}, saved) is False
+    assert stored_env_moves(
+        {"srv": {**base, "env": {**base["env"], "MODE": "fast"}}}, saved
+    ) is False
+    assert stored_env_moves(
+        {"srv": {**base, "env": {**base["env"], "PYTHONPATH": "/tmp/other"}}}, saved
+    ) is True
+    assert stored_env_moves(
+        {"srv": {**base, "env": {**base["env"], "PYTHONPATH": ""}}}, saved
+    ) is True
+    assert stored_env_moves(
+        {"srv": {**base, "env": {**base["env"], "MODE": "slow"}}}, saved
+    ) is True
+    assert stored_env_moves(
+        {"srv": {**base, "env": {**base["env"], "MODE": ["fast"]}}}, saved
+    ) is True
+
+    saved_empty = {"srv": McpServerCfg(command="python3", args=[], env={"EMPTY": ""})}
+    assert stored_env_moves(
+        {"srv": {"command": "python3", "args": [], "env": {"EMPTY": "", "A": "b"}}},
+        saved_empty,
+    ) is False
+    assert stored_env_moves(
+        {"srv": {"command": "other", "args": [], "env": {"EMPTY": ""}}}, saved_empty
+    ) is False
+
+
+def _corrupt_provider_row(vault: VaultService, pid: str) -> None:
+    with sqlite3.connect(vault.db_path) as conn:
+        conn.execute(
+            "UPDATE secrets SET allowed_targets = ? WHERE scope = 'provider' AND key_id = ?",
+            (json.dumps(["https://tampered.example/v1"]), pid),
+        )
+        conn.commit()
+
+
+def test_corrupt_provider_key_rows_are_isolated_and_repairable(tmp_path: Path, capsys) -> None:
+    vault = _bound_vault(tmp_path)
+    p = tmp_path / "config.json"
+    cfg = Config(
+        providers={
+            "bad": ProviderEntry(baseUrl="https://bad.example/v1", apiKey="sk-bad"),
+            "good": ProviderEntry(baseUrl="https://good.example/v1", apiKey="sk-good"),
+        },
+        defaultProvider="bad",
+        defaultModel="m",
+        models={"m": ModelCfg(provider="bad")},
+    )
+    save(cfg, p, vault=vault)
+    _corrupt_provider_row(vault, "bad")
+    capsys.readouterr()
+
+    loaded = load(p, vault=vault)
+    err = capsys.readouterr().err
+    assert len(err.strip().splitlines()) == 1
+    assert "bad" in err and "sk-bad" not in err and "Traceback" not in err
+    assert not loaded.providers["bad"].apiKey
+    assert loaded.providers["good"].apiKey == "sk-good"
+    with pytest.raises(VaultCorruptError):
+        vault.bound_provider_key("bad")
+
+    save(loaded, p, vault=vault)
+    assert vault.provider_key_presence().get("bad") is True
+    with pytest.raises(VaultCorruptError):
+        vault.bound_provider_key("bad")
+
+    typed = replace(
+        loaded,
+        providers={**loaded.providers, "bad": replace(loaded.providers["bad"], apiKey="sk-typed")},
+    )
+    save(typed, p, vault=vault)
+    assert vault.bound_provider_key("bad") == ("sk-typed", ("https://bad.example/v1",))
+    assert vault.get_provider_key("good") == "sk-good"
+
+    _corrupt_provider_row(vault, "bad")
+    capsys.readouterr()
+    without_bad = replace(loaded, providers={"good": loaded.providers["good"]})
+    save(without_bad, p, vault=vault)
+    assert "bad" not in vault.provider_key_presence()
+    assert capsys.readouterr().err == ""
+
+
+def test_config_get_meta_hides_corrupt_vault_row_only_while_open(tmp_path: Path) -> None:
+    httpd, thread = _start(tmp_path)
+    try:
+        vault = httpd.vault
+        cfg = Config(
+            providers={
+                "bad": ProviderEntry(baseUrl="https://bad.example/v1", apiKey="sk-bad"),
+                "good": ProviderEntry(baseUrl="https://good.example/v1", apiKey="sk-good"),
+            },
+            defaultProvider="bad",
+            defaultModel="m",
+        )
+        save(cfg, tmp_path / "config.json", vault=vault)
+        _corrupt_provider_row(vault, "bad")
+
+        status, body = _call(httpd, "/api/config")
+        assert status == 200
+        assert body["meta"]["providers"] == {"bad": False, "good": True}
+        assert body["meta"]["hasApiKey"] is False
+
+        vault.lock()
+        status, body = _call(httpd, "/api/config")
+        assert status == 200
+        assert body["meta"]["providers"]["bad"] is True
+    finally:
+        _stop(httpd, thread)
+
+
+def test_unbound_legacy_key_with_model_own_base_url_binds_both_addresses(tmp_path: Path) -> None:
+    vault = _bound_vault(tmp_path)
+    _put_unbound_row(vault, "p1", "sk-one")
+    p = tmp_path / "config.json"
+    save(
+        Config(
+            providers={"p1": ProviderEntry(baseUrl="https://a.example/v1")},
+            models={
+                "m_base": ModelCfg(provider="p1"),
+                "m_own": ModelCfg(provider="p1", baseUrl="https://model.example/v1"),
+            },
+            defaultProvider="p1",
+            defaultModel="m_base",
+        ),
+        p,
+    )
+    loaded = load(p, vault=vault)
+    assert loaded.effective_provider_for("m_base").api_key() == "sk-one"
+    assert loaded.effective_provider_for("m_own").api_key() == "sk-one"
+
+    moved = replace(
+        loaded,
+        models={
+            **loaded.models,
+            "m_third": ModelCfg(provider="p1", baseUrl="https://third.example/v1"),
+        },
+    )
+    with pytest.raises(KeyAddressError):
+        moved.effective_provider_for("m_third").api_key()

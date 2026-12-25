@@ -19,7 +19,7 @@ from thyca.vault import VaultLockedError, VaultService
 from .errors import ConfigError, KeyAddressError
 from .parsing import _parse_dict, _unknown_keys
 from .root import Config
-from .secrets import _addresses, merge_vault_keys, stored_key_moves
+from .secrets import _addresses, merge_vault_keys, readable_provider_key, stored_key_moves
 from .timeline import TimelineCfg, _system_timezone
 
 GUIDE_NAME = "read_before_config.md"
@@ -158,7 +158,7 @@ def save(
                     if not entry.apiKey:
                         continue
                     desired = _addresses(config, pid)
-                    current = vault.bound_provider_key(pid)
+                    current = readable_provider_key(vault, pid)
                     if (
                         current is None
                         or current[0] != entry.apiKey

@@ -7,8 +7,11 @@ together with the table.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import re
+import threading
+import time
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import date, datetime, timedelta
@@ -393,6 +396,33 @@ def test_m14_a_talk_without_a_pause_is_read_while_it_goes_on(life: Life) -> None
     seen = len(life.model.prompts)
     life.minute()
     assert reading(life, seen) == []
+    life.pause()
+    everything = "\n".join(reading(life))
+    assert all(everything.count(f"chuyện số {number}:") == 1 for number in range(9))
+
+
+def test_m14_nobody_waits_for_the_reading(life: Life, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The reading would take far longer than the test; the answer comes at once and nothing is lost."""
+    for number in range(9):
+        life.say(f"chuyện số {number}: " + "dài dòng " * 430)
+    real, started, slow = life.model.chat, threading.Event(), [True]
+
+    async def chat(messages, tools=None):
+        if slow and "You extract durable memories" in str(messages[0].content):
+            started.set()
+            await asyncio.sleep(30)
+        return await real(messages, tools)
+
+    monkeypatch.setattr(life.model, "chat", chat)
+    reader = threading.Thread(target=life.minute, daemon=True)
+    reader.start()
+    assert started.wait(5)
+    asked = time.monotonic()
+    life.say("nhanh nhé")
+    assert time.monotonic() - asked < 3
+    reader.join(5)
+    assert not reader.is_alive() and reading(life) == []
+    slow.clear()
     life.pause()
     everything = "\n".join(reading(life))
     assert all(everything.count(f"chuyện số {number}:") == 1 for number in range(9))

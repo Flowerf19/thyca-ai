@@ -303,6 +303,8 @@ class ChatApp:
             construction_cfg=self._cfg,
             submit=self._submit,
             scheduled_turn=self.scheduled_turn,
+            bot_dm=self.bot_dm,
+            post_bot_dm_message=self.post_bot_dm_message,
             injected_connect=self._injected_connect,
             facade=self._memory_facade,
         ))
@@ -1068,6 +1070,10 @@ class ChatApp:
     def sweep_idle_conversations(self, idle_s: int = 900) -> dict:
         """Sweep idle canonical bot timelines once, under their workspace lease."""
         return self._background_jobs.sweep_idle_conversations(idle_s=idle_s)
+
+    def send_due_reminders(self) -> dict:
+        """Post the task reminders whose time has come in Thyca's private chat."""
+        return self._background_jobs.send_due_reminders()
 
     def aggregate_team_profiles(self) -> dict:
         """Scheduled Thyca turn: review per-bot profile blocks → shared USER.md.

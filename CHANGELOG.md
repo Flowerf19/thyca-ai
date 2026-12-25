@@ -25,6 +25,7 @@ Không ghi nhật ký kỹ thuật (tên code, số test, trạng thái phát h�
 - Các bot nhớ lâu hơn: ghi chú thường được một tháng, thói quen ba tháng, điều quan trọng sáu tháng. Điều nào còn được nhắc tới thì được nhớ tiếp.
 - Việc bạn chưa làm xong không bao giờ tự biến mất nữa. Việc đã xong được giữ thêm sáu tháng.
 - Việc có thể có hạn chót. Khi còn một tuần hoặc đã quá hạn, bot sẽ tự nhắc bạn một câu lúc trò chuyện riêng, mỗi ngày nhiều nhất một lần. Muốn lùi lại thì chỉ cần nói.
+- Nhờ bot nhắc một việc vào giờ cụ thể thì đúng giờ Thyca nhắn cho bạn trong chat riêng. Nếu lúc đó Thyca đang tắt, lời nhắc đến khi mở lại và nói rõ là nhắc trễ.
 - Các động tác vuốt ve và bộ dấu hiệu thiên văn cũ đã bỏ; 14 cảnh diễn mới thay cho chúng.
 
 ## 0.88.0.dev2 — Development

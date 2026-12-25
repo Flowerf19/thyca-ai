@@ -346,6 +346,8 @@ def _sim_idle_sweep_group_flush_leaks_dm_tasks_and_habits(root: Path) -> EdgeCas
             construction_cfg=cfg,
             submit=loop.run_until_complete,
             scheduled_turn=lambda _bot, _prompt: {"reply": "ok"},
+            bot_dm=lambda _bot: {},
+            post_bot_dm_message=lambda *_args, **_kwargs: {},
             injected_connect=stub,
             facade=facade,
         )
@@ -809,6 +811,8 @@ def _sim_idle_sweep_compacts_after_silent_extractor_failure(root: Path) -> EdgeC
             construction_cfg=cfg,
             submit=loop.run_until_complete,
             scheduled_turn=lambda _bot, _prompt: {"reply": "ok"},
+            bot_dm=lambda _bot: {},
+            post_bot_dm_message=lambda *_args, **_kwargs: {},
             injected_connect=failing_stub,
             facade=facade,
         )

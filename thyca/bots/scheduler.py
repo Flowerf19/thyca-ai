@@ -166,12 +166,13 @@ def tick(
     app, now: datetime | None = None, *,
     minutes: list[datetime] | None = None, idle_s: int = 900,
 ) -> dict:
-    """One scheduler pass: idle sweep + due bots (BE-4 idle trigger lives here).
+    """One scheduler pass: task reminders + idle sweep + due bots (BE-4 idle trigger lives here).
 
     Looks at ``minutes``, or without them at the minute of ``now`` alone. A
     bot that was due in several of them still runs once.
 
-    Returns ``{"swept": {...}, "fired": [{bot_id, room, reply}...], "skipped": [...]}``.
+    Returns ``{"swept": {...}, "fired": [{bot_id, room, reply}...], "skipped": [...]}``,
+    and ``"reminders"`` when some were due.
     Never raises for one bot's failure; failures land in ``skipped``.
     """
 
@@ -184,6 +185,14 @@ def tick(
             report["vault"] = vault.sweep_expired()
         except Exception as exc:
             report["vault"] = {"error": type(exc).__name__}
+    send_due_reminders = getattr(app, "send_due_reminders", None)
+    if callable(send_due_reminders):
+        try:
+            reminders = send_due_reminders()
+        except Exception as exc:
+            reminders = {"error": type(exc).__name__}
+        if reminders:
+            report["reminders"] = reminders
     try:
         report["swept"] = app.sweep_idle_conversations(idle_s=idle_s)
     except Exception as exc:

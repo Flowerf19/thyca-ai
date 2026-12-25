@@ -20,41 +20,26 @@ from memory_world import (
     call,
     card,
     headings,
+    on_day,
     open_app,
     open_memory,
+    seed,
     task_lines,
+    two_bots,
+    user_turn,
     write_day,
 )
 
-from thyca.bots.card import BotCard
 from thyca.configs import load, save
 from thyca.memories.identity import bind_bot_id, reset_bot_id
 from thyca.memories.task_dates import check_due, check_remind_at
 from thyca.memories.task_ledger import format_task_catalog
 
 
-def on_day(days: int, clock: str = "", tz: ZoneInfo = TZ) -> str:
-    day = (datetime.now(tz).date() + timedelta(days=days)).isoformat()
-    return f"{day}T{clock}" if clock else day
-
-
 async def new_task(facade, title: str = "Nộp hồ sơ", bot: str = "thyca", chat: str = "dm-1",
                    **dates) -> dict:
     return json.loads(await call(facade, "memory_task", bot=bot, chat=chat, topic=title,
                                  summary=f"bước đầu của {title}", force_new=True, **dates))
-
-
-def seed(root: Path, *rows: tuple[str, str, dict]) -> None:
-    """A day file of yesterday with one open card per ``(task id, title, dates)``."""
-    write_day(root, on_day(-1), "".join(
-        card("09:00", title, f"bước đầu của {title}", id=task[-8:], imp=4, bots=["thyca"],
-             task=task, kind="checkpoint", status="open", **dates)
-        for task, title, dates in rows))
-
-
-def user_turn(app, model: Model, bot: str = "thyca", text: str = "chào bạn") -> list[str]:
-    app.turn(app.bot_dm(bot)["conversation_id"], text)
-    return task_lines(model.prompts[-1])
 
 
 async def test_dates_are_saved_shown_changed_and_cleared(tmp_path: Path) -> None:
@@ -263,13 +248,6 @@ def test_the_work_of_a_bot_lists_the_nearest_date_first(tmp_path: Path) -> None:
 
 
 NEAR, FAR, PLAIN = "task-00000001", "task-00000002", "task-00000003"
-
-
-def two_bots(root: Path, model: Model):
-    app = open_app(root, model)
-    if not app._bots.exists("coder"):
-        app._bots.create(BotCard(bot_id="coder", name="Coder", role="Coder", description="viết code"))
-    return app
 
 
 def near_task(root: Path) -> None:

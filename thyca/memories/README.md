@@ -70,6 +70,7 @@ Thẻ việc có thể mang `due` (`YYYY-MM-DD` hoặc `YYYY-MM-DDTHH:MM`), `rem
 
 - `<memory_tasks>` trong prompt: việc quá hạn hoặc còn tối đa 7 ngày đứng trước, gần nhất trước; rồi tới việc có động tĩnh trong 7 ngày. Tối đa 8 dòng.
 - Nhắc trong lúc trò chuyện (`task_mentions.py`): trong chat riêng với người dùng, việc gần hạn chưa ai nhắc hôm nay có thêm chữ `mention today`. Bot trả lời xong thì ghi `said` là hôm nay, nên cả đội chỉ nhắc một lần mỗi ngày, kể cả sau khi mở lại. Lượt lỗi thì nhường cho lượt sau. Không nhắc trong nhóm, lượt chạy theo lịch và khi bot làm việc cho bot khác.
+- Lời nhắc theo giờ (`app/background_jobs/reminders.py`): mỗi lượt của bộ hẹn giờ, việc mở có `remind_at` đã tới được gửi chung trong một tin của Thyca, ở chat riêng của người dùng với Thyca. Model lỗi hoặc im quá 60 giây thì gửi câu cố định có tên việc. Trễ từ 5 phút thì thêm giờ đã hẹn. Chat đang bận thì chờ lượt sau. Gửi xong mới xóa `remind_at` trong file ngày; tin đã gửi mang mã `việc@giờ`, nên dừng giữa chừng cũng không gửi lại.
 
 ## Một leaf xuyên ba lớp
 

@@ -2,7 +2,7 @@
 
 Owns the sidecar work ChatApp installs as BotRuntime hooks
 (memory_flush/memory_searcher/memory_task_catalog), the scheduler's
-idle sweep, and the daily team-profile aggregation. ChatApp keeps thin
+idle sweep and task reminders, and the daily team-profile aggregation. ChatApp keeps thin
 wrappers with identical signatures; hook installs and scheduler calls
 are untouched.
 
@@ -39,6 +39,8 @@ from thyca.memories.profile import format_card_line
 from thyca.memories.task_mentions import TaskMentions
 from thyca.memories.visibility import MemoryView, bound_memory_view, current_memory_view
 
+from .reminders import TaskReminders
+
 if TYPE_CHECKING:
     from thyca.app.webui_channel import WindowRef
     from thyca.bots.card import BotCard
@@ -67,6 +69,8 @@ class BackgroundJobsDeps:
     construction_cfg: Config
     submit: Callable[[Any], Any]
     scheduled_turn: Callable[[str, str], dict]
+    bot_dm: Callable[[str], dict]
+    post_bot_dm_message: Callable[..., dict]
     injected_connect: Any
     facade: Any = None
 
@@ -91,6 +95,7 @@ class BackgroundJobsService:
         self._deps = deps
         self._job_facade = deps.facade
         self.task_mentions = TaskMentions(self.job_facade)
+        self._reminders = TaskReminders(deps, self.job_facade)
         self._profile_signatures = None
         self._profile_last_run = 0.0
         self._idle_swept: dict[tuple[str, str], tuple[str, int, str, str]] = {}
@@ -286,6 +291,10 @@ class BackgroundJobsService:
     def owned_tasks(self, bot_id: str, status: str, limit: int) -> list[dict]:
         """Saved tasks of one status that ``bot_id`` itself owns, nearest date first, then latest day."""
         return self.job_facade().tasks(status=status, owner=bot_id, limit=limit)["tasks"]
+
+    def send_due_reminders(self) -> dict:
+        """Deliver the task reminders whose time has come."""
+        return self._reminders.send_due()
 
     def job_facade(self):
         """Memory facade for the sidecar job (extract/candidates/promote).

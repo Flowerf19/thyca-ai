@@ -5,13 +5,14 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from seeded_config import seeded_config
 
 from thyca.app.chat_app import ChatApp
+from thyca.bots.card import BotCard
 from thyca.configs import load, save
 from thyca.core.protocol import ToolCall
 from thyca.llms.llm_base import ChatReply
@@ -112,3 +113,28 @@ def task_lines(prompt: str) -> list[str]:
     """What the prompt says in its last ``<memory_tasks>`` section."""
     found = re.findall(r"<memory_tasks>\n(.*?)\n</memory_tasks>", prompt, re.DOTALL)
     return found[-1].splitlines() if found else []
+
+
+def on_day(days: int, clock: str = "", tz: ZoneInfo = TZ) -> str:
+    day = (datetime.now(tz).date() + timedelta(days=days)).isoformat()
+    return f"{day}T{clock}" if clock else day
+
+
+def seed(root: Path, *rows: tuple[str, str, dict]) -> None:
+    """A day file of yesterday with one open card per ``(task id, title, dates)``."""
+    write_day(root, on_day(-1), "".join(
+        card("09:00", title, f"bước đầu của {title}", id=task[-8:], imp=4, bots=["thyca"],
+             task=task, kind="checkpoint", status="open", **dates)
+        for task, title, dates in rows))
+
+
+def user_turn(app, model: Model, bot: str = "thyca", text: str = "chào bạn") -> list[str]:
+    app.turn(app.bot_dm(bot)["conversation_id"], text)
+    return task_lines(model.prompts[-1])
+
+
+def two_bots(root: Path, model: Model):
+    app = open_app(root, model)
+    if not app._bots.exists("coder"):
+        app._bots.create(BotCard(bot_id="coder", name="Coder", role="Coder", description="viết code"))
+    return app

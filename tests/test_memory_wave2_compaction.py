@@ -144,6 +144,8 @@ def test_extract_strict_raises_on_provider_failure_and_idle_sweep_retries(tmp_pa
             construction_cfg=cfg,
             submit=loop.run_until_complete,
             scheduled_turn=lambda _bot, _prompt: {"reply": "ok"},
+            bot_dm=lambda _bot: {},
+            post_bot_dm_message=lambda *_args, **_kwargs: {},
             injected_connect=StubExtractorConnect(raise_exc=RuntimeError("provider down")),
             facade=facade,
         )

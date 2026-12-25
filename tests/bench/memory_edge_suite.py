@@ -393,6 +393,8 @@ def _sim_ghost_idle_sweep_15m_lifecycle(root: Path) -> EdgeCaseResult:
             construction_cfg=cfg,
             submit=loop.run_until_complete,
             scheduled_turn=lambda _bot, _prompt: {"reply": "ok"},
+            bot_dm=lambda _bot: {},
+            post_bot_dm_message=lambda *_args, **_kwargs: {},
             injected_connect=stub,
             facade=facade,
         )

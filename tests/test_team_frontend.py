@@ -1452,7 +1452,7 @@ def test_shell_markup_top_bar_menu_and_dialogs(node: str) -> None:
     ]
     assert all(link[2] == f"../{link[0]}/index.html" for link in out["links"])
     assert out["rows"] == [["vault-open-btn", None, "Két bảo mật"], ["theme-toggle", "switch", "Giao diện tối"], ["menu-shows", "switch", "Diễn khi rảnh"]]
-    assert out["popover"] is True and out["version"] == "thycav0.90.0.dev0"
+    assert out["popover"] is True and out["version"] == "thycav0.91.0.dev0"
     assert {d[0] for d in out["dialogs"]} == {
         "vault-dialog", "expressions-dialog", "bot-drawer", "exchange-modal", "group-dialog", "team-dialog", "live-list-dialog",
         "work-dialog",
@@ -2884,7 +2884,7 @@ def test_version_stamp_and_page_links(node: str) -> None:
     menu = html.split('id="menu" popover', 1)[1].split("<section", 1)[0]
     gate = html.split('id="vault-unlock-gate"', 1)[1].split("</section>", 1)[0]
     for part in (menu, gate):
-        assert '<span class="version-brand">thyca</span><span class="version-tag">v0.90.0.dev0</span>' in part
+        assert '<span class="version-brand">thyca</span><span class="version-tag">v0.91.0.dev0</span>' in part
     router = ROUTER_JS.read_text(encoding="utf-8")
     lock = router.split("function setNavigationLock", 1)[1].split("\n  }\n", 1)[0]
     for chrome in ("$('#team-open').disabled = locked", "$('#menu-open').disabled = locked", "$('#work-open').disabled = locked",

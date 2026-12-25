@@ -10,7 +10,7 @@ Read the project guidance in this order before planning, editing, or reviewing:
 
 ## Current Package Snapshot
 
-Phiên bản gói hiện tại là `0.90.0.dev0` (đồng bộ giữa `pyproject.toml`, `thyca/__init__.py`, `README.md` và `.agents/`). Lượt gốc và lượt con dùng chung `BotRuntime`. CLI chỉ quản lý máy chủ (`serve`, `stop`, `update`, `seed`, `version`, `help`); trò chuyện chỉ qua WebUI. Hội thoại công khai chỉ lưu trong SQLite tại `thyca/conversations/store/` (`AdminStore`/`AgentStore`, schema v2, WAL). Mọi `/api/sessions*` nhận `404`. `WorkspaceStore` và `WorkspaceTimeline` theo từng bot (`thyca/bots/timeline.py`) là nguồn canonical cho thực thi.
+Phiên bản gói hiện tại là `0.91.0.dev0` (đồng bộ giữa `pyproject.toml`, `thyca/__init__.py`, `README.md` và `.agents/`). Lượt gốc và lượt con dùng chung `BotRuntime`. CLI chỉ quản lý máy chủ (`serve`, `stop`, `update`, `seed`, `version`, `help`); trò chuyện chỉ qua WebUI. Hội thoại công khai chỉ lưu trong SQLite tại `thyca/conversations/store/` (`AdminStore`/`AgentStore`, schema v2, WAL). Mọi `/api/sessions*` nhận `404`. `WorkspaceStore` và `WorkspaceTimeline` theo từng bot (`thyca/bots/timeline.py`) là nguồn canonical cho thực thi.
 
 ## Workflow & Verification Gates
 

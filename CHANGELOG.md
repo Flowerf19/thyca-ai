@@ -3,7 +3,7 @@
 Thay đổi của Thyca cho người dùng: ngắn, dễ hiểu, nói về trải nghiệm dùng app.
 Không ghi nhật ký kỹ thuật (tên code, số test, trạng thái phát hành).
 
-## 0.90.0.dev0 — Development
+## 0.91.0.dev0 — Development
 
 - Trong nhóm, bot nhớ những tin đã đọc thay vì quên ngay ở lượt sau.
 - Mười bot giờ là mười hành tinh mèo nhìn có chiều sâu, mỗi bạn có nét và biểu cảm riêng, thay cho bộ hình phẳng cũ.

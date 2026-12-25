@@ -646,7 +646,7 @@ wheels = [
 
 [[package]]
 name = "thyca-ai"
-version = "0.90.0.dev0"
+version = "0.91.0.dev0"
 source = { editable = "." }
 dependencies = [
     { name = "cryptography" },

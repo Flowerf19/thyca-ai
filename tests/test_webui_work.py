@@ -61,6 +61,31 @@ def test_the_bar_has_room_for_three_lines(node: str) -> None:
     assert out["hidden"] is False and out["place"] is True
 
 
+def test_a_task_says_its_date_and_its_reminder(node: str) -> None:
+    """The line beside the dock shows the nearest thing to know, the panel shows both.
+    A day is over at midnight, a time when it has passed. Closed tasks have no dates."""
+    out = _run(node, SEED + r"""
+        const tomorrow = day(-1), late = day(1);
+        answers.coder = plate('coder', { open: [
+            task('Nộp thuế', { due: tomorrow, remind_at: `${tomorrow}T08:05` }), task('Gửi báo cáo', { due: late }), task('Hôm nay xong', { due: day(0) }),
+            task('Đã trễ giờ', { due: `${late}T09:30` }), task('Nén ảnh', { live: true, due: tomorrow }), task('Không hạn', { due: null, remind_at: null }),
+        ], closed: [task('Cũ', { status: 'done', due: late, remind_at: `${late}T08:00` })] });
+        await show('dm:coder');
+        const chips = $$('.work-chip').map(el => [el.textContent, el.getAttribute('aria-label')]);
+        openWork();
+        return { chips, notes: $$('#work-body small').map(el => el.textContent) };
+    """)
+    assert out["chips"] == [
+        ["Nộp thuếmai 8:05", "Nộp thuế · Nhắc ngày mai lúc 8:05 · Hạn ngày mai"],
+        ["Gửi báo cáoQuá hạn", "Gửi báo cáo · Quá hạn từ hôm qua"],
+        ["Hôm nay xongHạn hôm nay", "Hôm nay xong · Hạn hôm nay"],
+    ]
+    assert out["notes"] == [
+        "Nhắc ngày mai lúc 8:05 · Hạn ngày mai", "Quá hạn từ hôm qua", "Hạn hôm nay",
+        "Quá hạn từ hôm qua lúc 9:30", "Đang làm · Hạn ngày mai", "Hôm nay", "Hôm nay",
+    ]
+
+
 def test_a_long_list_says_that_there_may_be_more(node: str) -> None:
     """The server sends at most fifty saved tasks, so fifty is not the whole truth."""
     out = _run(node, SEED + r"""

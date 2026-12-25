@@ -47,6 +47,7 @@ html[data-ornaments="off"] .dock-path{display:none}
 .group-chip[aria-current]{background:color-mix(in oklab,var(--name) 15%,transparent);font-weight:600}
 .group-chip>span:last-child,.work-chip>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .work-chip[data-live="true"]{font-weight:600}
+.work-chip>small{flex:none;font-size:var(--fs-xs);font-weight:400;opacity:.82}
 .group-chip[data-coordinating="true"]>span:last-child:after{content:"…"}
 @media(min-width:1181px) and (min-height:601px){
 .sky-start,.sky-end{align-self:start;padding-top:5px}

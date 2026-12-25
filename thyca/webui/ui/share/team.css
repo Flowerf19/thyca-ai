@@ -47,7 +47,8 @@ button.card-pill:hover{background-color:var(--chip)}
 .work-list :is(svg.icon,small){margin-top:3px}
 .work-list b{font-weight:500}
 .work-list p{margin:2px 0 0;color:var(--muted);font-size:var(--fs-sm);line-height:1.45;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
-.work-list small{color:var(--muted);font-size:var(--fs-xs)}
+.work-list small{max-width:23ch;color:var(--muted);font-size:var(--fs-xs);text-align:right}
+.work-list small span{white-space:nowrap}
 #work-body>.info-section-title:first-child{margin-top:4px}
 .work-failed{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;padding:10px 12px 10px 16px;border-radius:16px;background:var(--danger-bg);color:var(--danger-ink);font-size:var(--fs-sm)}
 .work-failed p{margin:0}

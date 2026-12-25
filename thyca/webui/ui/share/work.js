@@ -32,8 +32,29 @@ function nextRunText(b, schedule) {
 }
 
 const taskDay = task => dayText(new Date(`${task.last_day}T00:00`));
+/** `2026-12-28` is a whole day, `2026-12-28T15:00` a minute of it. Both are in the user's own time. */
+function dateText(value) {
+  const timed = value.includes('T'), when = new Date(timed ? value : `${value}T00:00`);
+  return dayText(when).toLowerCase() + (timed ? ` lúc ${clockText(when.getHours(), when.getMinutes())}` : '');
+}
+const isLate = due => new Date(due.includes('T') ? due : `${due}T23:59:59`) < Date.now();
+/** The dates of an open task, the reminder first. A closed task needs neither. */
+function taskDates(task) {
+  if (task.status !== 'open') return [];
+  return [task.remind_at && `Nhắc ${dateText(task.remind_at)}`, task.due && `${isLate(task.due) ? 'Quá hạn từ' : 'Hạn'} ${dateText(task.due)}`].filter(Boolean);
+}
+/** The nearest date in a few letters: the line beside the dock keeps its room for the title. */
+function chipDate(task) {
+  const value = task.status === 'open' && (task.remind_at || task.due);
+  if (!value) return '';
+  if (!task.remind_at && isLate(value)) return 'Quá hạn';
+  const short = dateText(value).replace('ngày mai', 'mai').replace(' lúc', '');
+  return task.remind_at ? short : `Hạn ${short}`;
+}
 function taskNote(task) {
-  if (task.live) return task.waiting_on ? `Chờ ${getBot(task.waiting_on)?.name || task.waiting_on}` : 'Đang làm';
+  const dates = taskDates(task);
+  if (task.live) return [task.waiting_on ? `Chờ ${getBot(task.waiting_on)?.name || task.waiting_on}` : 'Đang làm', ...dates].join(' · ');
+  if (dates.length) return dates.join(' · ');
   return task.status === 'cancelled' ? `Đã bỏ · ${taskDay(task)}` : taskDay(task);
 }
 function taskIcon(task) {
@@ -60,7 +81,7 @@ async function loadWork() {
 }
 
 const workTally = open => (open.length < WORK_LIMIT ? `${open.length}` : `${WORK_LIMIT}+`);
-const workChip = (mark, text, note, live = false) => `<button type="button" class="work-chip" tabindex="-1" data-live="${live}" aria-label="${escapeHTML(`${text} · ${note}`)}"><span>${escapeHTML(text)}</span>${mark}</button>`;
+const workChip = (mark, text, note, live = false, date = '') => `<button type="button" class="work-chip" tabindex="-1" data-live="${live}" aria-label="${escapeHTML(`${text} · ${note}`)}"><span>${escapeHTML(text)}</span>${date ? `<small>${escapeHTML(date)}</small>` : ''}${mark}</button>`;
 function renderWork() {
   const b = getBot(work.id), { open = [], schedule = null } = (b && work.data) || {}, button = $('#work-open');
   button.hidden = !b;
@@ -69,7 +90,7 @@ function renderWork() {
     button.setAttribute('aria-label', `Việc của ${b.name}${work.data ? ` · ${workSummary(open)}` : ''}`);
     $('#work-chips').setAttribute('aria-label', `Việc của ${b.name}`);
   }
-  const lines = open.slice(0, schedule ? WORK_LINES - 1 : WORK_LINES).map(task => workChip(taskIcon(task), task.title, taskNote(task), task.live));
+  const lines = open.slice(0, schedule ? WORK_LINES - 1 : WORK_LINES).map(task => workChip(taskIcon(task), task.title, taskNote(task), task.live, chipDate(task)));
   if (schedule) lines.push(workChip(icon('clock'), scheduleText(schedule.cron), nextRunText(b, schedule)));
   setMarkup($('#work-chips'), lines.join(''));
   if (!b) $('#work-dialog').close();
@@ -77,7 +98,7 @@ function renderWork() {
 }
 
 const workSummary = open => (open.length ? `${workTally(open)} việc đang mở` : 'Không có việc nào đang mở');
-const workRow = (mark, text, summary, note) => `<li>${mark}<div><b>${escapeHTML(text)}</b>${summary ? `<p>${escapeHTML(summary)}</p>` : ''}</div><small>${escapeHTML(note)}</small></li>`;
+const workRow = (mark, text, summary, note) => `<li>${mark}<div><b>${escapeHTML(text)}</b>${summary ? `<p>${escapeHTML(summary)}</p>` : ''}</div><small>${note.split(' · ').map(part => `<span>${escapeHTML(part)}</span>`).join(' · ')}</small></li>`;
 const workPart = (title, rows, empty) => `<h3 class="info-section-title">${title}</h3>${rows.length ? `<ul class="live-list work-list">${rows.join('')}</ul>` : `<p class="info-copy">${escapeHTML(empty)}</p>`}`;
 const taskRows = tasks => tasks.map(task => workRow(taskIcon(task), task.title, task.summary === task.title ? '' : task.summary, taskNote(task)));
 function renderWorkPanel() {

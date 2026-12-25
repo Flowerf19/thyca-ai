@@ -12,18 +12,21 @@ instance (same lifetime as the app: constructed once in __init__).
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import inspect
 import time
-from collections.abc import Callable
-from contextlib import nullcontext
+from collections.abc import AsyncIterator, Callable, Coroutine
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from thyca.agents.compacting import compact_with_llm
+from thyca.app.summarizing import LlmSummarizer
 from thyca.app.turn_options import resolve_bot_cfg, resolve_bot_provider
 from thyca.conversations.runtime import ConversationManager
-from thyca.conversations.runtime.wire import updated_at
+from thyca.conversations.runtime.wire import is_sidecar_message, updated_at
 from thyca.core.protocol import utc_now_ts
 from thyca.llms.llm_factory import ConnectFactory
 from thyca.memories import habits as mem_habits
@@ -37,10 +40,16 @@ from thyca.memories.visibility import MemoryView, bound_memory_view, current_mem
 
 if TYPE_CHECKING:
     from thyca.app.webui_channel import WindowRef
+    from thyca.bots.card import BotCard
     from thyca.bots.registry import BotRegistry
     from thyca.bots.runtime import BotRuntime
     from thyca.configs import Config
     from thyca.conversations.runtime import ConversationManager
+    from thyca.llms.llm_base import Connect
+
+
+class TurnWaitingError(Exception):
+    """Idle work stopped because a turn queues for the bot's workspace."""
 
 
 @dataclass
@@ -90,10 +99,15 @@ class BackgroundJobsService:
         """Extract memories from a bot transcript about to compact (CBE-4).
 
         Same machinery and order as the room idle sweep: the existing
-        extractor runs on the intact transcript and writes through the
+        extractor reads every new message of the intact transcript, part by
+        part, oldest first. Each part sees what the earlier ones wrote, and
+        the cursor is saved after each good part, so a failed run goes on
+        there. It writes through the
         Thyca-privileged facade (per-bot owners come from the extractor
         or default to this bot); compaction happens only after this
         returns, in the caller. Best-effort: the runtime guards failures.
+        ``strict`` is the idle job: a failed part raises, and a turn that
+        queues for the bot stops the reading after the current part.
 
         Policy decision (lane plan, explicit): this is Thyca-managed,
         system-driven extraction tied to system compaction, so it runs
@@ -115,17 +129,11 @@ class BackgroundJobsService:
             except Exception:
                 binding = None
         after_cursor = binding.memory_cursor if binding is not None else None
-        transcript = mem_jobs.transcript_tail(msg_list, after_cursor=after_cursor)
-        if not transcript.strip():
+        parts = mem_jobs.transcript_parts(msg_list, after_cursor=after_cursor)
+        if not parts:
             return
-        next_cursor = mem_jobs.latest_extraction_cursor(msg_list)
 
-        provider = resolve_bot_provider(turn_cfg, card)
-        connect = self._deps.injected_connect or ConnectFactory.create(
-            provider.api, provider
-        )
-        owns = self._deps.injected_connect is None
-        try:
+        async with self._bot_connect(card, turn_cfg) as connect:
             facade = self.job_facade()
             bot_user_path = self._deps.bots.bot_dir(bot_id) / "USER.md"
             resolved_window = None
@@ -148,35 +156,38 @@ class BackgroundJobsService:
             token = bind_bot_id(bot_id)
             try:
                 with view_ctx:
-                    open_tasks = facade.tasks(status="open", limit=50).get("tasks", [])
-                    today_entries = facade.today_entries(chat=room_id, reader=bot_id)
-                    known_habits = mem_habits.known_habit_labels(
-                        facade, bot_id, bot_user_path
-                    )
-                    await mem_jobs.extract_memories(
-                        connect,
-                        facade,
-                        transcript,
-                        bot_id=bot_id,
-                        open_tasks=open_tasks,
-                        today_entries=today_entries,
-                        known_habits=known_habits,
-                        chat=room_id,
-                        strict=True,
-                    )
+                    for index, part in enumerate(parts):
+                        if strict and index and self._deps.runtime.workspaces.wanted(bot_id):
+                            raise TurnWaitingError(bot_id)
+                        open_tasks = facade.tasks(status="open", limit=50).get("tasks", [])
+                        today_entries = facade.today_entries(chat=room_id, reader=bot_id)
+                        known_habits = mem_habits.known_habit_labels(
+                            facade, bot_id, bot_user_path
+                        )
+                        await mem_jobs.extract_memories(
+                            connect,
+                            facade,
+                            part.text,
+                            bot_id=bot_id,
+                            open_tasks=open_tasks,
+                            today_entries=today_entries,
+                            known_habits=known_habits,
+                            chat=room_id,
+                            strict=True,
+                        )
+                        if room_id:
+                            try:
+                                self._deps.runtime.workspaces.store.set_memory_cursor(
+                                    bot_id, room_id, part.cursor
+                                )
+                            except Exception:
+                                pass
             except mem_jobs.ExtractionError:
                 if strict:
                     raise
                 return
             finally:
                 reset_bot_id(token)
-            if room_id and next_cursor is not None:
-                try:
-                    self._deps.runtime.workspaces.store.set_memory_cursor(
-                        bot_id, room_id, next_cursor
-                    )
-                except Exception:
-                    pass
             try:
                 sweep_token = bind_bot_id(bot_id)
                 try:
@@ -187,11 +198,66 @@ class BackgroundJobsService:
                     reset_bot_id(sweep_token)
             except Exception:
                 pass
+
+    @asynccontextmanager
+    async def _bot_connect(self, card: BotCard, bot_cfg: Config) -> AsyncIterator[Connect]:
+        """The bot's own model connection, closed afterwards unless injected."""
+        if self._deps.injected_connect is not None:
+            yield self._deps.injected_connect
+            return
+        provider = resolve_bot_provider(bot_cfg, card)
+        connect = ConnectFactory.create(provider.api, provider)
+        try:
+            yield connect
         finally:
-            if owns:
-                close = getattr(connect, "aclose", None)
-                if close is not None:
-                    await close()
+            await connect.aclose()
+
+    async def _unless_turn_waits(self, bot_id: str, work: Coroutine[Any, Any, dict]) -> dict:
+        """Result of ``work``, or cancel it as soon as a turn queues for the bot."""
+        task = asyncio.ensure_future(work)
+        turn = asyncio.ensure_future(self._deps.runtime.workspaces.until_wanted(bot_id))
+        try:
+            await asyncio.wait({task, turn}, return_when=asyncio.FIRST_COMPLETED)
+            if not task.done():
+                task.cancel()
+                await asyncio.wait({task})
+            if task.cancelled():
+                raise TurnWaitingError(bot_id)
+            return task.result()
+        finally:
+            task.cancel()
+            turn.cancel()
+
+    async def _compact_idle(
+        self, card: BotCard, bot_cfg: Config, conversations: ConversationManager
+    ) -> bool:
+        """Compact an idle transcript that outgrew its tail, by model summary.
+
+        The size check is the one of the excerpt path and leaves out the
+        cost rows of earlier summaries, so a summary never makes the next
+        sweep compact the same transcript again."""
+        talk = [
+            message
+            for message in conversations.current.messages
+            if not is_sidecar_message(message)
+        ]
+        limit = conversations.limits.contextTokens
+        if conversations.compactor.plan(talk, limit, force=True) is None:
+            return False
+        if self._deps.runtime.workspaces.wanted(card.bot_id):
+            raise TurnWaitingError(card.bot_id)
+        async with self._bot_connect(card, bot_cfg) as connect:
+            result = await self._unless_turn_waits(
+                card.bot_id,
+                compact_with_llm(
+                    LlmSummarizer(connect),
+                    conversations,
+                    model=bot_cfg.provider.model,
+                    pricing=bot_cfg.effective_pricing() or None,
+                    force=True,
+                ),
+            )
+        return bool(result["compacted"])
 
     def _search_bot_memory(self, text: str, bot_id: str) -> list[str]:
         """Bounded memory hits for a bot, read as the bot itself (CBE-4)."""
@@ -243,8 +309,9 @@ class BackgroundJobsService:
         bot_report: dict[str, dict] = {}
 
         async def _sweep_workspace_window(
-            bot_id: str, window_id: str, bot_cfg
+            card: BotCard, window_id: str, bot_cfg
         ):
+            bot_id = card.bot_id
             async with self._deps.runtime.workspaces.lease(bot_id):
                 binding = self._deps.runtime.workspaces.store.get_binding(
                     bot_id, window_id)
@@ -291,8 +358,8 @@ class BackgroundJobsService:
                         **flush_kwargs,
                     )
                     sweep_manager.load(conversation_id)
-                    compacted = sweep_manager.compact_manual()
-                    entry["compacted"] = bool(compacted["compacted"])
+                    entry["compacted"] = await self._compact_idle(
+                        card, bot_cfg, sweep_manager)
                     if entry["compacted"]:
                         self._deps.runtime._reinject_pending.add(
                             (bot_id, window_id))
@@ -300,6 +367,8 @@ class BackgroundJobsService:
                         list(sweep_manager.current.messages),
                         updated_at(sweep_manager.current),
                     )
+                except TurnWaitingError:
+                    entry["turn_waiting"] = True
                 except Exception as exc:
                     entry["error"] = type(exc).__name__
                 return f"{bot_id}:{conversation_id}", entry
@@ -321,7 +390,7 @@ class BackgroundJobsService:
                     continue
                 try:
                     result = self._deps.submit(
-                        _sweep_workspace_window(bot_id, window_id, bot_cfg))
+                        _sweep_workspace_window(doc.card, window_id, bot_cfg))
                 except Exception as exc:
                     bot_report[f"{bot_id}:{window_id}"] = {
                         "error": type(exc).__name__}

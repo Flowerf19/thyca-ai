@@ -1,8 +1,8 @@
-"""LLM compaction orchestration shared by the loop (auto) and ChatApp (manual).
+"""LLM compaction orchestration shared by the loop, the idle sweep and ChatApp (manual).
 
 The summarizer itself is injected (app layer owns the provider client);
 this module owns only the plan → summarize → apply sequence and its
-rule-based fallback, so both paths compact identically. A summarizer
+rule-based fallback, so all paths compact identically. A summarizer
 failure or a transcript that changed mid-summary never loses data: the
 excerpt path runs on fresh state instead.
 """

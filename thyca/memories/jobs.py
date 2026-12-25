@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import unicodedata
+from dataclasses import dataclass
 
 from thyca.core.protocol import Message, ToolCall, parse_ts
 from thyca.memories.identity import bind_bot_id, reset_bot_id
@@ -26,6 +28,8 @@ from thyca.tools.memory_tools import (
 from thyca.tools.registry import ToolRegistry
 
 IDLE_SWEEP_SECONDS = 15 * 60
+TRANSCRIPT_PART_MAX_CHARS = 12_000
+_CONTEXT_MESSAGES = 2
 _CONTEXT_LINE_MAX_CHARS = 400
 _SIDECAR_TOOLS = ("memory_note", "memory_task")
 
@@ -57,7 +61,7 @@ def _extractable_messages(messages: list[Message]) -> list[Message]:
     return rows
 
 
-def _row_cursor(rows: list[Message], idx: int) -> tuple[str, str]:
+def _row_cursor(rows: list[Message], idx: int, offset: int = 0) -> tuple[str, str, int]:
     msg = rows[idx]
     prev = rows[idx - 1] if idx > 0 else None
     span = str((msg.meta or {}).get("span_id") or "")
@@ -71,80 +75,152 @@ def _row_cursor(rows: list[Message], idx: int) -> tuple[str, str]:
         span,
     ]
     digest = hashlib.sha256("\0".join(parts).encode("utf-8")).hexdigest()[:16]
-    return (msg.ts or "", digest)
+    return (msg.ts or "", digest, offset)
 
 
-def latest_extraction_cursor(messages: list[Message]) -> tuple[str, str] | None:
-    """Watermark of the newest extractable user/assistant message, or None."""
-    rows = _extractable_messages(messages)
-    return _row_cursor(rows, len(rows) - 1) if rows else None
-
-
-def _split_after_cursor(
-    rows: list[Message], after_cursor: tuple[str, str]
-) -> tuple[list[Message], list[Message]]:
-    for idx in range(len(rows) - 1, -1, -1):
-        if _row_cursor(rows, idx) == after_cursor:
-            return rows[: idx + 1], rows[idx + 1 :]
-    cursor_ts = after_cursor[0]
-    if not cursor_ts:
-        return [], rows
+def _last_row_until(rows: list[Message], cursor_ts: str) -> int:
+    """Index of the last row not newer than ``cursor_ts``, or -1."""
     try:
         cursor_dt = parse_ts(cursor_ts)
     except ValueError:
-        return [], rows
-    cut = -1
+        return -1
+    last = -1
     for idx, msg in enumerate(rows):
-        if not msg.ts:
-            continue
         try:
-            if parse_ts(msg.ts) <= cursor_dt:
-                cut = idx
+            if msg.ts and parse_ts(msg.ts) <= cursor_dt:
+                last = idx
         except ValueError:
             continue
-    if cut < 0:
-        return [], rows
-    return rows[: cut + 1], rows[cut + 1 :]
+    return last
 
 
-def transcript_tail(
-    messages: list[Message],
-    max_chars: int = 12000,
-    *,
-    after_cursor: tuple[str, str] | None = None,
-    context_messages: int = 2,
-) -> str:
-    """Newest-first-capped text of user/assistant rows for extraction.
-
-    When ``after_cursor`` is supplied, only messages after that watermark are
-    emitted as extractable delta (empty string when nothing new arrived), with
-    up to ``context_messages`` preceding rows tagged as read-only context.
-    """
-    rows = _extractable_messages(messages)
+def _resume_position(
+    rows: list[Message], after_cursor: tuple[str, str, int] | None
+) -> tuple[int, int]:
+    """First unread row and the characters of it that were already read."""
     if after_cursor is None:
-        out = "\n".join(f"[{m.role} {m.ts}] {m.content}" for m in rows)
-        return out if len(out) <= max_chars else out[-max_chars:]
-    prior, delta = _split_after_cursor(rows, after_cursor)
-    if not delta:
+        return 0, 0
+    cursor_ts, digest, offset = after_cursor
+    at = next(
+        (
+            idx
+            for idx in range(len(rows) - 1, -1, -1)
+            if _row_cursor(rows, idx)[:2] == (cursor_ts, digest)
+        ),
+        -1,
+    )
+    if at < 0:
+        at = _last_row_until(rows, cursor_ts)
+        if at < 0:
+            return 0, 0
+        if rows[at].ts != cursor_ts:
+            offset = 0
+    if 0 < offset < len(rows[at].content or ""):
+        return at, offset
+    return at + 1, 0
+
+
+def _splits_character(text: str, at: int) -> bool:
+    """True when a cut before ``text[at]`` tears one visible character apart."""
+    here = text[at]
+    if (
+        unicodedata.category(here).startswith("M")
+        or "\U0001f3fb" <= here <= "\U0001f3ff"
+        or "\U000e0020" <= here <= "\U000e007f"
+        or "\u200d" in (here, text[at - 1])
+    ):
+        return True
+    flags = 0
+    while flags < at and "\U0001f1e6" <= text[at - 1 - flags] <= "\U0001f1ff":
+        flags += 1
+    return "\U0001f1e6" <= here <= "\U0001f1ff" and flags % 2 == 1
+
+
+def _cut_point(text: str, start: int, limit: int) -> int:
+    """Where to end a piece of ``text[start:]`` that may reach ``limit`` at most.
+
+    Prefers the end of a line, then of a word, in the second half of the
+    piece; otherwise the last place that keeps a visible character whole."""
+    floor = start + (limit - start) // 2
+    for mark in ("\n", " "):
+        at = text.rfind(mark, floor, limit)
+        if at >= 0:
+            return at + 1
+    cut = limit
+    while cut > floor and _splits_character(text, cut):
+        cut -= 1
+    return cut if cut > floor else limit
+
+
+def _context_block(rows: list[Message], index: int, offset: int) -> str:
+    """Read-only messages before the unread position, or "" at the start."""
+    lines: list[str] = []
+    for msg in rows[max(0, index - _CONTEXT_MESSAGES) : index]:
+        text = (msg.content or "").strip()
+        if len(text) > _CONTEXT_LINE_MAX_CHARS:
+            text = text[: _CONTEXT_LINE_MAX_CHARS - 1].rstrip() + "…"
+        lines.append(f"[{msg.role} {msg.ts}] {text}")
+    if offset:
+        msg = rows[index]
+        read = (msg.content or "")[:offset].strip()
+        if len(read) > _CONTEXT_LINE_MAX_CHARS:
+            read = "…" + read[1 - _CONTEXT_LINE_MAX_CHARS :].lstrip()
+        lines = [*lines, f"[{msg.role} {msg.ts}] {read}"][-_CONTEXT_MESSAGES:]
+    if not lines:
         return ""
-    ctx_block = ""
-    if prior and context_messages > 0:
-        ctx_lines: list[str] = []
-        for msg in prior[-context_messages:]:
-            text = (msg.content or "").strip()
-            if len(text) > _CONTEXT_LINE_MAX_CHARS:
-                text = text[: _CONTEXT_LINE_MAX_CHARS - 1].rstrip() + "…"
-            ctx_lines.append(f"[{msg.role} {msg.ts}] {text}")
-        ctx_block = (
-            "RECENT CONTEXT (ALREADY EXTRACTED — DO NOT RE-EXTRACT):\n"
-            + "\n".join(ctx_lines)
-            + "\n\nNEW TRANSCRIPT:\n"
+    return (
+        "RECENT CONTEXT (ALREADY EXTRACTED — DO NOT RE-EXTRACT):\n"
+        + "\n".join(lines)
+        + "\n\nNEW TRANSCRIPT:\n"
+    )
+
+
+@dataclass(frozen=True)
+class TranscriptPart:
+    """New messages that fit one extraction call, and the cursor at their end."""
+
+    text: str
+    cursor: tuple[str, str, int]
+
+
+def transcript_parts(
+    messages: list[Message],
+    *,
+    after_cursor: tuple[str, str, int] | None = None,
+) -> list[TranscriptPart]:
+    """User/assistant messages after ``after_cursor``, oldest first, in parts.
+
+    A part holds at most ``TRANSCRIPT_PART_MAX_CHARS`` characters, its
+    read-only context included, and ends between two messages. Only a message
+    that does not fit one part is split; the cursor then carries how many of
+    its characters were read. No new message means no part."""
+    rows = _extractable_messages(messages)
+    index, offset = _resume_position(rows, after_cursor)
+    parts: list[TranscriptPart] = []
+    while index < len(rows):
+        context = _context_block(rows, index, offset)
+        room = TRANSCRIPT_PART_MAX_CHARS - len(context)
+        lines: list[str] = []
+        while index < len(rows):
+            row = rows[index]
+            content = row.content or ""
+            head = f"[{row.role} {row.ts}{', continued' if offset else ''}] "
+            size = len(head) + len(content) - offset
+            if size <= room:
+                lines.append(head + content[offset:])
+                room -= size + 1
+                index, offset = index + 1, 0
+                continue
+            if not lines:
+                cut = _cut_point(content, offset, offset + room - len(head))
+                lines.append(head + content[offset:cut])
+                offset = cut
+            break
+        cursor = (
+            _row_cursor(rows, index, offset) if offset else _row_cursor(rows, index - 1)
         )
-    delta_budget = max(512, max_chars - len(ctx_block))
-    delta_text = "\n".join(f"[{m.role} {m.ts}] {m.content}" for m in delta)
-    if len(delta_text) > delta_budget:
-        delta_text = delta_text[-delta_budget:]
-    return ctx_block + delta_text
+        parts.append(TranscriptPart(context + "\n".join(lines), cursor))
+    return parts
 
 
 def _open_tasks_block(open_tasks) -> str:

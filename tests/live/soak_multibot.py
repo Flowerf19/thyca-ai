@@ -372,7 +372,7 @@ def _seed_prior_dm_history(
         )
         manager.append(Message(role="user", content=user_body, ts=t_u))
         manager.append(Message(role="assistant", content=asst_body, ts=t_a))
-    cursor = mem_jobs.latest_extraction_cursor(list(manager.current.messages))
+    cursor = mem_jobs.transcript_parts(list(manager.current.messages))[-1].cursor
     app._runtime.workspaces.store.set_memory_cursor(bot_id, dm_id, cursor)
     return len(manager.current.messages)
 

@@ -39,11 +39,12 @@ class _LeaseOwner:
 
 
 class _BotLease:
-    __slots__ = ("lock", "owner")
+    __slots__ = ("lock", "owner", "wanted")
 
     def __init__(self) -> None:
         self.lock = asyncio.Lock()
         self.owner: _LeaseOwner | None = None
+        self.wanted = asyncio.Event()
 
 
 class BotWorkspace:
@@ -128,6 +129,15 @@ class WorkspaceRegistry:
         lease = self._leases.get(bot_id)
         return lease is not None and lease.lock.locked()
 
+    def wanted(self, bot_id: str) -> bool:
+        """True when another turn queues for the lease that is held."""
+        lease = self._leases.get(bot_id)
+        return lease is not None and lease.wanted.is_set()
+
+    async def until_wanted(self, bot_id: str) -> None:
+        """Return once another turn queues for the lease the caller holds."""
+        await self._leases[bot_id].wanted.wait()
+
     def _wait_cycle(self, owner: _LeaseOwner) -> bool:
         """True when granting ``owner``'s pending waits closes a cycle.
 
@@ -180,6 +190,7 @@ class WorkspaceRegistry:
             )
         pending = self._waiting.setdefault(owner, {})
         pending[bot_id] = pending.get(bot_id, 0) + 1
+        lease.wanted.set()
         try:
             if self._wait_cycle(owner):
                 raise WorkspaceTurnConflict(
@@ -194,6 +205,8 @@ class WorkspaceRegistry:
                     del pending[bot_id]
                 if not pending:
                     del self._waiting[owner]
+            if not any(bot_id in targets for targets in self._waiting.values()):
+                lease.wanted.clear()
         lease.owner = owner
         token = self._owner_ctx.set(owner)
         try:

@@ -53,6 +53,8 @@ Mục tiêu của file này là mô tả trạng thái thật tại HEAD. Mã ng
 - Chi tiết Trace đối chiếu tham chiếu bot/span đáng tin cậy tới sự kiện `message` canonical gốc trong đúng cửa sổ phòng. Chi tiết này loại bản sao `view_reset`. Nhờ vậy chi tiết thực thi còn nguyên sau khi nén (compaction) mà không bị trùng.
 - Nén thủ công xử lý từng thành viên phòng độc lập. Việc này chỉ chạy khi bot đó đã có ngữ cảnh canonical.
 - Kết quả nén báo từng thành viên dưới khóa `per_bot`. Việc này không tạo binding còn thiếu.
+- Việc ghi nhớ nền (`thyca/memories/jobs.py` `transcript_parts`, gọi từ `BackgroundJobsService._flush_bot_memory`) đọc mọi tin mới từ cũ đến mới, mỗi phần tối đa `TRANSCRIPT_PART_MAX_CHARS` ký tự, và lưu con trỏ sau mỗi phần đọc xong. Con trỏ trong `registry.json` là `memory_cursor_ts` + `memory_cursor_digest`, thêm `memory_cursor_offset` khi dừng giữa một tin dài. Một phần lỗi thì lượt quét rảnh không nén; lần sau đọc tiếp từ đó.
+- Lượt quét rảnh nén bằng `compact_with_llm` với model của chính bot; đoạn trích theo quy tắc chỉ dùng khi tóm tắt lỗi. Ngưỡng bắt đầu nén tính như đoạn trích. Có lượt chat chờ lease của bot (`WorkspaceRegistry.wanted`) thì việc nền dừng, không ghi gì, để lượt chat chạy trước.
 
 ### Thứ tự chọn model hiệu lực
 

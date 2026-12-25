@@ -20,6 +20,8 @@ Không ghi nhật ký kỹ thuật (tên code, số test, trạng thái phát h�
 - Sửa lỗi lịch tự chạy của bot thỉnh thoảng bị bỏ lỡ. Nếu đúng giờ đó có bot khác đang làm việc, bot đến lượt sẽ chạy sau khi bạn kia xong.
 - Nhờ Thyca hẹn giờ cho một bot mà lịch viết sai thì được báo ngay để sửa, thay vì được nhận rồi không bao giờ chạy.
 - Sửa lỗi Thyca có thể không mở được sau khi bạn chuyển hoặc đổi tên thư mục dữ liệu. Trí nhớ của các bot vẫn còn nguyên.
+- Nói chuyện dài một mạch rồi nghỉ, bot giờ đọc lại hết phần mới để ghi nhớ, không còn chỉ đọc đoạn cuối. Điều bạn nói ở đầu cuộc trò chuyện không bị sót nữa.
+- Khi rảnh, bot gọn cuộc trò chuyện dài bằng một bản tóm tắt thật thay vì cắt lấy một đoạn ngắn. Bạn nhắn đúng lúc đó thì bot trả lời trước, việc gọn để sau.
 - Các động tác vuốt ve và bộ dấu hiệu thiên văn cũ đã bỏ; 14 cảnh diễn mới thay cho chúng.
 
 ## 0.88.0.dev2 — Development

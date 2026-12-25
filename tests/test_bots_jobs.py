@@ -395,7 +395,7 @@ def test_apply_memory_tool_calls_skips_recreating_task_closed_today(tmp_path: Pa
     assert sid in facade.today_entries(chat="thyca", reader="thyca")[0]["memory_id"]
 
 
-def test_transcript_tail_skips_sidecars_and_keeps_room_context() -> None:
+def test_transcript_parts_skip_sidecars_and_keep_room_context() -> None:
     messages = [
         Message(
             role="assistant",
@@ -411,23 +411,24 @@ def test_transcript_tail_skips_sidecars_and_keeps_room_context() -> None:
             meta={"kind": "room_context", "room_cursor": 2, "room_fingerprint": "abc"},
         ),
     ]
-    tail = jobs.transcript_tail(messages)
+    [part] = jobs.transcript_parts(messages)
+    tail = part.text
     assert "remember this" in tail
     assert "CÔNG KHAI" in tail
     assert tail.count("[assistant") == 0
 
 
-def test_transcript_tail_after_cursor_emits_delta_only() -> None:
+def test_transcript_parts_after_cursor_emit_delta_only() -> None:
     m1 = Message(role="user", content="old day 1", ts="2026-11-20T10:00:00Z")
     m2 = Message(role="assistant", content="ack day 1", ts="2026-11-20T10:01:00Z")
     m3 = Message(role="user", content="old day 2", ts="2026-11-23T10:00:00Z")
     m4 = Message(role="assistant", content="ack day 2", ts="2026-11-23T10:01:00Z")
-    cursor = jobs.latest_extraction_cursor([m1, m2, m3, m4])
-    assert cursor is not None
-    assert jobs.transcript_tail([m1, m2, m3, m4], after_cursor=cursor) == ""
+    cursor = jobs.transcript_parts([m1, m2, m3, m4])[-1].cursor
+    assert jobs.transcript_parts([m1, m2, m3, m4], after_cursor=cursor) == []
 
     m5 = Message(role="user", content="brand new today", ts="2026-11-25T09:00:00Z")
-    tail = jobs.transcript_tail([m1, m2, m3, m4, m5], after_cursor=cursor)
+    [part] = jobs.transcript_parts([m1, m2, m3, m4, m5], after_cursor=cursor)
+    tail = part.text
     assert "RECENT CONTEXT (ALREADY EXTRACTED — DO NOT RE-EXTRACT):" in tail
     assert "NEW TRANSCRIPT:" in tail
     ctx_part, new_part = tail.split("NEW TRANSCRIPT:", 1)
@@ -436,12 +437,11 @@ def test_transcript_tail_after_cursor_emits_delta_only() -> None:
     assert "brand new today" in new_part
     assert "old day 2" not in new_part
 
-    after_compact = jobs.transcript_tail([m5], after_cursor=cursor)
-    assert "brand new today" in after_compact
-    assert "RECENT CONTEXT" not in after_compact
+    [after_compact] = jobs.transcript_parts([m5], after_cursor=cursor)
+    assert "brand new today" in after_compact.text
+    assert "RECENT CONTEXT" not in after_compact.text
 
-    stale_only = jobs.transcript_tail([m1, m2], after_cursor=cursor)
-    assert stale_only == ""
+    assert jobs.transcript_parts([m1, m2], after_cursor=cursor) == []
 
 
 def test_apply_memory_tool_calls_matches_accent_and_punctuation_variants(tmp_path: Path) -> None:

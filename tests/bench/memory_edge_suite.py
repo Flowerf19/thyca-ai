@@ -400,6 +400,7 @@ def _sim_ghost_idle_sweep_15m_lifecycle(root: Path) -> EdgeCaseResult:
         svc._profile_last_run = 10**12
         svc._profile_signatures = {}
         report1 = svc.sweep_idle_conversations(idle_s=900)
+        first_sweep_calls = stub.calls
         report2 = svc.sweep_idle_conversations(idle_s=900)
     finally:
         loop.close()
@@ -410,8 +411,10 @@ def _sim_ghost_idle_sweep_15m_lifecycle(root: Path) -> EdgeCaseResult:
     findings: list[str] = []
     if not open_tasks:
         findings.append("idle sweep did not persist open task from ghosted conversation")
-    if stub.calls != 1:
-        findings.append(f"expected watermark to keep extractor at 1 call, got {stub.calls}")
+    if not first_sweep_calls or stub.calls != first_sweep_calls:
+        findings.append(
+            f"expected watermark to keep the model at {first_sweep_calls} calls, got {stub.calls}"
+        )
     if not reinject_armed:
         findings.append("idle sweep compaction did not arm _reinject_pending for next return turn")
     if report2["bots"]:

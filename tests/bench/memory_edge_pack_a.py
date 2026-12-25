@@ -825,7 +825,7 @@ def _sim_idle_sweep_compacts_after_silent_extractor_failure(root: Path) -> EdgeC
     findings: list[str] = []
     if compacted_despite_error:
         findings.append(
-            "idle sweep ran compact_manual() and discarded transcript even though extractor raised "
+            "idle sweep compacted and discarded transcript even though extractor raised "
             "RuntimeError (extract_from_transcript swallowed error as [])"
         )
     if not report2["bots"]:

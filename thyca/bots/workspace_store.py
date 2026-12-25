@@ -58,7 +58,7 @@ class WindowBinding:
     window_id: str
     internal_conversation_id: str | None = None
     cursor: tuple[int, str] | None = None
-    memory_cursor: tuple[str, str] | None = None
+    memory_cursor: tuple[str, str, int] | None = None
     window: WindowRef | None = None
     extra: dict = field(default_factory=dict)
 
@@ -69,7 +69,10 @@ class WindowBinding:
         if self.cursor is not None:
             entry["room_cursor"], entry["room_fingerprint"] = self.cursor
         if self.memory_cursor is not None:
-            entry["memory_cursor_ts"], entry["memory_cursor_digest"] = self.memory_cursor
+            ts, digest, offset = self.memory_cursor
+            entry["memory_cursor_ts"], entry["memory_cursor_digest"] = ts, digest
+            if offset:
+                entry["memory_cursor_offset"] = offset
         if self.window is not None:
             entry["window"] = self.window.to_dict()
         return entry
@@ -86,6 +89,7 @@ def _entry_to_binding(window_id: str, entry: dict) -> WindowBinding:
         "room_fingerprint",
         "memory_cursor_ts",
         "memory_cursor_digest",
+        "memory_cursor_offset",
         "window",
     }
     extra = {k: v for k, v in entry.items() if k not in known}
@@ -111,7 +115,13 @@ def _entry_to_binding(window_id: str, entry: dict) -> WindowBinding:
                 f"registry entry for window {window_id!r}: "
                 "memory_cursor_ts/memory_cursor_digest must be strings"
             )
-        memory_cursor = (mem_ts, mem_digest)
+        offset = entry.get("memory_cursor_offset", 0)
+        if not isinstance(offset, int) or isinstance(offset, bool) or offset < 0:
+            raise WorkspaceStoreError(
+                f"registry entry for window {window_id!r}: "
+                "memory_cursor_offset must be a non-negative integer"
+            )
+        memory_cursor = (mem_ts, mem_digest, offset)
     window = entry.get("window")
     if window is not None:
         try:
@@ -316,7 +326,7 @@ class WorkspaceStore:
         window: WindowRef | None = None,
         internal_conversation_id: str | None = None,
         cursor: tuple[int, str] | None = None,
-        memory_cursor: tuple[str, str] | None = None,
+        memory_cursor: tuple[str, str, int] | None = None,
         generate_conversation: bool = False,
     ) -> WindowBinding:
         """Single read-modify-write helper (caller holds the txn lock)."""
@@ -382,13 +392,20 @@ class WorkspaceStore:
 
     def set_memory_cursor(
         self, bot_id: str, window_id: str,
-        cursor: tuple[str, str] | None,
+        cursor: tuple[str, str, int] | None,
     ) -> None:
-        """Persist the latest extracted message watermark on an existing binding."""
+        """Persist where memory extraction stopped reading, on an existing binding.
+
+        The third field counts the characters already read of a message that
+        was split; 0 means the whole message was read."""
         if cursor is None:
             return
-        ts, digest = cursor
-        if not isinstance(ts, str) or not isinstance(digest, str):
+        ts, digest, offset = cursor
+        if (
+            not isinstance(ts, str)
+            or not isinstance(digest, str)
+            or not isinstance(offset, int)
+        ):
             return
         path = self._registry_path(bot_id)
         with self._txn_lock(bot_id):

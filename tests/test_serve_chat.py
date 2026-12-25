@@ -1130,7 +1130,8 @@ def test_bot_work_needs_the_chat_app_and_answers_get_only(tmp_path: Path) -> Non
     try:
         assert _json_result(httpd, "/api/bots/thyca/work") == (
             404, {"error": "chat unavailable"})
-        request = Request(_url(httpd, "/api/bots/thyca/work"), data=b"{}", method="POST")
+        request = Request(_url(httpd, "/api/bots/thyca/work"), data=b"{}", method="POST",
+                          headers={"Content-Type": "application/json"})
         try:
             urlopen(request, timeout=5)
         except HTTPError as exc:
@@ -1250,7 +1251,8 @@ def test_turn_errors(tmp_path: Path) -> None:
             raise AssertionError("expected 503")
         try:
             urlopen(
-                Request(_url(httpd, "/api/memory/stats"), method="POST", data=b"{}"),
+                Request(_url(httpd, "/api/memory/stats"), method="POST", data=b"{}",
+                        headers={"Content-Type": "application/json"}),
                 timeout=2,
             )
         except HTTPError as exc:

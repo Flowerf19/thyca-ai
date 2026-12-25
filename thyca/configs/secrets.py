@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 from dataclasses import replace
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 from thyca.vault.handles import has_handles
 
@@ -74,6 +75,48 @@ def merge_saved_keys(payload: dict, config: Config) -> dict:
     payload = dict(payload)
     payload["providers"] = merged
     return payload
+
+
+def same_address(left: str, right: str) -> bool:
+    """Whether two base URLs name the same place on the same machine."""
+    return _address(left) == _address(right)
+
+
+def _address(url: str) -> tuple:
+    clean = url.strip()
+    try:
+        parts = urlsplit(clean)
+        port = parts.port or {"http": 80, "https": 443}.get(parts.scheme)
+    except ValueError:
+        return (clean,)
+    return (parts.scheme, parts.username, parts.password, parts.hostname, port,
+            parts.path.rstrip("/"), parts.query, parts.fragment)
+
+
+def stored_key_moves(payload: dict, saved: Config, updated: Config) -> bool:
+    """Whether a stored key would go to an address that its provider did not have.
+
+    A key typed in the same settings payload takes the place of the stored one,
+    and a model's own address counts as well."""
+    for pid, entry in updated.providers.items():
+        stored = saved.providers.get(pid)
+        if "providers" in payload:
+            typed = (payload["providers"].get(pid) or {}).get("apiKey")
+        else:
+            typed = entry.apiKey
+        if stored is None or not stored.apiKey or typed:
+            continue
+        known = _addresses(saved, pid)
+        if any(not any(same_address(url, old) for old in known)
+               for url in _addresses(updated, pid)):
+            return True
+    return False
+
+
+def _addresses(config: Config, provider_id: str) -> list[str]:
+    own = [model.baseUrl for name, model in config.models.items()
+           if model.baseUrl and config.provider_id_for(name) == provider_id]
+    return [config.providers[provider_id].baseUrl, *own]
 
 
 def merge_saved_mcp_env(payload: dict, config: Config) -> dict:

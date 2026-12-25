@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
@@ -60,6 +61,13 @@ class Merged:
     links: dict[str, set[str]] = field(default_factory=dict)
     moved: dict[str, set[str]] = field(default_factory=dict)
 
+    def lines_now(self, source: str, before: Iterable[str]) -> list[str]:
+        """The hashes of the lines that hold ``source`` now, when ``before`` held it so far."""
+        old = set(before)
+        followed = set().union(*(self.moved.get(key, set()) for key in old))
+        kept = {line_hash(line) for line in self.lines}
+        return sorted((old | followed | self.links.get(source, set())) & kept)
+
 
 def read_user_notes(writer: MemoryWriter, now: datetime | None = None) -> list[UserNote]:
     """Every marked note that has not expired, straight from the day files."""
@@ -78,6 +86,20 @@ def read_user_notes(writer: MemoryWriter, now: datetime | None = None) -> list[U
                     _note_text(meta, lines[start + 1 : end]), meta,
                 ))
     return notes
+
+
+def merge_state_path(thyca_dir: Path) -> Path:
+    """Where the merge keeps what it did."""
+    return thyca_dir / "bots" / "thyca" / "workspace" / "profile_merge.json"
+
+
+def read_merge_state(path: Path) -> tuple[dict[str, str], dict[str, str], dict[str, list[str]]]:
+    """``(marks of the merged sources, day of each line, lines of each source)``; empty when unreadable."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return dict(data["seen"]), dict(data["days"]), dict(data.get("links", {}))
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}, {}, {}
 
 
 def _note_text(meta: HeadingMeta, body: list[str]) -> str:

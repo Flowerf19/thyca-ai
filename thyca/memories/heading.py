@@ -57,6 +57,7 @@ class HeadingMeta:
     remind_at: str | None = None
     said: str | None = None
     about_user: bool = False
+    private: bool = False
     prof: tuple[str, ...] = ()
 
 
@@ -241,6 +242,8 @@ def render_heading(meta: HeadingMeta) -> str:
             payload[key] = value
     if meta.about_user:
         payload["about_user"] = True
+    elif meta.private:
+        payload["about_user"] = False
     if meta.prof:
         payload["prof"] = list(meta.prof)
     if meta.habit is not None:
@@ -337,6 +340,7 @@ def _from_json(blob: str) -> dict[str, Any]:
         "remind_at": text("remind_at", is_minute),
         "said": text("said", is_day),
         "about_user": data.get("about_user") is True,
+        "private": data.get("about_user") is False,
         "prof": tuple(
             key for key in prof if isinstance(key, str) and ENTRY_ID_RE.fullmatch(key)
         ),

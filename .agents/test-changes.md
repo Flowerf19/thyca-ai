@@ -6,6 +6,8 @@ One line per test file: every value an existing test no longer expects, and the 
 - `tests/test_memory_stats.py`: `"2026-08-20T12:00:00Z"` -> `"2026-09-05T12:00:00Z"` -- decision: .agents/plans/done/l2-memory-retrieval.md (B1)
 - `tests/test_memory_wave3_tasks.py`: `14` -> `30` -- decision: .agents/plans/done/l2-memory-retrieval.md (B1)
 - `tests/test_bots_context.py`: `"thyca"` -> no chat turn, `"habit"` -> the question to the model, `"tra loi ngan gon thang vao van de"` -> the same words in the question, `1` -> `0` -- decision: user 2026-12-25 "gom các cái cần sửa. rồi sửa luôn ở nhánh này" (B3, the profile merge no longer runs as a turn in the user's chat with Thyca)
+- `tests/test_serve_config.py`: a saved key goes to an address other than its saved one without a password -> only with the vault password in the request (the test now sends it) -- decision: user 2026-12-25 "khả năng cái gì hỏi mà k biết mật khẩu thì chối thôi"
+- `tests/test_serve_chat.py`, `tests/test_serve_memory_stats.py`: the three `POST` requests to read-only paths now say that they are JSON, the expected `405` stays -- decision: user 2026-12-25, the same rule set (a request that is not from the page itself or does not say JSON is refused)
 
 ## Since `main`, before this list existed
 

@@ -40,7 +40,7 @@
 </div>
 <div class="menu" id="menu" popover>
  <nav class="page-links" id="page-links" aria-label="Điều hướng"></nav>
- <button class="menu-row" id="vault-open-btn" type="button" hidden><svg class="icon"><use href="#i-lock"/></svg><span>Két bảo mật</span></button>
+ <button class="menu-row" id="vault-open-btn" type="button" hidden><svg class="icon"><use href="#i-lock"/></svg><span>Két bảo mật<small id="vault-default-line"></small></span></button>
  <button class="menu-row" id="theme-toggle" type="button" role="switch" aria-checked="false"><svg class="icon"><use href="#i-moon"/></svg><span>Giao diện tối</span><i class="switch"></i></button>
  <button class="menu-row" id="menu-shows" type="button" role="switch" aria-checked="true"><svg class="icon"><use href="#i-spark"/></svg><span>Diễn khi rảnh</span><i class="switch"></i></button>
  <p class="version"><span class="version-brand">thyca</span><span class="version-tag">v0.90.0.dev0</span></p>
@@ -164,6 +164,7 @@
           <label class="field" id="pv-id-field"><span>Tên kết nối</span><input id="pv-id" maxlength="64" autocomplete="off" spellcheck="false" placeholder="Không dấu, không khoảng trắng" required></label>
           <label class="field"><span>URL API</span><input id="pv-base-url" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://api.example.com/v1" required></label>
           <label class="field"><span>API key <em class="tag is-ok" id="pv-key-note"></em></span><div class="secret-field"><input id="pv-key" type="password" autocomplete="new-password" maxlength="200" placeholder="Nhập API key" title="Key được lưu trên máy này và gửi tới URL API khi kết nối."><button type="button" id="pv-key-toggle" aria-pressed="false" aria-label="Hiện API key đang nhập">Hiện</button></div></label>
+          <label class="field" id="pv-pass-field" hidden><span>Mật khẩu két</span><input id="pv-pass" type="password" autocomplete="off" maxlength="200" placeholder="Nhập mật khẩu két"></label>
           <label class="field"><span>Kiểu API</span><select id="pv-api"><optgroup label="Chính hãng"><option value="openai">OpenAI</option><option value="google_gemini">Google</option><option value="anthropic_messages">Anthropic</option></optgroup><optgroup label="Custom API"><option value="openai_chat">Custom API — Chat completions</option><option value="openai_responses">Custom API — Responses</option></optgroup></select></label>
         </div>
         <div class="model-editor">

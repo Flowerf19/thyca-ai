@@ -57,6 +57,7 @@ from thyca.serve.conversations_api import (
 )
 from thyca.serve.errors import _with_json
 from thyca.serve.memory import memory_endpoint
+from thyca.serve.request_guard import refusal
 from thyca.serve.static import content_type, safe_file
 from thyca.serve.trace_api import (
     trace_detail_payload_ref,
@@ -156,6 +157,18 @@ def make_handler(
     )
 
     class Handler(BaseHTTPRequestHandler):
+        def parse_request(self) -> bool:
+            if not super().parse_request():
+                return False
+            # SECURITY: the one check before every route and method; the unread body dies with the connection.
+            refused = refusal(self.command, self.headers, self.server.server_address[1])
+            if refused is None:
+                return True
+            self.close_connection = True
+            status, error = refused
+            self._json(status, {"error": error})
+            return False
+
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
             path = parsed.path

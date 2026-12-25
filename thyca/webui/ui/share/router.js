@@ -129,7 +129,7 @@
     }
     const vaultBtn = $('#vault-open-btn');
     vaultBtn.hidden = !lastVaultStatus || lastVaultStatus.locked || setupState === 'vault_locked';
-    vaultBtn.dataset.defaultPass = String(Boolean(lastVaultStatus?.isDefaultPassphrase));
+    $('#vault-default-line').textContent = lastVaultStatus?.isDefaultPassphrase ? 'Đang dùng mật khẩu mặc định, nên đổi' : '';
   }
   setNavigationLock();
   function renderSetupNotice() {
@@ -330,6 +330,7 @@
         try { lastVaultStatus = await getJson('/api/vault/status'); } catch {}
         syncVaultDialog(lastVaultStatus);
         vaultDialog.showModal();
+        if (lastVaultStatus?.isDefaultPassphrase) document.querySelector('#vault-cur-pass').focus();
       });
     }
     const lockBtn = document.querySelector('#vault-lock-now');

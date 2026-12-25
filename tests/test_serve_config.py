@@ -553,7 +553,7 @@ def test_verify_uses_named_provider_saved_key(tmp_path: Path) -> None:
             httpd,
             "/api/onboarding/verify",
             method="POST",
-            data={"baseUrl": base, "providerId": "second"},
+            data={"baseUrl": base, "providerId": "second", "passphrase": "thyca"},
         )
         assert status == 200 and body["models"] == ["m-9"]
         assert calls == ["Bearer sk-second"]

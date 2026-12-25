@@ -52,18 +52,33 @@ def line_hash(line: str) -> str:
 def remove_profile_lines(
     path: Path, hashes: set[str], lock_for: Callable[[Path], object] | None = None
 ) -> list[str]:
-    """Take the lines with these hashes out of the ``## Profile`` auto block."""
+    """Take the lines with these hashes out of the auto blocks of a user file."""
+    return change_auto_lines(path, lambda line: None if line_hash(line) in hashes else line, lock_for)
+
+
+def change_auto_lines(
+    path: Path,
+    change: Callable[[str], str | None],
+    lock_for: Callable[[Path], object] | None = None,
+) -> list[str]:
+    """Rewrite each line of the auto blocks; ``None`` takes it out. Returns the old lines that changed."""
     lock_ctx = lock_for(path) if lock_for is not None else nullcontext()
+    changed: list[str] = []
     with lock_ctx:
-        text = _read(path)
-        lines = _block_lines(text, PROFILE_AUTO_START, PROFILE_AUTO_END)
-        gone = [line for line in lines if line_hash(line) in hashes]
-        if gone:
-            kept = [line for line in lines if line not in gone]
-            atomic_write_text(
-                path, _replace_block(text, PROFILE_AUTO_START, PROFILE_AUTO_END, kept)
-            )
-    return gone
+        text = read_user_file(path)
+        for start, end in (
+            (PROFILE_AUTO_START, PROFILE_AUTO_END), (LEGACY_AUTO_START, LEGACY_AUTO_END)
+        ):
+            if end not in text.partition(start)[2]:
+                continue
+            lines = _block_lines(text, start, end)
+            new = [change(line) for line in lines]
+            if new != lines:
+                changed += [old for old, line in zip(lines, new, strict=True) if old != line]
+                text = _replace_block(text, start, end, [line for line in new if line is not None])
+        if changed:
+            atomic_write_text(path, text)
+    return changed
 
 
 def own_words(text: str) -> str:
@@ -71,7 +86,7 @@ def own_words(text: str) -> str:
     return strip_auto_habits(text).strip()
 
 
-def _read(path: Path) -> str:
+def read_user_file(path: Path) -> str:
     """The text with its own line ends, so that a rewrite keeps them."""
     if not path.is_file():
         return ""
@@ -106,7 +121,7 @@ def maybe_strip_legacy_block(
     Deterministic and safe: never removes a line that was not carried
     over. Returns True when the file was rewritten."""
     try:
-        text = _read(path)
+        text = read_user_file(path)
     except OSError:
         return False
     legacy = legacy_profile_lines(text)
@@ -140,7 +155,7 @@ def update_profile_block(
     cleaned = _clean_lines(lines)
     lock_ctx = lock_for(path) if lock_for is not None else nullcontext()
     with lock_ctx:
-        text = _read(path)
+        text = read_user_file(path)
         if text and not text.endswith("\n"):
             text += "\n"
         old = _block_lines(text, PROFILE_AUTO_START, PROFILE_AUTO_END)

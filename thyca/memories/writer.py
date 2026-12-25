@@ -238,6 +238,7 @@ class MemoryWriter:
                 due=meta.due if due is None else due or None,
                 remind_at=meta.remind_at if remind_at is None else remind_at or None,
                 about_user=meta.about_user if about_user is None else about_user,
+                private=meta.private if about_user is None else not about_user,
                 prof=() if about_user is False else meta.prof,
             )
             try:

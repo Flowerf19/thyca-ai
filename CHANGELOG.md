@@ -27,6 +27,13 @@ Không ghi nhật ký kỹ thuật (tên code, số test, trạng thái phát h�
 - Việc có thể có hạn chót. Khi còn một tuần hoặc đã quá hạn, bot sẽ tự nhắc bạn một câu lúc trò chuyện riêng, mỗi ngày nhiều nhất một lần. Muốn lùi lại thì chỉ cần nói.
 - Nhờ bot nhắc một việc vào giờ cụ thể thì đúng giờ Thyca nhắn cho bạn trong chat riêng. Nếu lúc đó Thyca đang tắt, lời nhắc đến khi mở lại và nói rõ là nhắc trễ.
 - Kể một điều lâu dài về bạn (tên, sức khỏe, gia đình, nơi ở, công việc) cho một bot thì cả đội cùng biết. Muốn chỉ bot đó biết thì cứ nói. Bảo quên thì điều đó rời khỏi cả hồ sơ chung lẫn tìm kiếm.
+- Bảo quên một thói quen thì nó rời khỏi ghi chú riêng của bot và hồ sơ chung, không tự quay lại. Thói quen cũ chỉ còn một dòng trong hồ sơ cũng quên được.
+- Thói quen bạn dặn chỉ một bot biết thì ở lại với bot đó. Đã lỡ vào hồ sơ chung thì chỉ cần dặn lại là nó rời đi.
+- Trang web lạ không còn gửi được tin, đổi cài đặt hay lấy khóa từ Thyca đang chạy trên máy bạn.
+- Đổi địa chỉ của một kết nối mà vẫn dùng khóa đã lưu thì cần mật khẩu két. Nhập lại khóa thì không cần.
+- Khi két còn dùng mật khẩu mặc định, menu có một dòng nhắc bạn đổi.
+- Công cụ đã tắt trên thẻ của bot giờ bị chặn hẳn, kể cả với Thyca.
+- Nếu bạn tự viết kịch bản gửi dữ liệu vào Thyca: nhớ ghi kiểu dữ liệu là JSON và gọi đúng địa chỉ trên máy.
 - Việc cập nhật hồ sơ chung không còn hiện thành tin nhắn lạ trong chat của bạn với Thyca.
 - Hạn chót và giờ nhắc của từng việc hiện ngay trong mục "Việc"; việc gần hạn đứng đầu.
 - Sửa lỗi cuộc trò chuyện rất dài thỉnh thoảng trả về "context limit reached" thay vì câu trả lời.

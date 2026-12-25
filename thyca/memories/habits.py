@@ -20,6 +20,7 @@ from thyca.memories.heading import (
     HeadingMeta,
     format_ts,
     is_visible,
+    iter_session_blocks,
     memory_id,
     read_text_file,
     utc_now,
@@ -38,6 +39,7 @@ from thyca.memories.visibility import current_memory_view
 
 AUTO_START = "<!-- habits:auto:start -->"
 AUTO_END = "<!-- habits:auto:end -->"
+PRIVATE_MARK = "<!-- private -->"
 PROFILE_AUTO_START = "<!-- profile:auto:start -->"
 PROFILE_AUTO_END = "<!-- profile:auto:end -->"
 OBS_DAY_RE = re.compile(r"^\s*-\s*(\d{4}-\d{2}-\d{2})\s*:", re.MULTILINE)
@@ -50,6 +52,19 @@ FRAME = (
     f"{AUTO_START}\n"
     f"{AUTO_END}\n"
 )
+
+
+def living_habits(writer, now: datetime | None = None) -> list[tuple[str, HeadingMeta]]:
+    """Every habit entry that has not expired, straight from the day files."""
+    found: dict[str, HeadingMeta] = {}
+    for path in writer.day_files():
+        lines = writer.read_lines(path)
+        if not any('"habit"' in line for line in lines):
+            continue
+        for meta, entry, _start, _end in iter_session_blocks(lines, str(path)):
+            if meta.kind == "habit" and meta.habit and is_visible(meta.expires_at, now):
+                found.setdefault(memory_id(path.stem, entry), meta)
+    return list(found.items())
 
 
 def habit_observations(facade, bot_id: str | None = None, now=None) -> list[dict]:
@@ -170,7 +185,7 @@ def record_habit_entry(
     bots: list[str] | tuple[str, ...] | None = None,
     chat: str | None = None,
     proj: str | None = None,
-    about_user: bool = False,
+    about_user: bool | None = None,
     now: datetime | None = None,
 ) -> str:
     """Record a habit observation or reinforce an existing habit across days.
@@ -254,8 +269,11 @@ def record_habit_entry(
                 if (habit_explicit and not existing_meta.habit_explicit)
                 else None
             )
-            mark = True if about_user and not existing_meta.about_user else None
-            if new_body is not None or upgrade_explicit is not None or mark:
+            known = {True: existing_meta.about_user, False: existing_meta.private}.get(about_user)
+            mark = about_user if known is False else None
+            if mark is False:
+                facade.leave_profile(existing_meta)
+            if new_body is not None or upgrade_explicit is not None or mark is not None:
                 facade.writer.update_memory(
                     sid,
                     body_lines=new_body,
@@ -265,9 +283,10 @@ def record_habit_entry(
             facade.writer.reinforce(
                 sid, importance=max(existing_meta.importance, effective_importance), now=now
             )
+            facade.settle_habit_mark(sid, about_user, now)
             facade._refresh_index(now)
             return sid
-        return facade.remember(
+        sid = facade.remember(
             topic,
             summary,
             content=content,
@@ -281,6 +300,8 @@ def record_habit_entry(
             habit_explicit=habit_explicit,
             about_user=about_user,
         )
+        facade.settle_habit_mark(sid, about_user, now)
+        return sid
 
 
 def sweep_bot_habits(facade, bot_id: str, bot_user_path, now=None) -> list[str]:
@@ -289,8 +310,8 @@ def sweep_bot_habits(facade, bot_id: str, bot_user_path, now=None) -> list[str]:
     A label group qualifies with one explicit observation or distinct
     days ≥ 3; the displayed label is the newest observation's raw label.
     Append-only inside the auto block: existing lines (even from expired
-    observations) stay, only missing keys are added. Idempotent.
-    Returns the added labels.
+    observations) stay, only missing keys are added. Idempotent. The line of
+    a private habit carries ``PRIVATE_MARK``. Returns the added labels.
     """
 
     observations = habit_observations(facade, bot_id, now=now)
@@ -331,7 +352,14 @@ def sweep_bot_habits(facade, bot_id: str, bot_user_path, now=None) -> list[str]:
         fresh = [(key, label) for key, label in wanted.items() if key not in existing]
         if not fresh:
             return []
-        lines = [f"- {label}" for _, label in sorted(fresh)]
+        private = {
+            label_key(meta.habit) for _, meta in living_habits(facade.writer, now)
+            if meta.private and bot_id in (meta.bots or ())
+        }
+        lines = [
+            f"- {label} {PRIVATE_MARK}" if key in private else f"- {label}"
+            for key, label in sorted(fresh)
+        ]
         head, _sep, tail = text.partition(AUTO_START)
         block, _, rest = tail.partition(AUTO_END)
         if not block.endswith("\n"):
@@ -370,10 +398,15 @@ def parse_bot_habits(text: str) -> list[str]:
         if AUTO_START in stripped or AUTO_END in stripped:
             continue
         if stripped.startswith("- "):
-            label = stripped[2:].strip()
+            label = plain_label(stripped[2:])
             if label and not label.startswith("<!--"):
                 labels.append(label)
     return labels
+
+
+def plain_label(line: str) -> str:
+    """An auto line of a bot without the mark that keeps it private."""
+    return line.strip().removesuffix(PRIVATE_MARK).rstrip()
 
 
 def _strip_marker_block(text: str, start: str, end: str) -> str:

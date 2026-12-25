@@ -41,7 +41,13 @@ from .pricing import PricingCfg
 from .providers import ProviderCfg, ProviderEntry
 from .root import Config, resolve_model_base_url
 from .schema import config_schema
-from .secrets import merge_saved_keys, merge_saved_mcp_env, merge_vault_keys
+from .secrets import (
+    merge_saved_keys,
+    merge_saved_mcp_env,
+    merge_vault_keys,
+    same_address,
+    stored_key_moves,
+)
 from .store import (
     GUIDE_NAME,
     FileLock,
@@ -97,6 +103,8 @@ __all__ = [
     "merge_saved_mcp_env",
     "merge_vault_keys",
     "resolve_model_base_url",
+    "same_address",
     "save",
+    "stored_key_moves",
     "write_config_guide",
 ]

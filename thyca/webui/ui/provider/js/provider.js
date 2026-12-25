@@ -135,6 +135,23 @@ function modelSnapshot() {
   const snapshot = [$('#m-picker').value, effortChecksKey(), $('#m-context').value, $('#m-max').value, $('#m-in').value, $('#m-cache').value, $('#m-out').value];
   return snapshot;
 }
+function storedKeyMoves() {
+  const id = state.editingProvider;
+  if (!id || !providerHasStoredKey(id) || $('#pv-key').value.trim()) return false;
+  try { return new URL(parseBaseUrl($('#pv-base-url').value)).href !== new URL(parseBaseUrl(state.values.providers[id].baseUrl)).href; }
+  catch { return false; }
+}
+function syncPassphraseField() {
+  const needed = storedKeyMoves();
+  $('#pv-pass-field').hidden = !needed;
+  if (!needed) $('#pv-pass').value = '';
+}
+function draftPassphrase() {
+  if (!storedKeyMoves()) return '';
+  const passphrase = $('#pv-pass').value;
+  if (!passphrase) throw new FieldError('Địa chỉ đã đổi. Nhập mật khẩu két để dùng key đã lưu, hoặc nhập lại API key.', '#pv-pass');
+  return passphrase;
+}
 function providerIsDirty() { return !!state.providerBaseline && JSON.stringify(providerSnapshot()) !== JSON.stringify(state.providerBaseline); }
 function modelIsDirty() { return !!state.modelBaseline && JSON.stringify(modelSnapshot()) !== JSON.stringify(state.modelBaseline); }
 function editorSnapshot() { return [providerSnapshot(), modelSnapshot()]; }
@@ -353,6 +370,7 @@ function renderEditorActions() {
   $('#pv-id').title = pid ? 'Tên kết nối đã lưu không sửa trực tiếp; dùng “Thêm kết nối” nếu muốn tạo tên khác.' : '';
   $('#pv-key-note').textContent = pid && providerHasStoredKey(pid) ? 'Đã lưu key' : '';
   $('#pv-key').placeholder = pid && providerHasStoredKey(pid) ? 'Để trống để giữ key' : 'Nhập API key';
+  syncPassphraseField();
 }
 function formatTokenCount(value) {
   if (!Number.isFinite(value) || value <= 0) return '';
@@ -547,7 +565,7 @@ function fillConnection(id, { initial = false } = {}) {
   state.editingProvider = id || '';
   const providers = state.values?.providers || {};
   const provider = id && Object.hasOwn(providers, id) ? providers[id] : null;
-  $('#pv-id').value = id || ''; $('#pv-base-url').value = provider?.baseUrl || ''; $('#pv-key').value = '';
+  $('#pv-id').value = id || ''; $('#pv-base-url').value = provider?.baseUrl || ''; $('#pv-key').value = ''; $('#pv-pass').value = '';
   const apiValue = selectValueForEntry(provider);
   $('#pv-api').value = apiValue;
   $('#pv-api').dataset.edited = '';
@@ -586,7 +604,7 @@ async function verifyQuick() {
   if (state.verifying || state.loading || state.saving || state.reloading || !state.values) return false;
   clearFieldErrors(); setFormStatus('');
   const source = sourceDraft();
-  let baseUrl; try { baseUrl = parseBaseUrl(source.url); } catch (error) { fail(error); return false; }
+  let baseUrl, passphrase; try { baseUrl = parseBaseUrl(source.url); passphrase = draftPassphrase(); } catch (error) { fail(error); return false; }
   const existingId = source.providerId && Object.hasOwn(state.values.providers || {}, source.providerId) ? source.providerId : '';
   if (!source.key && !existingId) {
     setDiscoveryStatus('Nhập API key để tải model.', ''); return false;
@@ -594,6 +612,7 @@ async function verifyQuick() {
   const payload = { baseUrl, api: source.api };
   if (source.key) payload.apiKey = source.key;
   else payload.providerId = existingId;
+  if (passphrase) payload.passphrase = passphrase;
   const snapshot = { generation: ++state.verifyGeneration, baseUrl, api: source.api, key: source.key, providerId: existingId, connectionRevision: state.connectionRevision };
   state.activeVerify = snapshot; state.verifying = true; refreshBusyState(); setDiscoveryStatus('Đang tải model…');
   try {
@@ -666,14 +685,14 @@ function mergeEditorDraft(fresh, draft) {
   return values;
 }
 function configSavedEvent() { window.dispatchEvent(new Event('thyca:config-saved')); }
-async function commitValues(buildValues, { note = '', onPosted = null } = {}) {
+async function commitValues(buildValues, { note = '', onPosted = null, passphrase = '' } = {}) {
   if (state.loading || state.saving || state.reloading || !state.values) return false;
   state.saving = true; setSaveStatus('Đang lưu…'); setFormStatus(''); refreshBusyState();
   try {
     const fresh = await getJson('/api/config');
     const next = buildValues(fresh);
     if (!Object.hasOwn(next.providers || {}, next.defaultProvider)) throw new FieldError('Kết nối mặc định không còn tồn tại.', '#connection-tabs');
-    const body = fresh.revision ? { ...next, baseRevision: fresh.revision } : next;
+    const body = { ...next, ...(fresh.revision && { baseRevision: fresh.revision }), ...(passphrase && { passphrase }) };
     let response;
     try {
       response = await postJson('/api/config', body);
@@ -695,7 +714,7 @@ async function commitValues(buildValues, { note = '', onPosted = null } = {}) {
     state.values = maskedProjection(next); state.meta = safeMeta(state.values, fresh.meta || state.meta, keyPresence);
     state.schema = fresh.schema || state.schema; state.connectionFingerprint = providerFingerprint(state.values, state.meta);
     for (const entry of Object.values(next.providers || {})) if (entry && typeof entry === 'object') entry.apiKey = '';
-    $('#pv-key').value = '';
+    $('#pv-key').value = ''; $('#pv-pass').value = '';
     onPosted?.(); configSavedEvent(); renderAll();
     state.providerBaseline = providerSnapshot(); state.modelBaseline = modelFieldsSnapshot(); state.editorBaseline = editorSnapshot();
     state.cleanStatus = 'Đã lưu';
@@ -728,9 +747,10 @@ async function submitEditor(event) {
   event?.preventDefault?.();
   if (state.saving || state.loading || state.reloading) return false;
   clearFieldErrors(); setFormStatus('');
-  let draft; try { draft = draftForSave(); } catch (error) { fail(error); return false; }
+  let draft, passphrase; try { draft = draftForSave(); passphrase = draftPassphrase(); } catch (error) { fail(error); return false; }
   const isAlreadyDefault = !draft.connectionOnly && draft.modelId === (state.values?.defaultModel || '');
   return commitValues(fresh => mergeEditorDraft(fresh, draft), {
+    passphrase,
     note: draft.connectionOnly
       ? `Đã lưu kết nối “${draft.id}”.`
       : isAlreadyDefault
@@ -781,7 +801,7 @@ function bind() {
     chooseModel(value.startsWith('model:') ? value.slice(6) : '');
   };
   for (const selector of ['#pv-id', '#pv-base-url', '#pv-key']) $(selector).addEventListener('input', () => {
-    if (selector !== '#pv-id') invalidateDiscovery();
+    if (selector !== '#pv-id') { invalidateDiscovery(); syncPassphraseField(); }
     else if (!state.editingProvider) {
       renderModelPicker(); renderProviderSelects();
     }
@@ -801,6 +821,7 @@ function bind() {
     }
     syncUrlPlaceholder(val);
     invalidateDiscovery('Kiểu API đã đổi. Tải lại model.');
+    syncPassphraseField();
     syncDirtyStatus();
   });
   $('#m-efforts').addEventListener('change', () => { paintEffortChips($('#m-efforts')); syncDirtyStatus(); });

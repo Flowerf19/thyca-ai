@@ -79,6 +79,18 @@ MEMORY_WRITE_TOOLS = frozenset({"memory_note", "memory_task", "memory_forget"})
 PEER_TOOL_NAMES = frozenset({"bot_send", "bot_fetch", "task_open", "message_user", "ask_user", "report_error"})
 
 
+def denied_tools(card: BotCard) -> frozenset[str]:
+    """Every tool that the card forbids by name, whoever the bot is."""
+    denied = set(card.hidden_tools)
+    if not card.memory.read:
+        denied |= MEMORY_READ_TOOLS
+    if not card.memory.write:
+        denied |= MEMORY_WRITE_TOOLS
+    if card.bash == "deny":
+        denied.add("bash")
+    return frozenset(denied)
+
+
 def filtered_tool_schemas(
     schemas: list[dict] | None,
     card: BotCard,
@@ -98,20 +110,13 @@ def filtered_tool_schemas(
     if schemas is None:
         return None
     names = {schema.get("function", {}).get("name") for schema in schemas}
-    keep: set[str] = set(names) - set(card.hidden_tools) - set(foreign_mcp_tools)
+    keep: set[str] = set(names) - denied_tools(card) - set(foreign_mcp_tools)
     if not card.system:
         keep = {
             name
             for name in keep
             if name in PEER_TOOL_NAMES or not str(name).startswith(ADMIN_TOOL_PREFIX)
         }
-    if not card.memory.read:
-        keep -= MEMORY_READ_TOOLS
-    if not card.memory.write:
-        keep -= MEMORY_WRITE_TOOLS
-    if card.bash == "deny":
-        keep.discard("bash")
-    if not card.system:
         keep &= set(card.tools) | set(BASELINE_BOT_TOOLS) | set(owned_mcp_tools)
     elif card.tools:
         keep &= set(card.tools) | {"tool_read", "tool_kill"} | set(owned_mcp_tools)
@@ -889,14 +894,14 @@ class BotRuntime:
                     except Exception:
                         pass
             allowed = None
-            if not card.system:
+            if not card.system or card.tools:
                 allowed = frozenset(
                     schema.get("function", {}).get("name")
                     for schema in (filtered or [])
                 )
             bot_token = bind_bot_id(card.bot_id)
             chat_token = bind_chat_conversation(room_id)
-            hidden_token = bind_hidden_tools(frozenset(card.hidden_tools) | foreign_mcp)
+            hidden_token = bind_hidden_tools(denied_tools(card) | foreign_mcp)
             allowed_token = bind_allowed_tools(allowed)
             ctx_token = bind_bot_turn_context(
                 BotTurnContext(

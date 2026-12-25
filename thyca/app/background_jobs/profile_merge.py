@@ -2,8 +2,9 @@
 
 Runs after the idle sweep, outside every chat. Sources are the notes marked
 ``about_user`` of all bots, the auto lines in each bot's own ``USER.md`` and
-the habits the user stated. What was merged stands in ``profile_merge.json``;
-without that file the next pass asks the model once more and nothing is lost.
+the habits the user stated; what is private to one bot is left out. What was
+merged stands in ``profile_merge.json``; without that file the next pass asks
+the model once more and nothing is lost.
 """
 from __future__ import annotations
 
@@ -16,7 +17,14 @@ from thyca.configs import atomic_write_text
 from thyca.memories import profile as mem_profile
 from thyca.memories import user_facts
 from thyca.memories.facade import MemoryFacade
-from thyca.memories.habits import habit_observations
+from thyca.memories.habit_sharing import line_source
+from thyca.memories.habits import (
+    PRIVATE_MARK,
+    habit_observations,
+    living_habits,
+    plain_label,
+)
+from thyca.memories.ledger_common import label_key
 from thyca.memories.user_facts import Fact, Merged
 
 from .side_call import ask_thyca
@@ -35,7 +43,7 @@ class ProfileMerge:
     def __init__(self, deps: BackgroundJobsDeps, facade: Callable[[], MemoryFacade]) -> None:
         self._deps = deps
         self._facade = facade
-        self._path = deps.root / "bots" / "thyca" / "workspace" / "profile_merge.json"
+        self._path = user_facts.merge_state_path(deps.root)
         self._failures = 0
         self._paused_until = 0.0
         self._failed_on: frozenset[tuple[str, str]] = frozenset()
@@ -43,10 +51,11 @@ class ProfileMerge:
     def run(self) -> dict:
         """One pass: ``{"ran": False}`` without a model call when nothing is new."""
         facts = self._facts()
-        seen, days = self._load()
+        seen, days, links = user_facts.read_merge_state(self._path)
         known = {key: mark for key, mark in seen.items() if key in {fact.source for fact in facts}}
         if known != seen:
-            self._save(known, days)
+            links = {key: lines for key, lines in links.items() if key in known}
+            self._save(known, days, links)
             seen = known
         new = [fact for fact in facts if seen.get(fact.source) != fact.mark]
         if not new or self._must_wait(new):
@@ -76,7 +85,7 @@ class ProfileMerge:
             added, removed = self._write(merged, present)
             seen = {key: mark for key, mark in seen.items() if key in now_known}
             seen |= {fact.source: fact.mark for fact in asked if fact.source in merged.handled}
-            self._save(seen, merged.days)
+            self._save(seen, merged.days, {key: merged.lines_now(key, links.get(key, ())) for key in seen})
         if len(merged.handled) < len(asked):
             self._pause(new)
         else:
@@ -88,7 +97,11 @@ class ProfileMerge:
         """Every source that exists now, in a stable order."""
         facade = self._facade()
         today = facade.archive.day()
-        seen, _days = self._load()
+        seen, _days, _links = user_facts.read_merge_state(self._path)
+        private = {sid for sid, meta in living_habits(facade.writer) if meta.private}
+        kept_by_thyca = {
+            label_key(plain_label(line)) for line in self._own_lines("thyca") if line.endswith(PRIVATE_MARK)
+        }
         facts: dict[str, Fact] = {}
         for note in user_facts.read_user_notes(facade.writer):
             source = f"note:{note.memory_id}"
@@ -96,6 +109,8 @@ class ProfileMerge:
             who = ", ".join(note.meta.bots or ("team",))
             facts[source] = Fact(source, f"bot {who}", note.text, day, note.meta.prof)
         for record in habit_observations(facade, None):
+            if record["memory_id"] in private or label_key(record["habit"]) in kept_by_thyca:
+                continue
             source = f"note:{record['memory_id']}"
             bots = record["bots"]
             stated = bots is None or ("thyca" in bots and record["habit_explicit"])
@@ -106,12 +121,17 @@ class ProfileMerge:
             if not doc.ok or doc.card is None:
                 continue
             bot_id = doc.card.bot_id
-            path = self._deps.bots.bot_dir(bot_id) / "USER.md"
-            text = path.read_text(encoding="utf-8") if path.is_file() else ""
-            for line in mem_profile.parse_profile_lines(text):
-                source = f"line:{bot_id}:{mem_profile.line_hash(line)}"
+            for line in self._own_lines(bot_id):
+                if line.endswith(PRIVATE_MARK):
+                    continue
+                source = line_source(bot_id, line)
                 facts[source] = Fact(source, f"own notes of bot {bot_id}", line, today)
         return list(facts.values())
+
+    def _own_lines(self, bot_id: str) -> list[str]:
+        path = self._deps.bots.bot_dir(bot_id) / "USER.md"
+        text = path.read_text(encoding="utf-8") if path.is_file() else ""
+        return mem_profile.parse_profile_lines(text)
 
     def _shared_text(self) -> str:
         path = self._deps.root / "USER.md"
@@ -140,28 +160,17 @@ class ProfileMerge:
             added, removed = mem_profile.update_profile_block(
                 shared, merged.lines, lock_for=facade.writer.lock_for)
         mem_profile.maybe_strip_legacy_block(shared, lock_for=facade.writer.lock_for)
-        kept = {mem_profile.line_hash(line) for line in merged.lines}
-        links: dict[str, set[str]] = {}
-        for note in user_facts.read_user_notes(facade.writer):
-            old = set(note.meta.prof)
-            moved = set().union(*(merged.moved.get(key, set()) for key in old))
-            fresh = merged.links.get(f"note:{note.memory_id}", set())
-            links[note.memory_id] = (old | moved | fresh) & kept
-        user_facts.link_notes(facade.writer, links)
+        user_facts.link_notes(facade.writer, {
+            note.memory_id: set(merged.lines_now(f"note:{note.memory_id}", note.meta.prof))
+            for note in user_facts.read_user_notes(facade.writer)
+        })
         facade.archive.reindex()
         return added, removed
 
-    def _load(self) -> tuple[dict[str, str], dict[str, str]]:
-        """``(marks of the merged sources, day of each line)``; empty when unreadable."""
-        try:
-            data = json.loads(self._path.read_text(encoding="utf-8"))
-            return dict(data["seen"]), dict(data["days"])
-        except (OSError, ValueError, KeyError, TypeError):
-            return {}, {}
-
-    def _save(self, seen: dict[str, str], days: dict[str, str]) -> None:
+    def _save(self, seen: dict[str, str], days: dict[str, str], links: dict[str, list[str]]) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write_text(self._path, json.dumps({"seen": seen, "days": days}, indent=1))
+        atomic_write_text(
+            self._path, json.dumps({"seen": seen, "days": days, "links": links}, indent=1))
 
     def _must_wait(self, new: list[Fact]) -> bool:
         """After a failure the same facts wait; another new fact does not."""

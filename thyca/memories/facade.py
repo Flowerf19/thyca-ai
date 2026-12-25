@@ -16,6 +16,8 @@ from thyca.memories.archived import (
     SearchResult,
 )
 from thyca.memories.chunk import Chunk
+from thyca.memories.habit_sharing import Outcome, settle_habit
+from thyca.memories.habits import living_habits
 from thyca.memories.habits import record_habit_entry as _record_habit_entry
 from thyca.memories.heading import (
     DEFAULT_IMPORTANCE,
@@ -36,6 +38,7 @@ from thyca.memories.heading import (
 )
 from thyca.memories.identity import current_bot_id
 from thyca.memories.ledger_common import (
+    label_key,
     locate_visible_block,
     resolve_owners,
     today_blocks,
@@ -113,7 +116,7 @@ class MemoryFacade:
         habit_explicit: bool = False,
         due: str | None = None,
         remind_at: str | None = None,
-        about_user: bool = False,
+        about_user: bool | None = None,
     ) -> str:
         if about_user and task is not None:
             raise ValueError("about_user is for notes, not for tasks")
@@ -163,7 +166,8 @@ class MemoryFacade:
                 due=due,
                 remind_at=remind_at,
                 said=said,
-                about_user=about_user,
+                about_user=bool(about_user),
+                private=kind == "habit" and about_user is False,
             )
             leaf = "\n".join(format_body(summary, content))
             with self.writer.lock_for(path):
@@ -270,7 +274,7 @@ class MemoryFacade:
         bots: list[str] | tuple[str, ...] | None = None,
         chat: str | None = None,
         proj: str | None = None,
-        about_user: bool = False,
+        about_user: bool | None = None,
         now: datetime | None = None,
     ) -> str:
         """Record a habit observation or reinforce an existing habit across days."""
@@ -332,19 +336,54 @@ class MemoryFacade:
         return located[0] if located is not None else None
 
     def forget(self, memory_id: str, now: datetime | None = None) -> list[str]:
-        """Delete one entry, and first what the shared profile has from it.
+        """Delete one entry, and first what the shared profile and a habit line have from it.
 
         Returns the other cards of its task that the caller may edit."""
         self._check_mutate(memory_id, "forget", now)
         with self.writer.mutation_lock():
-            meta = self.writer.forget(memory_id, before=self._leave_profile)
+            meta = self.writer.forget(
+                memory_id, before=lambda meta: self._forget_lines(memory_id, meta, now)
+            )
             self._refresh_index(now)
             if meta.task is None:
                 return []
             cards = read_task_cards(self.writer).get(meta.task, [])
             return [card.memory_id for card in cards if self._may_mutate(card.memory_id, now)]
 
-    def _leave_profile(self, meta: HeadingMeta) -> None:
+    def forget_habit(self, label: str, now: datetime | None = None) -> None:
+        """Forget a habit whose entries have expired: the lines that outlived them.
+
+        A bot reaches its own line; the user and Thyca reach the line of every bot."""
+        reader = current_bot_id()
+        with self.writer.mutation_lock():
+            living = [
+                sid for sid, meta in living_habits(self.writer, now)
+                if label_key(meta.habit) == label_key(label) and self._may_mutate(sid, now)
+            ]
+            if living:
+                raise ArchiveError(f"habit still has entries, forget each by memory_id: {', '.join(living)}")
+            files = sorted((self.thyca_dir / "bots").glob("*/USER.md"))
+            everyone = tuple(path.parent.name for path in files)
+            bots = everyone if reader in (None, "thyca") else (reader,)
+            if not settle_habit(self, label, bots, "forgotten", now=now):
+                raise ArchiveError(f"habit not found: {label}")
+            self._refresh_index(now)
+
+    def _forget_lines(self, memory_id: str, meta: HeadingMeta, now: datetime | None) -> None:
+        self.leave_profile(meta)
+        if meta.kind == "habit" and meta.habit:
+            settle_habit(self, meta.habit, meta.bots, "forgotten", memory_id=memory_id, now=now)
+
+    def settle_habit_mark(
+        self, memory_id: str, about_user: bool | None, now: datetime | None = None
+    ) -> None:
+        """Bring the lines of a habit entry in line with its ``about_user``, when one was given."""
+        meta = self.entry_meta(memory_id, now) if about_user is not None else None
+        if meta is not None and meta.kind == "habit" and meta.habit:
+            outcome: Outcome = "shared" if about_user else "private"
+            settle_habit(self, meta.habit, meta.bots, outcome, memory_id=memory_id, now=now)
+
+    def leave_profile(self, meta: HeadingMeta) -> None:
         """Take out of the shared profile every line that came from this entry."""
         if meta.prof:
             remove_profile_lines(
@@ -417,7 +456,8 @@ class MemoryFacade:
                 if meta is not None and about_user and (task or meta.task) is not None:
                     raise ValueError("about_user is for notes, not for tasks")
                 if meta is not None and not about_user:
-                    self._leave_profile(meta)
+                    self.leave_profile(meta)
+                    self.settle_habit_mark(memory_id, about_user, now)
             self.writer.update_memory(
                 memory_id,
                 topic=topic,
@@ -435,6 +475,7 @@ class MemoryFacade:
                 task_updated_day=self.archive.day(now),
                 now=utc_now(now),
             )
+            self.settle_habit_mark(memory_id, about_user, now)
             self._refresh_index(now, changed=memory_id)
 
     def reinforce(

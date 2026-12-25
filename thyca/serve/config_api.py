@@ -28,11 +28,13 @@ from thyca.configs import (
     merge_saved_keys,
     merge_saved_mcp_env,
     resolve_model_base_url,
+    same_address,
     save,
+    stored_key_moves,
 )
 from thyca.configs.coordination import CoordinationError, hold
 from thyca.serve.errors import _with_json
-from thyca.vault import VaultError, VaultLockedError
+from thyca.vault import VaultAuthError, VaultError, VaultLockedError
 from thyca.vault.handles import has_handles
 
 if TYPE_CHECKING:
@@ -317,6 +319,27 @@ def _check_model_removal(root: Path, removed: list[str]) -> tuple[int, dict] | N
     }
 
 
+def _key_may_move(handler, vault: VaultService | None, passphrase: object) -> bool:
+    """Whether a stored key may go to a new address; when not, the answer is already sent.
+
+    SECURITY: only the vault passphrase of this very request opens the way."""
+    if vault is None or passphrase in (None, ""):
+        handler._json(422, {
+            "code": "address_needs_passphrase",
+            "error": "địa chỉ khác địa chỉ đã lưu; nhập mật khẩu két để dùng key đang lưu, hoặc nhập lại API key",
+        })
+        return False
+    try:
+        vault.confirm_passphrase(passphrase, "move_provider_key")
+    except VaultAuthError as exc:
+        handler._json(401, {"code": exc.code, "error": "mật khẩu két không đúng"})
+        return False
+    except VaultError as exc:
+        handler._json(503, {"code": exc.code, "error": "vault unavailable"})
+        return False
+    return True
+
+
 def _apply_config_post(
     handler,
     config_file: Path | None,
@@ -330,6 +353,7 @@ def _apply_config_post(
             "error": "két bí mật đang khóa; mở khóa két trước khi lưu cấu hình",
         })
         return
+    passphrase = payload.pop("passphrase", None)
     base_revision = payload.pop("baseRevision", None)
     if base_revision is not None:
         current = _config_revision(config_file, root, vault=vault)
@@ -353,6 +377,8 @@ def _apply_config_post(
         updated = _parse_config_payload(payload, cfg)
     except ConfigError as exc:
         handler._json(422, {"error": str(exc)})
+        return
+    if stored_key_moves(payload, cfg, updated) and not _key_may_move(handler, vault, passphrase):
         return
     removed = [name for name in cfg.models if name not in updated.models]
     if removed:
@@ -448,22 +474,25 @@ def onboarding_verify(
             if cfg is None:
                 handler._json(503, {"error": "config unavailable"})
                 return
+            entry = cfg.providers.get(
+                provider_id.strip() if provider_id else cfg.provider_id_for(cfg.defaultModel)
+            )
+            if entry is None and not provider_id:
+                handler._json(422, {"error": "chưa có API key"})
+                return
+            if entry is None:
+                handler._json(404, {"error": "provider not found"})
+                return
             try:
-                if provider_id:
-                    entry = cfg.providers.get(provider_id.strip())
-                    if entry is None:
-                        handler._json(404, {"error": "provider not found"})
-                        return
-                    api_key = entry.api_key()
-                    if not resolved_api:
-                        resolved_api = entry.api
-                else:
-                    api_key = cfg.provider.api_key()
-                    if not resolved_api:
-                        resolved_api = cfg.provider.api
+                api_key = entry.api_key()
             except ConfigError:
                 handler._json(422, {"error": "chưa có API key"})
                 return
+            if same_address(base_url, entry.baseUrl):
+                base_url = entry.baseUrl
+            elif not _key_may_move(handler, vault, payload.get("passphrase")):
+                return
+            resolved_api = resolved_api or entry.api
         if not resolved_api:
             resolved_api = DEFAULT_PROVIDER_API
         from thyca.app.onboarding import ProviderProbeError, validate_provider  # noqa: PLC0415 -- reason: serve/ lazy app import boundary

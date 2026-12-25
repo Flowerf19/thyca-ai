@@ -56,6 +56,8 @@ Add `--model <id>` to override the model for a single run.
 
 Everything runs on your machine: the web UI is served on loopback only (`127.0.0.1`), conversations live in a local SQLite database, and long-term memory is Markdown under `~/.thyca`. API keys are stored locally and never sent back to the browser after saving.
 
+**Change the vault password first.** New installs start with a public default password. Until you change it (menu → vault), any program on your computer, including a bot allowed to run commands, can open your saved keys. Lock the vault or stop Thyca when you are not using it, and only allow `bash` for bots you trust.
+
 ## From source
 
 ```bash

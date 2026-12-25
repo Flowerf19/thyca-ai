@@ -251,7 +251,8 @@ def test_post_and_traversal_rejected(tmp_path: Path) -> None:
     httpd, thread, _facade = _start(tmp_path)
     try:
         try:
-            urlopen(Request(_url(httpd, "/api/memory/stats"), method="POST", data=b"{}"), timeout=2)
+            urlopen(Request(_url(httpd, "/api/memory/stats"), method="POST", data=b"{}",
+                            headers={"Content-Type": "application/json"}), timeout=2)
         except HTTPError as exc:
             assert exc.code == 405
         else:

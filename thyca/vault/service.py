@@ -356,20 +356,19 @@ class VaultService:
                 raise VaultLockedError("vault is locked; unlock with your master passphrase first")
             return bytes(self._dek)
 
-    def unlock(self, passphrase: str, *, wait_listeners: bool = True) -> VaultStatus:
-        """Derive KEK from passphrase, unwrap DEK into RAM, and notify unlock listeners."""
-        checked = _check_passphrase(passphrase)
+    def _open_dek(self, passphrase: str, action: str) -> bytes:
+        """Unwrap the DEK; a wrong passphrase is written to the audit log and answered late."""
         meta = self.ensure_initialized()
-        kek = bytearray(derive_kek(checked, meta.salt, meta.kdf_params))
+        kek = bytearray(derive_kek(passphrase, meta.salt, meta.kdf_params))
         try:
-            dek = unwrap_dek(meta.dek_nonce, meta.wrapped_dek, bytes(kek))
+            return unwrap_dek(meta.dek_nonce, meta.wrapped_dek, bytes(kek))
         except VaultAuthError:
             self._store.append_audit(
                 actor_bot_id="user",
                 scope="vault",
                 owner_bot_id="system",
                 key_id="master",
-                action="unlock",
+                action=action,
                 target=None,
                 ok=False,
                 reason="invalid_passphrase",
@@ -379,6 +378,16 @@ class VaultService:
             raise
         finally:
             wipe_bytes(kek)
+
+    def confirm_passphrase(self, passphrase: object, action: str) -> None:
+        """Raise VaultAuthError unless this is the master passphrase; changes nothing."""
+        dek = bytearray(self._open_dek(_check_passphrase(passphrase), action))
+        wipe_bytes(dek)
+
+    def unlock(self, passphrase: str, *, wait_listeners: bool = True) -> VaultStatus:
+        """Derive KEK from passphrase, unwrap DEK into RAM, and notify unlock listeners."""
+        checked = _check_passphrase(passphrase)
+        dek = self._open_dek(checked, "unlock")
         with self._lock:
             wipe_bytes(self._dek)
             self._dek = bytearray(dek)
@@ -448,26 +457,7 @@ class VaultService:
         """Verify current passphrase and atomically re-wrap the existing DEK."""
         cur = _check_passphrase(current_passphrase, "currentPassphrase")
         nxt = _check_passphrase(new_passphrase, "newPassphrase")
-        meta = self.ensure_initialized()
-        old_kek = bytearray(derive_kek(cur, meta.salt, meta.kdf_params))
-        try:
-            dek = bytearray(unwrap_dek(meta.dek_nonce, meta.wrapped_dek, bytes(old_kek)))
-        except VaultAuthError:
-            self._store.append_audit(
-                actor_bot_id="user",
-                scope="vault",
-                owner_bot_id="system",
-                key_id="master",
-                action="change_passphrase",
-                target=None,
-                ok=False,
-                reason="invalid_passphrase",
-            )
-            if self._fail_delay_s > 0:
-                time.sleep(self._fail_delay_s)
-            raise
-        finally:
-            wipe_bytes(old_kek)
+        dek = bytearray(self._open_dek(cur, "change_passphrase"))
         new_salt = generate_salt()
         new_kek = bytearray(derive_kek(nxt, new_salt, self._kdf_params))
         try:

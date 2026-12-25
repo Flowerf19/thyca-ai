@@ -104,7 +104,7 @@ def _mock_fetch(
                     return conflict;
                 }}
                 const fetched = JSON.parse(JSON.stringify(body));
-                delete fetched.baseRevision;
+                delete fetched.baseRevision; delete fetched.passphrase;
                 const providers = Object.create(null);
                 for (const id of Object.keys(fetched.providers || {{}})) {{
                     providers[id] = !!fetched.providers[id].apiKey || !!serverConfig.meta?.providers?.[id];
@@ -1031,6 +1031,37 @@ def test_duplicate_provider_from_fresh_snapshot_and_prepost_read_failure_do_not_
     assert out["duplicate"] is False and out["duplicatePosts"] == 0
     assert "đã có" in out["duplicateStatus"]
     assert out["readFailure"] is False and out["totalPosts"] == 0 and out["key"] == "mock-raced"
+
+
+def test_a_saved_key_goes_to_a_new_address_only_with_the_vault_password(node: str) -> None:
+    out = _run(
+        node,
+        f"""
+        {_mock_fetch(_config(), models=["owned-alpha"])}
+        await __controller.ready; await tick(10);
+        const field = () => !$('#pv-pass-field').hidden;
+        const type = (id, value) => {{ $(id).value = value; $(id).dispatchEvent(new Event('input')); }};
+        fillConnection('alpha'); renderAll(); chooseModel('owned-alpha');
+        const seen = [field()];
+        type('#pv-base-url', 'https://ALPHA.invalid/v1/'); seen.push(field());
+        type('#pv-base-url', 'https://other.invalid/v1'); seen.push(field());
+        type('#pv-key', 'mock-new'); seen.push(field());
+        type('#pv-key', ''); seen.push(field());
+        const noPassword = [await verifyQuick(), await submitEditor(null), verifyPosts.length, configPosts.length, $('#editor-status').textContent];
+        type('#pv-pass', 'mock-pass');
+        const asked = await verifyQuick(); chooseModel('owned-alpha'); const saved = await submitEditor(null);
+        const after = [field(), $('#pv-pass').value, JSON.stringify(state).includes('mock-pass')];
+        type('#pv-base-url', 'https://third.invalid/v1'); type('#pv-pass', 'mock-pass'); type('#pv-key', 'mock-new'); await verifyQuick();
+        return {{seen, noPassword, asked, saved, after, verify: verifyPosts, posts: configPosts.map(post => [post.passphrase ?? null, post.providers.alpha.baseUrl])}};
+    """,
+        via="provider",
+    )
+    assert out["seen"] == [False, False, True, False, True]
+    assert out["noPassword"][:4] == [False, False, 0, 0] and "mật khẩu két" in out["noPassword"][4]
+    assert out["asked"] is True and out["saved"] is True
+    assert out["verify"][0]["passphrase"] == "mock-pass" and out["posts"] == [["mock-pass", "https://other.invalid/v1"]]
+    assert out["after"] == [False, "", False]
+    assert "passphrase" not in out["verify"][1] and out["verify"][1]["apiKey"] == "mock-new"
 
 
 def test_post_failure_preserves_draft_and_post_success_refresh_failure_is_committed(

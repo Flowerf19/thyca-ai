@@ -199,6 +199,15 @@ def test_m4_what_one_bot_shall_keep_reaches_no_other(life: Life) -> None:
     assert "Định nghỉ việc" in life.answer_of("memory_search", {"query": "nghỉ việc"}, bot="coder")
 
 
+def test_m4_a_habit_that_one_bot_shall_keep_reaches_no_other(life: Life) -> None:
+    life.say("thói quen này chỉ bạn biết thôi", note(
+        "Hay thức khuya", habit="thức khuya đọc truyện", explicit=True, about_user=False), bot="coder")
+    for _ in range(2):
+        life.pause()
+    assert "thức khuya" not in life.say("mình có thói quen gì")
+    assert "thức khuya" in life.say("mình có thói quen gì", bot="coder")
+
+
 def test_m5_a_newer_fact_takes_the_place_of_the_old_one(life: Life) -> None:
     life.say("nhà mình ở Hà Nội", note("Sống ở Hà Nội", about_user=True), bot="coder")
     life.pause()
@@ -219,6 +228,18 @@ def test_m6_a_forgotten_fact_is_gone_everywhere(life: Life) -> None:
     assert "nặng" not in life.answer_of("memory_search", {"query": "dị ứng tôm"})
     life.pause()
     assert FACT not in (life.root / "USER.md").read_text(encoding="utf-8")
+
+
+def test_m6_a_forgotten_habit_does_not_come_back(life: Life) -> None:
+    life.say("mình thích trả lời ngắn", note(
+        "Trả lời ngắn", habit="thích câu trả lời ngắn", explicit=True), bot="coder")
+    life.pause()
+    assert "thích câu trả lời ngắn" in life.say("chào", bot="coder")
+    life.say("quên thói quen đó đi", ("memory_forget", {"memory_id": life.note()}))
+    for _ in range(2):
+        life.pause()
+    for bot in ("thyca", "coder"):
+        assert "thích câu trả lời ngắn" not in life.say("mình thích gì", bot=bot).rsplit("<user>", 1)[-1]
 
 
 def test_m6_a_line_taken_out_of_the_profile_is_not_found_by_search(life: Life) -> None:

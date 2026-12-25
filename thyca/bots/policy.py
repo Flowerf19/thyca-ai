@@ -1,12 +1,12 @@
 """Gateway policy for bot turns: card enforcement at submit time.
 
-`hidden_tools` from the Agent Card wins over every allowlist (master §2):
-a hidden tool is denied at submit time by name, so it also covers MCP
-tools loaded later. For non-system bots the policy is fail-closed in
-depth behind the schema filter:
+What the Agent Card denies (`hidden_tools`, ``bash: deny``, memory off) wins
+over every allowlist (master §2) and holds for every bot, Thyca included: a
+denied tool is refused at submit time by name, so it also covers MCP tools
+loaded later. When the runtime binds an allowlist, any call outside it is
+denied (an empty allowlist therefore means *no* tools at all). For non-system
+bots the policy is fail-closed in depth behind the schema filter:
 
-* when the runtime binds an allowlist, any call outside it is denied
-  (an empty allowlist therefore means *no* tools at all);
 * file tools (``read``/``write``/``edit``) may not target the team-control
   files (``bots/**``, ``config.json``, ``skills-team/**``) — the same rule
   :class:`PathGuard` enforces inside the handlers;
@@ -57,9 +57,9 @@ def reset_hidden_tools(token) -> None:
 
 
 def bind_allowed_tools(names: frozenset[str] | None):
-    """Pin the fail-closed allowlist for a non-system bot turn.
+    """Pin the fail-closed allowlist for a bot turn.
 
-    ``None`` means unbound (user / Thyca system turn: no restriction);
+    ``None`` means unbound (user / Thyca without a tool list: no restriction);
     an empty frozenset means the bot may call nothing."""
     return _allowed_tools.set(names)
 
@@ -163,13 +163,13 @@ class BotPolicy(Policy):
                 vault_cmd = call.arguments.get("command") if isinstance(call.arguments, dict) else None
                 if isinstance(vault_cmd, str) and _targets_vault_protected(vault_cmd):
                     raise PolicyDenied("bot may not access vault or per-bot mcp files via bash")
-        if _is_system_bot():
-            return
         allowed = _allowed_tools.get()
         if allowed is not None and call.name not in allowed:
             raise PolicyDenied(
                 f"tool not in bot card allowlist: {call.name}"
             )
+        if _is_system_bot():
+            return
         if call.name in _FILE_TOOLS:
             path = call.arguments.get("path") if isinstance(call.arguments, dict) else None
             if isinstance(path, str) and path.strip():

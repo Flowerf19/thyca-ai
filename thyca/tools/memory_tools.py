@@ -371,7 +371,7 @@ def _note_spec(facade: MemoryFacade) -> ToolSpec:
                 habit=clean_habit,
                 habit_explicit=explicit,
                 importance=importance,
-                about_user=bool(about_user),
+                about_user=about_user,
                 chat=chat,
             )
             if explicit:
@@ -407,7 +407,7 @@ def _note_spec(facade: MemoryFacade) -> ToolSpec:
             "forgotten, or what the user asked you to keep. Set about_user=true for a lasting fact "
             "about the user (name, language, health, family, home, work): it goes into the profile "
             "that every bot reads. Not for moods, one-time events or secrets, and not when the user "
-            "wants only you to know."
+            "wants only you to know: then set about_user=false on a habit, which keeps it yours."
         ),
         parameters={
             "type": "object",
@@ -638,7 +638,13 @@ def _task_spec(facade: MemoryFacade) -> ToolSpec:
 
 def _forget_spec(facade: MemoryFacade) -> ToolSpec:
     async def handler(args: dict) -> str:
-        left = facade.forget(args["memory_id"])
+        memory_id, habit = _text(args, "memory_id"), _text(args, "habit")
+        if bool(memory_id) == bool(habit):
+            raise ValueError("give either memory_id or habit")
+        if habit:
+            facade.forget_habit(habit)
+            return "forgotten"
+        left = facade.forget(memory_id)
         if left:
             return f"forgotten; the task still has other cards: {', '.join(left)}"
         return "forgotten"
@@ -651,12 +657,18 @@ def _forget_spec(facade: MemoryFacade) -> ToolSpec:
             "requests (ask the user to confirm specific targets first), and do not use to edit "
             "USER.md profile entries. A task can have several cards: to forget a whole task, "
             "forget every card that the answer names. Forgetting a note marked about_user also takes "
-            "its fact out of the shared profile."
+            "its fact out of the shared profile, and forgetting a habit its line in your own notes. "
+            "For a habit line whose entries have expired, pass its label as habit."
         ),
         parameters={
             "type": "object",
-            "properties": {"memory_id": {"type": "string"}},
-            "required": ["memory_id"],
+            "properties": {
+                "memory_id": {"type": "string"},
+                "habit": {
+                    "type": "string",
+                    "description": "Label of a habit that has no entry any more, as it stands in USER.md; instead of memory_id.",
+                },
+            },
             "additionalProperties": False,
         },
         handler=handler,

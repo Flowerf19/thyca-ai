@@ -142,11 +142,11 @@ def _empty_config() -> dict:
     return config
 
 
-def test_first_connection_save_then_explicit_set_default(node: str) -> None:
+def test_first_saved_model_becomes_the_default(node: str) -> None:
     out = _run(
         node,
         f"""
-        {_mock_fetch(_empty_config(), models=["first/model"])}
+        {_mock_fetch(_empty_config(), models=["first/model", "later/model"])}
         await __controller.ready; await tick(10);
         const tabsBefore = [...document.querySelectorAll('#connection-tabs .conn-tab')].map(btn => btn.dataset.provider);
         const newSelectedBefore = $('#new-connection').getAttribute('aria-selected');
@@ -157,13 +157,17 @@ def test_first_connection_save_then_explicit_set_default(node: str) -> None:
         const saved = await submitEditor(null);
         const afterSave = {{posts: configPosts.length, posted: configPosts[0],
                             tabs: [...document.querySelectorAll('#connection-tabs .conn-tab')].map(btn => [btn.dataset.provider, btn.getAttribute('aria-selected')]),
-                            defaultLine: $('#current-default').textContent,
+                            defaultLine: $('#current-default').textContent, editing: state.editingProvider,
                             rows: document.querySelector('#saved-model-rows').textContent}};
         const setDefault = await setDefaultModel('first/model');
-        return {{tabsBefore, newSelectedBefore, saved, afterSave, setDefault, posts: configPosts.length,
+        openNewConnection();
+        $('#pv-id').value='later'; $('#pv-base-url').value='https://later.invalid/v1'; $('#pv-key').value='mock-later';
+        await verifyQuick(); chooseModel('later/model');
+        const savedLater = await submitEditor(null);
+        return {{tabsBefore, newSelectedBefore, saved, afterSave, setDefault, savedLater, posts: configPosts.length,
                 second: configPosts[1], events: configSavedEvents, checks,
                 defaultLine: $('#current-default').textContent, keyAfter: $('#pv-key').value,
-                editing: state.editingProvider, status: $('#save-status').textContent}};
+                status: $('#save-status').textContent}};
     """,
         via="provider",
     )
@@ -173,16 +177,18 @@ def test_first_connection_save_then_explicit_set_default(node: str) -> None:
     assert out["afterSave"]["posted"]["providers"]["first"]["baseUrl"] == "https://first.invalid/v1"
     assert out["afterSave"]["posted"]["providers"]["first"]["apiKey"] == "mock-first"
     assert out["afterSave"]["posted"]["defaultProvider"] == "first"
-    assert out["afterSave"]["posted"]["defaultModel"] == ""
+    assert out["afterSave"]["posted"]["defaultModel"] == "first/model"
     assert out["afterSave"]["posted"]["models"]["first/model"] == {
         "provider": "first",
         "contextTokens": 272000,
         "reasoningEfforts": ["low", "high", "max"],
     }
     assert out["afterSave"]["posted"]["providers"]["first"]["reasoningEffort"] == "high"
-    assert out["afterSave"]["defaultLine"] == "Hiện tại: Chưa chọn model mặc định."
-    assert "first/model" in out["afterSave"]["rows"] and "Đặt mặc định" in out["afterSave"]["rows"]
+    assert out["afterSave"]["defaultLine"] == "Hiện tại: first/model · first"
+    assert "first/model" in out["afterSave"]["rows"] and "Đặt mặc định" not in out["afterSave"]["rows"]
     assert out["setDefault"] and out["posts"] == 2
+    assert out["savedLater"]
+    assert "later/model" in out["second"]["models"]
     assert out["second"]["defaultProvider"] == "first"
     assert out["second"]["defaultModel"] == "first/model"
     assert (
@@ -194,7 +200,7 @@ def test_first_connection_save_then_explicit_set_default(node: str) -> None:
         {"type": "thyca:config-saved", "detail": None},
         {"type": "thyca:config-saved", "detail": None},
     ]
-    assert out["editing"] == "first" and out["keyAfter"] == ""
+    assert out["afterSave"]["editing"] == "first" and out["keyAfter"] == ""
     assert out["defaultLine"] == "Hiện tại: first/model · first"
     assert out["status"] == "Đã lưu"
 

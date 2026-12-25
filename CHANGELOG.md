@@ -17,6 +17,7 @@ Không ghi nhật ký kỹ thuật (tên code, số test, trạng thái phát h�
 - Trên điện thoại, trượt ngón tay dọc thanh nhân vật rồi nhấc tay để mở bot ở dưới ngón tay.
 - Nhật ký, Hồ sơ, Provider và Sử dụng có bố cục mới, dễ đọc hơn trên màn hình nhỏ và khi chọn chữ lớn.
 - Biểu đồ Sử dụng dùng bộ màu mới, dễ phân biệt hơn.
+- Model đầu tiên bạn lưu tự thành model mặc định, không phải bấm thêm bước nào.
 - Sửa lỗi bấm sang bot khác rồi quay lại ngay thì có lúc trang hiện nhầm cuộc trò chuyện.
 - "Thử lại" sau một lượt lỗi giờ trả lời đúng câu vừa hỏi, không quay về câu cũ.
 - Sửa lỗi thẻ xin duyệt có lúc vẫn hiện "đang chờ" dù bạn đã trả lời.

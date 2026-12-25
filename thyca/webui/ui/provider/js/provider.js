@@ -178,17 +178,17 @@ function safeMeta(values, oldMeta, keyPresence = {}) {
   for (const id of Object.keys(values.providers || {})) providers[id] = !!keyPresence[id] || providerHasStoredKey(id, oldMeta) || !!values.providers[id]?.apiKey;
   return { ...oldMeta, providers, hasApiKey: Object.hasOwn(providers, values.defaultProvider) && !!providers[values.defaultProvider] };
 }
-function applyConfig(payload) {
+function applyConfig(payload, { ownSave = false } = {}) {
   const values = payload.values || {}; values.providers ||= {}; values.models ||= {};
   const meta = payload.meta || {}; const fingerprint = providerFingerprint(values, meta);
   if (state.connectionFingerprint !== null && state.connectionFingerprint !== fingerprint) {
-    state.connectionRevision++; invalidateDiscovery('Kết nối đã thay đổi. Tải lại danh sách model.');
+    state.connectionRevision++; invalidateDiscovery(ownSave ? '' : 'Kết nối đã thay đổi. Tải lại danh sách model.');
   }
   state.connectionFingerprint = fingerprint; state.schema = payload.schema || {}; state.values = values; state.meta = meta;
   state.movedAddresses = Array.isArray(payload.movedAddresses) ? payload.movedAddresses : [];
   state.loading = false; renderAll(); refreshBusyState();
 }
-async function refreshConfig() { const payload = await getJson('/api/config'); applyConfig(payload); return payload; }
+async function refreshConfig(how) { const payload = await getJson('/api/config'); applyConfig(payload, how); return payload; }
 
 async function syncExternalConfig() {
   if (externalSyncInFlight || state.loading || state.saving || state.reloading || !state.values || editorIsDirty()) return;
@@ -391,9 +391,12 @@ function savedModelMeta(id) {
   const model = state.values?.models?.[id] || {};
   const bits = [];
   if (model.input || model.cache || model.output) bits.push(`$${model.input}/${model.cache}/${model.output}`);
-  if (Number.isInteger(model.contextTokens)) bits.push(`${formatTokenCount(model.contextTokens)} ctx`);
-  if (Number.isInteger(model.maxTokens)) bits.push(`${formatTokenCount(model.maxTokens)} max`);
-  if (Array.isArray(model.reasoningEfforts) && model.reasoningEfforts.length) bits.push(model.reasoningEfforts.join(', '));
+  if (Number.isInteger(model.contextTokens)) bits.push(`${formatTokenCount(model.contextTokens)} token`);
+  if (Number.isInteger(model.maxTokens)) bits.push(`${formatTokenCount(model.maxTokens)} đầu ra`);
+  if (Array.isArray(model.reasoningEfforts) && model.reasoningEfforts.length) {
+    const all = effortChoices().every(level => model.reasoningEfforts.includes(level));
+    bits.push(all ? 'đủ mức suy luận' : `suy luận ${model.reasoningEfforts.join(', ')}`);
+  }
   return bits.join(' · ');
 }
 function renderSavedModels() {
@@ -420,17 +423,19 @@ function renderSavedModels() {
     name.className = 'saved-model-name'; name.textContent = id;
     name.title = id;
     info.appendChild(name);
+    for (const [shown, text, kind] of [[id === def, 'Mặc định', ' is-ok'], [isEditing, 'Đang sửa', '']]) {
+      if (!shown) continue;
+      const tag = document.createElement('span');
+      tag.className = 'tag' + kind; tag.textContent = text;
+      info.appendChild(tag);
+    }
     const meta = document.createElement('span');
     meta.className = 'saved-model-meta'; meta.textContent = savedModelMeta(id);
     info.appendChild(meta);
     item.appendChild(info);
     const actions = document.createElement('span');
     actions.className = 'saved-model-actions';
-    if (id === def) {
-      const badge = document.createElement('span');
-      badge.className = 'tag is-ok'; badge.textContent = 'Mặc định';
-      actions.appendChild(badge);
-    } else {
+    if (id !== def) {
       const use = document.createElement('button');
       use.type = 'button'; use.className = 'quiet-button';
       use.dataset.action = 'default'; use.dataset.model = id;
@@ -438,12 +443,7 @@ function renderSavedModels() {
       use.onclick = () => { void setDefaultModel(id); };
       actions.appendChild(use);
     }
-    if (isEditing) {
-      const tag = document.createElement('span');
-      tag.className = 'tag';
-      tag.textContent = 'Đang sửa';
-      actions.appendChild(tag);
-    } else {
+    if (!isEditing) {
       const edit = document.createElement('button');
       edit.type = 'button'; edit.className = 'quiet-button';
       edit.dataset.action = 'edit'; edit.dataset.model = id;
@@ -455,7 +455,7 @@ function renderSavedModels() {
     del.type = 'button'; del.className = 'quiet-button is-danger';
     del.dataset.action = 'delete'; del.dataset.model = id;
     del.textContent = 'Xóa'; del.disabled = busy || id === def;
-    if (id === def) del.title = 'Đang là model mặc định. Chọn model khác trước khi xóa.';
+    del.hidden = id === def;
     del.onclick = () => { void deleteSavedModel(id); };
     actions.appendChild(del);
     item.appendChild(actions);
@@ -694,6 +694,7 @@ function mergeEditorDraft(fresh, draft) {
     values.models = { ...values.models, [draft.modelId]: entry };
   }
   if (!Object.hasOwn(values.providers, values.defaultProvider)) values.defaultProvider = draft.id;
+  if (!values.defaultModel && !draft.connectionOnly) values.defaultModel = draft.modelId;
   return values;
 }
 function configSavedEvent() { window.dispatchEvent(new Event('thyca:config-saved')); }
@@ -732,7 +733,7 @@ async function commitValues(buildValues, { note = '', onPosted = null, passphras
     state.cleanStatus = 'Đã lưu';
     setSaveStatus('Đã lưu', response.ready === false ? 'warn' : 'ok');
     try {
-      await refreshConfig();
+      await refreshConfig({ ownSave: true });
       setSaveStatus('Đã lưu', response.ready === false ? 'warn' : 'ok');
       const notReadyText = !state.values?.defaultModel
         ? (note || 'Đã lưu cấu hình. Chọn “Đặt mặc định” ở danh sách bên dưới để bắt đầu trò chuyện.')
@@ -762,12 +763,15 @@ async function submitEditor(event) {
   clearFieldErrors(); setFormStatus('');
   let draft, passphrase; try { draft = draftForSave(); passphrase = draftPassphrase(); } catch (error) { fail(error); return false; }
   const isAlreadyDefault = !draft.connectionOnly && draft.modelId === (state.values?.defaultModel || '');
+  const isFirstModel = !draft.connectionOnly && !state.values?.defaultModel;
   return commitValues(fresh => mergeEditorDraft(fresh, draft), {
     passphrase,
     note: draft.connectionOnly
       ? `Đã lưu kết nối “${draft.id}”.`
       : isAlreadyDefault
         ? `Đã lưu ${draft.modelId}.`
+        : isFirstModel
+          ? `Đã lưu ${draft.modelId} và đặt làm model mặc định. Bạn có thể bắt đầu trò chuyện.`
         : `Đã lưu ${draft.modelId}. Chọn “Đặt mặc định” ở danh sách bên dưới để dùng model này.`,
     onPosted: () => {
       state.editingProvider = draft.id;

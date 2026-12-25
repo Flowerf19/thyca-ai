@@ -29,7 +29,7 @@ Mở Thyca (`thyca serve`, http://127.0.0.1:19502) → Cài đặt → **Provide
    provider có. Key sai/key thiếu sẽ báo ngay tại đây.
 3. **Thêm model**: chọn model từ danh sách vừa tải (hoặc nhập đúng ID),
    bấm Thêm. Model tự thuộc về provider đang sửa.
-4. **Đặt mặc định**: chọn model chat mặc định (và provider mặc định nếu có
+4. **Đặt mặc định**: model đầu tiên bạn lưu tự thành mặc định. Có nhiều model thì chọn model chat mặc định (và provider mặc định nếu có
    nhiều provider).
 5. **Lưu cấu hình**: sau khi lưu, Thyca **tự test API** bằng một câu hỏi nhỏ
    và báo `OK (model · ms)` hoặc lỗi cụ thể. Thấy OK mới yên tâm dùng.

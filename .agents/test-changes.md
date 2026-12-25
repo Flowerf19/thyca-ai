@@ -16,6 +16,7 @@ One line per test file: every value an existing test no longer expects, and the 
 - `tests/test_chat_app.py`, `tests/test_chat_app_turns.py`, `tests/test_serve_chat.py`: a short message compared up to `"\n<context_budget>\n"` (part `0` of the split) -> no line is sent below 80%, the whole text is compared again -- decision: .agents/decisions/2026-12-25-context-sent.md (C5)
 - `tests/test_bots_context.py`: no row of `"kind"` `"room_context"` after a failed turn, and the earlier message found in the last block (`-1`) -> the row is kept and the message is in the next prompt once -- decision: .agents/decisions/2026-12-25-group-memory.md (G1, G2)
 - `tests/test_phasec_unification.py`: no error marker on the first row of the retried log (`0`) -> no error marker on any row, the group row now stands first -- decision: .agents/decisions/2026-12-25-group-memory.md (G2)
+- `tests/test_provider_frontend.py`: after the first model is saved `defaultModel` is `""`, the line says `"Hiện tại: Chưa chọn model mặc định."` and the row offers `"Đặt mặc định"` -> the first saved model is the default in the same save, and a later model leaves it alone -- decision: user 2026-12-25 "việc set model xong k tự mặc định luôn nếu lần đầu"
 
 ## Since `main`, before this list existed
 

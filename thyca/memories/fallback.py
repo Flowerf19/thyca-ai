@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from thyca.memories.archive_store import ArchiveError
-from thyca.memories.heading import is_visible, read_text_file
+from thyca.memories.heading import is_visible, iter_session_blocks, read_text_file
 
 
 def read_unindexed_chunk(
@@ -29,7 +29,7 @@ def read_unindexed_chunk(
     if sid.startswith("canonical#"):
         raise original
     try:
-        path, _ = writer.locate(sid)
+        path, entry = writer.locate(sid)
     except ArchiveError:
         raise original from None
     try:
@@ -44,8 +44,13 @@ def read_unindexed_chunk(
     chunks = archive.chunker.chunk_markdown(
         path, whole, source_kind="daily", timeline_day=day
     )
+    blocks = iter_session_blocks(whole.splitlines(), str(path))
+    first = next((meta for meta, resolved, _start, _end in blocks if resolved == entry), None)
     for chunk in chunks:
         if chunk.chunk_id == chunk_id:
+            # SECURITY: read checks look at the first entry of an id, so its owner and chat must match.
+            if first is not None and (chunk.bots, chunk.chat_session) != (first.bots, first.chat):
+                break
             if not is_visible(chunk.expires_at, now):
                 raise ArchiveError(f"chunk expired: {chunk_id}")
             return chunk.text_raw, sid

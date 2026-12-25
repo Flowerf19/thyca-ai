@@ -5,11 +5,18 @@ import sqlite3
 import threading
 from collections.abc import Callable
 from functools import wraps
+from pathlib import Path
 
 _TABLES = {
     "leaf_gets": ("get_count", "last_get_at"),
     "leaf_searches": ("search_count", "last_search_at"),
 }
+OUTSIDE_SQL = "(path < ? OR path >= ?)"
+
+
+def outside(folder: Path) -> tuple[str, str]:
+    """Values for ``OUTSIDE_SQL``: files of ``folder`` sort from ``folder/`` up to ``folder0``."""
+    return f"{folder}/", f"{folder}0"
 
 
 def is_lock_error(exc: sqlite3.OperationalError) -> bool:
@@ -45,10 +52,12 @@ class LeafUsage:
     def __init__(
         self,
         db: sqlite3.Connection,
+        folder: Path,
         lock: threading.RLock | None = None,
         error_cls: Callable[[str], Exception] | None = None,
     ) -> None:
         self._db = db
+        self._outside = outside(folder)
         self._lock = lock if lock is not None else threading.RLock()
         self._error_cls = error_cls
 
@@ -91,6 +100,21 @@ class LeafUsage:
         for table in _TABLES:
             self._db.executemany(f"DELETE FROM {table} WHERE chunk_id = ?", rows)
 
+    def _move_ids(self, moves: list[tuple[str, str, str]]) -> None:
+        """Raw ``(chunk_id, memory_id, old chunk_id)`` moves for the caller's transaction.
+
+        Counts that meet under one id are counts of one leaf, so they add up."""
+        for table, (count_col, time_col) in _TABLES.items():
+            self._db.executemany(
+                f"INSERT INTO {table}(chunk_id, memory_id, {count_col}, {time_col}) "
+                f"SELECT ?, ?, {count_col}, {time_col} FROM {table} WHERE chunk_id = ? "
+                f"ON CONFLICT(chunk_id) DO UPDATE SET "
+                f"{count_col} = {count_col} + excluded.{count_col}, "
+                f"{time_col} = max({time_col}, excluded.{time_col})",
+                moves,
+            )
+        self._delete_ids([old for _chunk_id, _memory_id, old in moves])
+
     def _map(self, table: str) -> dict[str, tuple[int, str]]:
         count_col, time_col = _TABLES[table]
         return {
@@ -126,13 +150,20 @@ class LeafUsage:
             raise
 
     def _keep(self, table: str, chunk_ids: set[str]) -> None:
+        """Drop counters of leaves not in ``chunk_ids``.
+
+        Not while another process has the index under another path of the folder:
+        the caller then knows headings without an id by other ids."""
         if table not in _TABLES:
             raise ValueError(f"unknown usage table {table!r}")
         self._db.execute("BEGIN IMMEDIATE")
         try:
-            if not chunk_ids:
+            elsewhere = self._db.execute(
+                f"SELECT 1 FROM source_files WHERE {OUTSIDE_SQL}", self._outside
+            ).fetchone()
+            if elsewhere is None and not chunk_ids:
                 self._db.execute(f"DELETE FROM {table}")
-            else:
+            elif elsewhere is None:
                 self._db.execute("DROP TABLE IF EXISTS temp.keep_ids")
                 self._db.execute("CREATE TEMP TABLE keep_ids(chunk_id TEXT PRIMARY KEY)")
                 self._db.executemany(

@@ -5,6 +5,7 @@ import hashlib
 import re
 import unicodedata
 from bisect import bisect_right
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -21,6 +22,9 @@ _SENTENCE_RE = re.compile(r"(?<=[.!?。])\s+")
 
 MAX_LEAF_CHARS = 800
 MIN_LEAF_CHARS = 20
+# INVARIANT: entries that share an id number their leaves this far apart; an id means the first entry.
+ENTRY_STRIDE = 1_000_000
+FIRST_ENTRY_SQL = f"leaf_ord <= {ENTRY_STRIDE}"
 
 
 @dataclass(frozen=True)
@@ -50,6 +54,11 @@ class Chunk:
     habit: str | None = None
     habit_explicit: bool = False
 
+    @property
+    def in_first_entry(self) -> bool:
+        """Same rule as ``FIRST_ENTRY_SQL``."""
+        return self.leaf_ord <= ENTRY_STRIDE
+
 
 class Chunker:
     """Split daily ``## HH:mm`` sessions and canonical files into leafs."""
@@ -65,9 +74,12 @@ class Chunker:
         path_s = str(path)
         sessions = _sessions(text, source_kind, timeline_day, path_s)
         chunks: list[Chunk] = []
+        entries: Counter[str] = Counter()
         for session in sessions:
             leaves = _split_long(_merge_short(_leaves(session["body"], session["body_start"])))
-            for ord_, leaf in enumerate(leaves, start=1):
+            start = entries[session["memory_id"]] * ENTRY_STRIDE + 1
+            entries[session["memory_id"]] += bool(leaves)
+            for ord_, leaf in enumerate(leaves, start=start):
                 raw = leaf["text"]
                 norm = self.normalize(raw)
                 chunk_id = f"{session['memory_id']}#{ord_}"

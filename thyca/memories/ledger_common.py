@@ -140,7 +140,7 @@ def extract_task_updated_day(text: str | None) -> str | None:
 def today_blocks(
     facade, now: datetime | None
 ) -> tuple[str, Path, list[str], list[tuple[HeadingMeta, str, int, int]]]:
-    """Read and parse today's daily file blocks."""
+    """Read today's daily file and parse the first block of each entry id."""
     today_str = facade.archive.day(now)
     path = facade.thyca_dir / "memory" / f"{today_str}.md"
     try:
@@ -152,7 +152,10 @@ def today_blocks(
     if not text:
         return today_str, path, [], []
     lines = text.splitlines(keepends=True)
-    return today_str, path, lines, list(iter_session_blocks(lines, str(path)))
+    first: dict[str, tuple[HeadingMeta, str, int, int]] = {}
+    for block in iter_session_blocks(lines, str(path)):
+        first.setdefault(block[1], block)
+    return today_str, path, lines, list(first.values())
 
 
 def locate_visible_block(

@@ -24,13 +24,13 @@ from thyca.memories.archive_queries import (
     reader_clause,
     trigram_search_rows,
 )
-from thyca.memories.chunk import Chunk, Chunker
+from thyca.memories.chunk import FIRST_ENTRY_SQL, Chunk, Chunker
 from thyca.memories.heading import VISIBLE_SQL, format_ts
 from thyca.memories.schema import (
     SCHEMA_VERSION,  # noqa: F401 -- reason: re-exported
     init_schema,
 )
-from thyca.memories.usage import LeafUsage, guarded
+from thyca.memories.usage import OUTSIDE_SQL, LeafUsage, guarded, outside
 
 _hit_from_row = hit_from_row
 
@@ -44,7 +44,10 @@ class ArchiveStore:
         self._error_cls = ArchiveError
         self._db = self._connect(db_path)
         self._init_schema()
-        self.usage = LeafUsage(self._db, lock=self._lock, error_cls=ArchiveError)
+        self._outside = outside(db_path.parent)
+        self.usage = LeafUsage(
+            self._db, db_path.parent, lock=self._lock, error_cls=ArchiveError
+        )
 
     @guarded
     def close(self) -> None:
@@ -74,7 +77,12 @@ class ArchiveStore:
     ) -> None:
         self._db.execute("BEGIN IMMEDIATE")
         try:
+            # INVARIANT: one file name is one source, whatever folder path it was indexed under.
             self._db.execute("DELETE FROM source_files WHERE path = ?", (path,))
+            self._db.execute(
+                f"DELETE FROM source_files WHERE {OUTSIDE_SQL} AND path LIKE '%/' || ?",
+                (*self._outside, Path(path).name),
+            )
             self._db.execute(
                 """INSERT INTO source_files(path, source_kind, timeline_day, mtime_ns, size_bytes)
                    VALUES (?, ?, ?, ?, ?)""",
@@ -136,11 +144,45 @@ class ArchiveStore:
             raise
 
     @guarded
+    def move_sources(self, moved: dict[str, str], renamed: dict[str, Chunk]) -> None:
+        """Give sources their new path and usage its new leaf ids, all at once.
+
+        A file with renamed leaves gets an impossible time, so ``reindex`` reads it again."""
+        self._db.execute("BEGIN IMMEDIATE")
+        try:
+            self._db.execute("PRAGMA defer_foreign_keys = ON")
+            for old, new in moved.items():
+                self._db.execute(
+                    """DELETE FROM source_files WHERE path = ?
+                       AND EXISTS (SELECT 1 FROM source_files WHERE path = ?)""",
+                    (new, old),
+                )
+                self._db.execute("UPDATE source_files SET path = ? WHERE path = ?", (new, old))
+                self._db.execute("UPDATE chunks SET path = ? WHERE path = ?", (new, old))
+            self._db.executemany(
+                "UPDATE source_files SET mtime_ns = -1 WHERE path = ?",
+                {(leaf.path,) for leaf in renamed.values()},
+            )
+            self.usage._move_ids(
+                [(leaf.chunk_id, leaf.memory_id, old) for old, leaf in renamed.items()]
+            )
+            self._db.commit()
+        except Exception:
+            self._db.rollback()
+            raise
+
+    @guarded
     def source_stat(self, path: str) -> tuple[int, int] | None:
         row = self._db.execute(
             "SELECT mtime_ns, size_bytes FROM source_files WHERE path = ?",
             (path,),
         ).fetchone()
+        if row is None:
+            row = self._db.execute(
+                f"""SELECT mtime_ns, size_bytes FROM source_files
+                    WHERE {OUTSIDE_SQL} AND path LIKE '%/' || ?""",
+                (*self._outside, Path(path).name),
+            ).fetchone()
         if row is None:
             return None
         return int(row["mtime_ns"]), int(row["size_bytes"])
@@ -235,18 +277,23 @@ class ArchiveStore:
 
     @guarded
     def get_chunk(self, chunk_id: str, now: str) -> sqlite3.Row | None:
+        # SECURITY: read checks look at the first entry of an id, so its owner and chat must match.
         return self._db.execute(
             f"""SELECT * FROM chunks WHERE chunk_id = ?
+               AND (bots, chat_session) IS (
+                   SELECT bots, chat_session FROM chunks AS first WHERE first.path = chunks.path
+                   AND first.memory_id = chunks.memory_id AND first.leaf_ord = 1)
                AND {VISIBLE_SQL}""",
             (chunk_id, now),
         ).fetchone()
 
     @guarded
     def get_memory(self, memory_id: str, now: str) -> list[sqlite3.Row]:
+        """Visible leaves of the first entry with this id, the one every edit acts on."""
         return list(
             self._db.execute(
                 f"""SELECT * FROM chunks WHERE memory_id = ?
-                   AND {VISIBLE_SQL}
+                   AND {FIRST_ENTRY_SQL} AND {VISIBLE_SQL}
                    ORDER BY leaf_ord ASC""",
                 (memory_id, now),
             )
@@ -296,9 +343,20 @@ class ArchiveStore:
                            MAX(chat_session) AS chat,
                            GROUP_CONCAT(text_raw, char(10)) AS text_raw
                     FROM chunks
-                    WHERE task IS NOT NULL AND {VISIBLE_SQL}{clause}
+                    WHERE task IS NOT NULL AND {FIRST_ENTRY_SQL} AND {VISIBLE_SQL}{clause}
                     GROUP BY task, memory_id""",
                 (now, *clause_params),
+            )
+        )
+
+    @guarded
+    def task_leaves(self, task: str, now: str) -> list[sqlite3.Row]:
+        """Day, line, id and owner of every visible leaf of a task, whichever entry holds it."""
+        return list(
+            self._db.execute(
+                f"""SELECT timeline_day, line_start, memory_id, bots FROM chunks
+                    WHERE task = ? AND {VISIBLE_SQL}""",
+                (task, now),
             )
         )
 
@@ -316,7 +374,7 @@ class ArchiveStore:
                            MAX(chat_session) AS chat,
                            GROUP_CONCAT(text_raw, char(10)) AS text_raw
                     FROM chunks
-                    WHERE kind = 'habit' AND {VISIBLE_SQL}{clause}
+                    WHERE kind = 'habit' AND {FIRST_ENTRY_SQL} AND {VISIBLE_SQL}{clause}
                     GROUP BY memory_id""",
                 (now, *clause_params),
             )
@@ -338,7 +396,8 @@ class ArchiveStore:
             "SELECT memory_id, MAX(bots) AS bots, MAX(chat_session) AS chat_session, "
             "MAX(project) AS project, MAX(timeline_day) AS day "
             "FROM chunks "
-            f"WHERE source_kind = 'daily' AND task IS NULL AND kind IS NULL AND {VISIBLE_SQL}{clause}"
+            "WHERE source_kind = 'daily' AND task IS NULL AND kind IS NULL "
+            f"AND {FIRST_ENTRY_SQL} AND {VISIBLE_SQL}{clause}"
         )
         if chat_session is None:
             sql += " AND chat_session IS NULL"
@@ -357,7 +416,7 @@ class ArchiveStore:
     def memory_bots(self, memory_id: str) -> tuple[str, ...] | None:
         """Owner list of one memory session; None = legacy (team) entry."""
         row = self._db.execute(
-            "SELECT bots FROM chunks WHERE memory_id = ? LIMIT 1",
+            "SELECT bots FROM chunks WHERE memory_id = ? ORDER BY leaf_ord LIMIT 1",
             (memory_id,),
         ).fetchone()
         if row is None:
@@ -408,7 +467,7 @@ class ArchiveStore:
                       timeline_day, expires_at, bots, kind, task, status, habit,
                       leaf_ord
                FROM chunks
-               WHERE {VISIBLE_SQL}
+               WHERE {FIRST_ENTRY_SQL} AND {VISIBLE_SQL}
                ORDER BY memory_id ASC, leaf_ord ASC, chunk_id ASC""",
             (now,),
         )
@@ -419,7 +478,7 @@ class ArchiveStore:
         now_ts = now if now is not None else format_ts(None)
         row = self._db.execute(
             f"""SELECT COUNT(*) AS n FROM chunks WHERE memory_id = ?
-               AND {VISIBLE_SQL}""",
+               AND {FIRST_ENTRY_SQL} AND {VISIBLE_SQL}""",
             (memory_id, now_ts),
         ).fetchone()
         return int(row["n"]) if row else 0
@@ -434,7 +493,7 @@ class ArchiveStore:
         marks = ",".join("?" * len(unique))
         rows = self._db.execute(
             f"""SELECT memory_id, COUNT(*) AS n FROM chunks
-                WHERE memory_id IN ({marks}) AND {VISIBLE_SQL}
+                WHERE memory_id IN ({marks}) AND {FIRST_ENTRY_SQL} AND {VISIBLE_SQL}
                 GROUP BY memory_id""",
             [*unique, now_ts],
         )

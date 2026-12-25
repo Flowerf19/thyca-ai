@@ -22,7 +22,7 @@ from thyca.memories.archive_store import (
     SearchResult,  # noqa: F401 -- reason: re-exported
     hit_from_row,
 )
-from thyca.memories.chunk import Chunker
+from thyca.memories.chunk import Chunk, Chunker
 from thyca.memories.heading import day, format_ts, read_text_file
 
 
@@ -59,25 +59,22 @@ class ArchivedMemory:
         return str(row["memory_id"])
 
     def reindex(self, now: datetime | None = None) -> None:
+        """Match the index to the files of the folder, wherever the folder is now."""
         today = self.day(now)
-        wanted: set[str] = set()
-        for name in ("SOUL.md", "USER.md", "IDENTITY.md"):
-            path = self.thyca_dir / name
-            wanted.add(str(path))
-            self._reindex_file(path, "canonical", None, today)
-        memory_dir = self.thyca_dir / "memory"
-        if memory_dir.is_dir():
-            for path in sorted(memory_dir.glob("????-??-??.md")):
-                if not path.is_file() or path.is_symlink():
-                    continue
-                day = path.stem
-                if not DATE_RE.fullmatch(day):
-                    continue
-                wanted.add(str(path))
-                self._reindex_file(path, "daily", day, today)
-        existing = set(self.store.list_paths())
-        for stale in existing - wanted:
-            self.store.drop_source(stale)
+        sources = self._sources()
+        here = {str(path) for path, _kind, _day in sources}
+        elsewhere = [Path(path) for path in self.store.list_paths() if path not in here]
+        by_name = {path.name: path for path, _kind, _day in sources} if elsewhere else {}
+        moved: dict[Path, Path] = {}
+        for indexed in elsewhere:
+            if indexed.name in by_name:
+                moved[indexed] = by_name[indexed.name]
+            else:
+                self.store.drop_source(str(indexed))
+        if moved:
+            self._follow_folder(moved, sources)
+        for path, kind, timeline_day in sources:
+            self._reindex_file(path, kind, timeline_day, today)
 
     def fts_hits(
         self,
@@ -187,6 +184,62 @@ class ArchivedMemory:
             text += f"\n<!-- more:{len(rows) - GET_MEMORY_CAP} -->"
         return text
 
+    def _sources(self) -> list[tuple[Path, str, str | None]]:
+        """Files the index covers, as ``(path, source_kind, timeline_day)``."""
+        sources: list[tuple[Path, str, str | None]] = [
+            (self.thyca_dir / name, "canonical", None)
+            for name in ("SOUL.md", "USER.md", "IDENTITY.md")
+        ]
+        sources.extend(
+            (path, "daily", path.stem)
+            for path in sorted((self.thyca_dir / "memory").glob("????-??-??.md"))
+            if DATE_RE.fullmatch(path.stem)
+        )
+        return [source for source in sources if source[0].is_file() and not source[0].is_symlink()]
+
+    def _follow_folder(
+        self, moved: dict[Path, Path], sources: list[tuple[Path, str, str | None]]
+    ) -> None:
+        """Move sources indexed under an old folder path to where the folder is now.
+
+        A heading without an id is known by a hash of its full path, so its
+        leaves and usage counters also change id. Today's file has counters but
+        is not indexed yet, so every file is read, not only the moved ones."""
+        folders = {
+            path.parent.parent if DATE_RE.fullmatch(path.stem) else path.parent for path in moved
+        }
+        renamed: dict[str, Chunk] = {}
+        for path, kind, timeline_day in sources:
+            text = self._read(path)
+            if text is None:
+                continue
+            leaves = self.chunker.chunk_markdown(
+                path, text, source_kind=kind, timeline_day=timeline_day
+            )
+            current = {leaf.chunk_id for leaf in leaves}
+            for folder in folders:
+                before = self.chunker.chunk_markdown(
+                    folder / path.relative_to(self.thyca_dir),
+                    text,
+                    source_kind=kind,
+                    timeline_day=timeline_day,
+                )
+                renamed.update(
+                    (old.chunk_id, leaf)
+                    for old, leaf in zip(before, leaves, strict=True)
+                    if old.chunk_id not in current
+                )
+        self.store.move_sources({str(old): str(new) for old, new in moved.items()}, renamed)
+
+    @staticmethod
+    def _read(path: Path) -> str | None:
+        try:
+            return read_text_file(path)
+        except UnicodeDecodeError as exc:
+            raise ArchiveError(f"memory file is not valid UTF-8: {path}") from exc
+        except FileNotFoundError:
+            return None
+
     def _reindex_file(self, path: Path, kind: str, day: str | None, today: str) -> None:
         if kind == "daily" and day is not None and day >= today:
             self.store.drop_source(str(path))
@@ -198,12 +251,7 @@ class ArchivedMemory:
         prev = self.store.source_stat(str(path))
         if prev == (stat.st_mtime_ns, stat.st_size):
             return
-        try:
-            text = read_text_file(path)
-        except UnicodeDecodeError as exc:
-            raise ArchiveError(f"memory file is not valid UTF-8: {path}") from exc
-        except FileNotFoundError:
-            text = None
+        text = self._read(path)
         if text is None:
             self.store.drop_source(str(path))
             return

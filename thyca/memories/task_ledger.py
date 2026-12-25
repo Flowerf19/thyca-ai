@@ -12,6 +12,7 @@ from thyca.memories.heading import (
     format_body,
     format_ts,
     is_visible,
+    iter_session_blocks,
     memory_id,
     read_text_file,
     utc_now,
@@ -121,7 +122,11 @@ def build_task_catalog(
         )
         by_session: dict[str, list] = {}
         for chunk in today_chunks:
-            if chunk.task is None or chunk.memory_id in members_by_session:
+            if (
+                chunk.task is None
+                or not chunk.in_first_entry
+                or chunk.memory_id in members_by_session
+            ):
                 continue
             if not facade._entry_readable(
                 getattr(chunk, "chat_session", None),
@@ -278,18 +283,18 @@ def check_task_close_allowed(facade, task: str | None, now: datetime | None) -> 
     if caller in (None, "thyca"):
         return
     now_ts = format_ts(utc_now(now))
-    openers: list[tuple[str, int, str, tuple[str, ...] | None]] = []
-    for row in facade.archive.store.task_memory_rows(now_ts, reader=None):
-        if str(row["task"]) != task:
-            continue
-        openers.append((
-            str(row["first_day"]),
-            int(row["first_line"]),
+    # SECURITY: the opener may stand in a later entry under a shared id, which no list by id shows.
+    openers: list[tuple[str, int, str, tuple[str, ...] | None]] = [
+        (
+            str(row["timeline_day"]),
+            int(row["line_start"]),
             str(row["memory_id"]),
             decode_bots(row["bots"]),
-        ))
-    today_str, _path, _lines, blocks = today_blocks(facade, now)
-    for meta, resolved, start, _end in blocks:
+        )
+        for row in facade.archive.store.task_leaves(task, now_ts)
+    ]
+    today_str, path, lines, _first_blocks = today_blocks(facade, now)
+    for meta, resolved, start, _end in iter_session_blocks(lines, str(path)):
         if meta.task == task and is_visible(meta.expires_at, now):
             openers.append((today_str, start + 1, memory_id(today_str, resolved), meta.bots))
     if not openers:

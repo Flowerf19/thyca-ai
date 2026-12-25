@@ -1,21 +1,27 @@
 """Archived lexical memory — GOAL-002 / TASK-104-107."""
 from __future__ import annotations
 
+import json
+import shutil
 import sqlite3
 import threading
 import threading as _t
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
+
+import pytest
 
 from thyca.core.channel import WindowRef
 from thyca.memories import ArchivedMemory, ArchiveError, Chunker
 from thyca.memories.archive_store import ArchiveStore, Hit
-from thyca.memories.chunk import MAX_LEAF_CHARS, Chunk
+from thyca.memories.chunk import ENTRY_STRIDE, MAX_LEAF_CHARS, Chunk
 from thyca.memories.facade import MemoryFacade
 from thyca.memories.habits import habit_observations
+from thyca.memories.identity import bind_bot_id, reset_bot_id
 from thyca.memories.rank import _promote_in_order_span
-from thyca.memories.usage import guarded, is_lock_error
+from thyca.memories.search import list_day_entries
+from thyca.memories.usage import LeafUsage, guarded, is_lock_error
 from thyca.memories.visibility import MemoryView, bound_memory_view
 
 TZ = ZoneInfo("Asia/Ho_Chi_Minh")
@@ -558,3 +564,586 @@ def test_trigram_runs_under_memory_view_when_fts_visible_below_limit(tmp_path: P
     with bound_memory_view(view):
         res = facade.search("thit quya", limit=5, now=now)
     assert [hit.memory_id for hit in res.hits] == [sid_self]
+
+
+def _open(root: Path) -> MemoryFacade:
+    return MemoryFacade(root, timezone_name="Asia/Ho_Chi_Minh")
+
+
+def _seed_used(root: Path) -> dict[str, tuple[int, int]]:
+    """Notes with an id, and one without in a closed day, in today and in USER.md."""
+    root.mkdir(parents=True)
+    _seed(root)
+    facade = _open(root)
+    today = root / "memory" / f"{facade.archive.day()}.md"
+    today.write_text(f"# {today.stem}\n", encoding="utf-8")
+    for path, note in (
+        (root / "memory" / "2026-08-13.md", "## 21:00 — xe đạp\n- sửa chiếc xe đạp màu xanh\n"),
+        (root / "USER.md", "## 07:00 — trà sen\n- thích uống trà sen buổi sáng\n"),
+        (today, "## 06:30 — điều hoà\n- gọi thợ sửa điều hoà phòng khách\n"),
+    ):
+        with path.open("a", encoding="utf-8") as stream:
+            stream.write(note)
+    facade.archive.reindex()
+    for times, query in enumerate(("thịt quay", "chiếc xe đạp", "uống trà sen", "sửa điều hoà"), 1):
+        for _ in range(times):
+            assert facade.search(query, limit=1).hits
+    facade.get(memory_id="2026-08-13#e5f6a7b8")
+    facade.archive.store.close()
+    used = _usage(root)
+    assert used == {
+        "ăn sáng bún bò": (0, 0),
+        "bàn đồ nướng": (1, 1),
+        "xe đạp": (0, 2),
+        "trà sen": (0, 3),
+        "điều hoà": (0, 4),
+    }
+    return used
+
+
+def _usage(root: Path) -> dict[str, tuple[int, int]]:
+    """Start on ``root`` and return ``title: (read, found)`` as the Memories page shows it."""
+    facade = _open(root)
+    assert all(Path(path).is_relative_to(root) for path in facade.archive.store.list_paths())
+    used = {
+        leaf.heading.split("— ")[-1]: (leaf.get_count, leaf.search_count)
+        for leaf in facade.stats().leaves
+    }
+    facade.archive.store.close()
+    return used
+
+
+@pytest.mark.parametrize(
+    "arrive",
+    [
+        lambda old, new: old.rename(new),
+        lambda old, new: shutil.copytree(old, new),
+        lambda old, new: shutil.copytree(old, new, copy_function=shutil.copy),
+        lambda old, new: new.symlink_to(old),
+    ],
+    ids=["renamed", "copied", "copied-with-new-file-times", "symlink"],
+)
+def test_folder_at_another_path_opens_with_every_counter(tmp_path: Path, arrive) -> None:
+    old, new = tmp_path / "old", tmp_path / "new"
+    used = _seed_used(old)
+    arrive(old, new)
+
+    assert _usage(new) == used
+
+    facade = _open(new)
+    hit = facade.search("chiếc xe đạp", limit=1).hits[0]
+    assert "sửa chiếc xe đạp" in facade.get(memory_id=hit.memory_id)
+    facade.archive.store.close()
+
+
+def test_linked_home_and_real_home_can_take_turns(tmp_path: Path) -> None:
+    (tmp_path / "home").symlink_to("var/home")
+    real, linked = tmp_path / "var/home/u/.thyca", tmp_path / "home/u/.thyca"
+    used = _seed_used(real)
+
+    assert [_usage(root) for root in (linked, real, linked)] == [used] * 3
+
+
+def test_moved_folder_drops_only_counters_of_a_deleted_day(tmp_path: Path) -> None:
+    old, new = tmp_path / "old", tmp_path / "new"
+    used = _seed_used(old)
+    old.rename(new)
+    (new / "memory" / "2026-08-13.md").unlink()
+
+    left = {title: used[title] for title in ("trà sen", "điều hoà")}
+    assert _usage(new) == left
+    store = ArchiveStore(new / "memory.sqlite")
+    assert store.usage.get_map() == {}
+    assert len(store.usage.search_map()) == len(left)
+    store.close()
+
+
+def test_index_left_half_moved_by_a_crashed_start_heals(tmp_path: Path) -> None:
+    old, new = tmp_path / "old", tmp_path / "new"
+    _seed_used(old)
+    (old / "SOUL.md").write_text("", encoding="utf-8")
+    used = _usage(old)
+    old.rename(new)
+    stat = (new / "SOUL.md").stat()
+    store = ArchiveStore(new / "memory.sqlite")
+    store._db.execute(
+        "INSERT INTO source_files VALUES (?, 'canonical', NULL, ?, ?)",
+        (str(new / "SOUL.md"), stat.st_mtime_ns, stat.st_size),
+    )
+    store._db.commit()
+    store.close()
+
+    assert _usage(new) == used
+
+
+def test_counts_recorded_under_two_paths_add_up(tmp_path: Path) -> None:
+    real, link = tmp_path / "real", tmp_path / "link"
+    used = _seed_used(real)
+    link.symlink_to(real)
+    first, second = _open(real), _open(link)
+    first.search("sửa điều hoà", limit=1)
+    first.archive.reindex()
+    first.archive.store.close()
+    second.archive.store.close()
+
+    assert _usage(real) == used | {"điều hoà": (0, 5)}
+
+
+def test_failed_move_leaves_index_and_counters_as_they_were(tmp_path: Path, monkeypatch) -> None:
+    old, new = tmp_path / "old", tmp_path / "new"
+    used = _seed_used(old)
+    old.rename(new)
+
+    def boom(self: LeafUsage, moves: list[tuple[str, str, str]]) -> None:
+        raise RuntimeError("crash between index move and usage move")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(LeafUsage, "_move_ids", boom)
+        with pytest.raises(RuntimeError, match="crash between"):
+            _open(new)
+
+    store = ArchiveStore(new / "memory.sqlite")
+    assert all(Path(path).is_relative_to(old) for path in store.list_paths())
+    store.close()
+    assert _usage(new) == used
+
+
+def test_replace_source_takes_over_the_file_from_another_folder_path(tmp_path: Path) -> None:
+    store = _seeded_store(tmp_path)
+    path = "/home/u/.thyca/memory/2026-09-01.md"
+    store.replace_source(
+        path, "daily", "2026-09-01", 1, 9, [_chunk("c1", path, "2026-09-01#aaaaaaaa")]
+    )
+
+    assert store.list_paths() == [path]
+    assert store.chunk_ids() == ["c1"]
+    assert store.usage.get_map() == {"c1": (1, "2026-09-01T00:00:00Z")}
+    store.close()
+
+
+@pytest.mark.parametrize(
+    "step", ["list_paths", "source_stat", "chunk_ids", "keep_gets", "keep_searches"]
+)
+def test_second_process_on_another_path_cuts_into_a_refresh_without_loss(
+    tmp_path: Path, monkeypatch, step: str
+) -> None:
+    real, link = tmp_path / "real", tmp_path / "link"
+    used = _seed_used(real)
+    link.symlink_to(real)
+    first, second = _open(real), _open(link)
+    owner = first.archive.store.usage if step.startswith("keep") else first.archive.store
+    original = getattr(owner, step)
+
+    def cut_in(*args: object) -> object:
+        monkeypatch.setattr(owner, step, original)
+        second._refresh_index()
+        return original(*args)
+
+    monkeypatch.setattr(owner, step, cut_in)
+    first.reinforce("2026-08-13#e5f6a7b8")
+    assert getattr(owner, step) == original
+    first.archive.store.close()
+    second.archive.store.close()
+
+    assert _usage(real) == used
+
+
+def test_two_starts_at_once_on_a_moved_folder_keep_every_counter(
+    tmp_path: Path, monkeypatch
+) -> None:
+    old, new = tmp_path / "old", tmp_path / "new"
+    used = _seed_used(old)
+    old.rename(new)
+    move = ArchiveStore.move_sources
+
+    def late(self: ArchiveStore, moved: dict[str, str], renamed: dict[str, Chunk]) -> None:
+        monkeypatch.setattr(ArchiveStore, "move_sources", move)
+        second = _open(new)
+        listing = second.archive.store.chunk_ids
+
+        def cut_in() -> list[str]:
+            move(self, moved, renamed)
+            return listing()
+
+        monkeypatch.setattr(second.archive.store, "chunk_ids", cut_in)
+        second._refresh_index()
+        second.archive.store.close()
+
+    monkeypatch.setattr(ArchiveStore, "move_sources", late)
+    _open(new).archive.store.close()
+    assert ArchiveStore.move_sources is move
+
+    assert _usage(new) == used
+
+
+def _write(path: Path, note: str) -> bytes:
+    """Add a note by hand and return what the file holds now."""
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write(note)
+    return path.read_bytes()
+
+
+@pytest.mark.parametrize(
+    ("file", "sid"),
+    [("memory/2026-08-13.md", "2026-08-13#dddddddd"), ("USER.md", "canonical#user#dddddddd")],
+    ids=["closed-day", "USER"],
+)
+def test_marker_copied_inside_one_file_stays_with_the_first_note(
+    tmp_path: Path, file: str, sid: str
+) -> None:
+    _seed(tmp_path)
+    path = tmp_path / file
+    _write(path, "## 20:00 — lớp bơi <!-- thyca:dddddddd -->\n- học bơi ếch với thầy Minh\n")
+    facade = _open(tmp_path)
+    facade.search("học bơi ếch", limit=1)
+    facade.archive.store.close()
+    text = _write(
+        path, "## 21:00 — chép tay <!-- thyca:dddddddd -->\n- mua vé xem phim tối thứ bảy\n"
+    )
+
+    facade = _open(tmp_path)
+    assert path.read_bytes() == text
+    counts = facade.archive.store.usage.search_map()
+    assert {leaf: count for leaf, (count, _last) in counts.items()} == {f"{sid}#1": 1}
+    hit = facade.search("vé xem phim", limit=1).hits[0]
+    assert (hit.chunk_id, hit.heading) == (f"{sid}#{ENTRY_STRIDE + 1}", "## 21:00 — chép tay")
+    read = facade.get(memory_id=sid)
+    assert "học bơi ếch" in read
+    assert "vé xem phim" not in read
+    facade.archive.store.close()
+
+
+def test_two_notes_with_one_marker_look_the_same_once_the_day_is_over(tmp_path: Path) -> None:
+    (tmp_path / "memory").mkdir()
+    facade = _open(tmp_path)
+    day = facade.archive.day()
+    _write(
+        tmp_path / "memory" / f"{day}.md",
+        "## 08:00 — lớp bơi <!-- thyca:dddddddd -->\n- học bơi ếch với thầy Minh\n"
+        "## 21:00 — chép tay <!-- thyca:dddddddd -->\n- mua vé xem phim tối thứ bảy\n"
+        "- rủ thêm hai người bạn cùng lớp\n",
+    )
+
+    def view(now: datetime) -> tuple[list[tuple[str, str]], list[str]]:
+        hits = [
+            facade.search(query, limit=1, now=now).hits[0]
+            for query in ("học bơi ếch", "vé xem phim", "hai người bạn cùng lớp")
+        ]
+        read = facade.get(memory_id=f"{day}#dddddddd", now=now).splitlines()[1:]
+        return [(hit.chunk_id, hit.heading) for hit in hits], read
+
+    now = datetime.now(UTC)
+    today = view(now)
+    assert facade.archive.store.list_paths() == []
+    assert today == (
+        [
+            (f"{day}#dddddddd#1", "## 08:00 — lớp bơi"),
+            (f"{day}#dddddddd#{ENTRY_STRIDE + 1}", "## 21:00 — chép tay"),
+            (f"{day}#dddddddd#{ENTRY_STRIDE + 2}", "## 21:00 — chép tay"),
+        ],
+        ["- học bơi ếch với thầy Minh"],
+    )
+    assert view(now + timedelta(days=1)) == today
+    assert facade.archive.store.list_paths() == [str(tmp_path / "memory" / f"{day}.md")]
+    facade.archive.store.close()
+
+
+@pytest.mark.parametrize("days_later", [0, 1], ids=["today", "day-is-over"])
+@pytest.mark.parametrize(
+    "first_note", ["- ghi chú riêng của coder\n", ""], ids=["first-has-text", "first-is-empty"]
+)
+def test_second_note_under_one_marker_is_not_read_as_its_first_owner(
+    tmp_path: Path, days_later: int, first_note: str
+) -> None:
+    (tmp_path / "memory").mkdir()
+    facade = _open(tmp_path)
+    day = facade.archive.day()
+    path = tmp_path / "memory" / f"{day}.md"
+    _write(
+        path,
+        f'## 08:00 — một <!-- thyca {{"id":"dddddddd","bots":["coder"]}} -->\n{first_note}'
+        '## 21:00 — hai <!-- thyca {"id":"dddddddd","bots":["designer"]} -->\n'
+        "- bí mật thứ nhất của designer\n- bí mật thứ hai của designer\n",
+    )
+    leaves = facade.archive.chunker.chunk_markdown(
+        path, path.read_text(encoding="utf-8"), source_kind="daily", timeline_day=day
+    )
+    assert sum("designer" in leaf.text_raw for leaf in leaves) == 2
+    now = datetime.now(UTC) + timedelta(days=days_later)
+    facade._refresh_index(now)
+    window = WindowRef(channel_id="webui", kind="dm", window_id="dm-coder")
+
+    with bound_memory_view(MemoryView(window=window, bot_id="coder", thyca_dir=tmp_path)):
+        for leaf in leaves:
+            try:
+                read = facade.get(chunk_id=leaf.chunk_id, now=now)
+            except ArchiveError:
+                continue
+            assert "designer" not in read
+    facade.archive.store.close()
+
+
+def _two_under_one_marker(root: Path, first: dict, second: dict) -> tuple[MemoryFacade, str]:
+    """Today's file with two entries that share the marker ``dddddddd``."""
+    (root / "memory").mkdir()
+    facade = _open(root)
+    day = facade.archive.day()
+    blocks = [
+        f"## {hour} — {entry['title']} <!-- thyca {json.dumps({'id': 'dddddddd', **entry['meta']})}"
+        f" -->\n- {entry['text']}\n"
+        for hour, entry in (("08:00", first), ("21:00", second))
+    ]
+    _write(root / "memory" / f"{day}.md", "".join(blocks))
+    return facade, day
+
+
+@pytest.mark.parametrize("days_later", [0, 1], ids=["today", "day-is-over"])
+@pytest.mark.parametrize("differ", ["chat", "owner"])
+@pytest.mark.parametrize(
+    ("first_meta", "second_meta"),
+    [
+        ({"task": "task-11111111", "status": "open"}, {"task": "task-11111111", "status": "open"}),
+        ({"task": "task-11111111", "status": "open"}, {"task": "task-22222222", "status": "done"}),
+        ({"kind": "habit", "habit": "thói quen đầu"}, {"kind": "habit", "habit": "thói quen sau"}),
+        ({"kind": "habit", "habit": "thói quen đầu"}, {"task": "task-22222222", "status": "open"}),
+    ],
+    ids=["one-task", "two-tasks", "habits", "habit-then-task"],
+)
+def test_tasks_and_habits_list_the_first_of_two_entries_or_nothing(
+    tmp_path: Path, first_meta: dict, second_meta: dict, differ: str, days_later: int
+) -> None:
+    first_side, second_side, reads_first = {
+        "chat": ({"chat": "dm-coder"}, {"chat": "room"}, ("coder", "dm", "dm-coder")),
+        "owner": (
+            {"chat": "room", "bots": ["designer"]},
+            {"chat": "room", "bots": ["coder"]},
+            ("designer", "group", "room"),
+        ),
+    }[differ]
+    facade, day = _two_under_one_marker(
+        tmp_path,
+        {"title": "mục đầu", "text": "chữ của mục đầu", "meta": first_meta | first_side},
+        {"title": "mục sau", "text": "chữ của mục sau", "meta": second_meta | second_side},
+    )
+    now = datetime.now(UTC) + timedelta(days=days_later)
+    facade._refresh_index(now)
+
+    def listed(bot: str, kind: str, window: str) -> tuple[str, list[dict]]:
+        view = MemoryView(WindowRef(window, "webui", kind), bot, tmp_path)
+        token = bind_bot_id(bot)
+        try:
+            with bound_memory_view(view):
+                rows = [
+                    *facade.tasks(now=now)["tasks"],
+                    *facade.tasks(now=now, allow_own_cross_window=True)["tasks"],
+                    *habit_observations(facade, now=now),
+                ]
+                try:
+                    return facade.get(memory_id=f"{day}#dddddddd", now=now), rows
+                except ArchiveError:
+                    return "", rows
+        finally:
+            reset_bot_id(token)
+
+    read, rows = listed("coder", "group", "room")
+    assert (read, rows) == ("", [])
+    read, rows = listed(*reads_first)
+    assert "chữ của mục đầu" in read
+    assert "sau" not in f"{read}{rows}"
+    if "task" in first_meta:
+        assert [(row["title"], row["summary"]) for row in rows] == [
+            ("mục đầu", "chữ của mục đầu")
+        ] * 2
+    else:
+        assert [(row["habit"], row["days"]) for row in rows] == [("thói quen đầu", [day])]
+    facade.archive.store.close()
+
+
+@pytest.mark.parametrize("days_later", [0, 1], ids=["today", "day-is-over"])
+def test_entry_copied_with_its_heading_is_found_but_not_listed(
+    tmp_path: Path, days_later: int
+) -> None:
+    heading = {"title": "họp nhóm", "meta": {}}
+    facade, day = _two_under_one_marker(
+        tmp_path,
+        heading | {"text": "bản gốc bàn về ngân sách"},
+        heading | {"text": "bản chép nói tới nhân sự\n- thêm một dòng về tuyển dụng"},
+    )
+    path = tmp_path / "memory" / f"{day}.md"
+    path.write_text(path.read_text(encoding="utf-8").replace("21:00", "08:00"), encoding="utf-8")
+    now = datetime.now(UTC) + timedelta(days=days_later)
+    facade._refresh_index(now)
+
+    original = "- bản gốc bàn về ngân sách"
+    found = [
+        facade.search(query, now=now).hits[0]
+        for query in ("bàn về ngân sách", "nói tới nhân sự", "dòng về tuyển dụng")
+    ]
+    assert [hit.chunk_id.rsplit("#")[-1] for hit in found] == [
+        "1", str(ENTRY_STRIDE + 1), str(ENTRY_STRIDE + 2)
+    ]
+    by_day = list_day_entries(facade.archive, day, now=now).hits
+    assert [hit.snippet for hit in by_day] == [original]
+    assert {(hit.memory_leaf_count, hit.has_more) for hit in (*found, *by_day)} == {(1, False)}
+    page = facade.stats(now=now)
+    assert [(leaf.snippet, leaf.search_count) for leaf in page.leaves] == [(original, 1)]
+    if not days_later:
+        assert [entry["body"] for entry in facade.today_entries(now=now)] == [original]
+    assert facade.get(memory_id=f"{day}#dddddddd", now=now).splitlines()[1:] == [original]
+    facade.archive.store.close()
+
+
+@pytest.mark.parametrize("days_later", [0, 1], ids=["today", "day-is-over"])
+def test_heading_without_text_leaves_its_id_to_the_next_entry(
+    tmp_path: Path, days_later: int
+) -> None:
+    entry = {"title": "việc", "meta": {"task": "task-11111111", "status": "open"}}
+    facade, day = _two_under_one_marker(
+        tmp_path, entry | {"text": "xoá dòng này"}, entry | {"text": "gọi thợ sửa mái nhà"}
+    )
+    path = tmp_path / "memory" / f"{day}.md"
+    path.write_text(
+        path.read_text(encoding="utf-8").replace("- xoá dòng này\n", ""), encoding="utf-8"
+    )
+    now = datetime.now(UTC) + timedelta(days=days_later)
+    facade._refresh_index(now)
+
+    assert [row["summary"] for row in facade.tasks(now=now)["tasks"]] == ["gọi thợ sửa mái nhà"]
+    assert facade.search("thợ sửa mái", now=now).hits[0].chunk_id == f"{day}#dddddddd#1"
+    facade.archive.store.close()
+
+
+@pytest.mark.parametrize("days_later", [0, 1], ids=["today", "day-is-over"])
+@pytest.mark.parametrize("kind", ["note", "habit", "task"])
+def test_writing_about_the_second_entry_leaves_the_first_alone(
+    tmp_path: Path, kind: str, days_later: int
+) -> None:
+    room = {"bots": ["coder"], "chat": "room"}
+    first_meta, second_meta = {
+        "note": (room | {"chat": "dm-coder"}, room),
+        "habit": (
+            room | {"kind": "habit", "habit": "đọc sách"},
+            room | {"kind": "habit", "habit": "trả lời ngắn"},
+        ),
+        "task": (room, room | {"task": "task-22222222", "status": "open"}),
+    }[kind]
+    facade, day = _two_under_one_marker(
+        tmp_path,
+        {"title": "riêng", "text": "cổng máy chủ là 8080", "meta": first_meta},
+        {"title": "nhóm", "text": "họp lúc ba giờ", "meta": second_meta},
+    )
+    path = tmp_path / "memory" / f"{day}.md"
+    before = path.read_text(encoding="utf-8")
+    now = datetime.now(UTC) + timedelta(days=days_later)
+    token = bind_bot_id("coder")
+    try:
+        if kind == "habit":
+            sid = facade.record_habit_entry(
+                "nhóm", "trả lời ngắn thôi", habit="trả lời ngắn", habit_explicit=True,
+                chat="room", now=now,
+            )
+        elif kind == "task":
+            sid = facade.upsert_task_card(
+                "nhóm", "họp xong rồi", task="task-22222222", chat="room", now=now
+            )
+        else:
+            sid = facade.append_other_journal("nhóm", "cổng máy chủ là 8080", chat="room", now=now)
+    finally:
+        reset_bot_id(token)
+
+    assert path.read_text(encoding="utf-8").startswith(before)
+    assert sid is not None
+    assert sid != f"{day}#dddddddd"
+    assert "- cổng máy chủ là 8080" in facade.get(memory_id=f"{day}#dddddddd", now=now)
+    facade.archive.store.close()
+
+
+@pytest.mark.parametrize("days_later", [0, 1], ids=["today", "day-is-over"])
+@pytest.mark.parametrize(
+    "first_meta",
+    [{}, {"task": "task-11111111", "status": "open"}, {"kind": "habit", "habit": "đọc sách"}],
+    ids=["note", "other-task", "habit"],
+)
+def test_task_in_a_second_entry_is_closed_by_its_owner_only(
+    tmp_path: Path, first_meta: dict, days_later: int
+) -> None:
+    facade, _day = _two_under_one_marker(
+        tmp_path,
+        {"title": "một", "text": "của coder", "meta": {"bots": ["coder"], **first_meta}},
+        {
+            "title": "hai",
+            "text": "của designer",
+            "meta": {"bots": ["designer"], "task": "task-22222222", "status": "open"},
+        },
+    )
+    now = datetime.now(UTC) + timedelta(days=days_later)
+    facade._refresh_index(now)
+
+    def close(bot: str) -> str:
+        token = bind_bot_id(bot)
+        try:
+            return facade.upsert_task_card(
+                "hai", "xong", task="task-22222222", status="done", now=now
+            )
+        finally:
+            reset_bot_id(token)
+
+    with pytest.raises(ArchiveError, match="another owner's task"):
+        close("coder")
+    close("designer")
+    listed = {row["task_id"]: row["status"] for row in facade.tasks(now=now)["tasks"]}
+    assert listed["task-22222222"] == "done"
+    facade.archive.store.close()
+
+
+def test_one_file_costs_the_same_with_few_and_with_many_days(tmp_path: Path) -> None:
+    def steps(days: int) -> int:
+        folder = tmp_path / str(days)
+        store = ArchiveStore(folder / "memory.sqlite")
+        for number in range(days):
+            day = (datetime(2020, 1, 1) + timedelta(days=number)).date().isoformat()
+            path = str(folder / "memory" / f"{day}.md")
+            store.replace_source(path, "daily", day, 1, 1, [])
+        taken = 0
+
+        def step() -> int:
+            nonlocal taken
+            taken += 1
+            return 0
+
+        path = str(folder / "memory" / "2026-08-13.md")
+        store._db.set_progress_handler(step, 1)
+        assert store.source_stat(path) is None
+        for size in (1, 2):
+            store.replace_source(path, "daily", "2026-08-13", 1, size, [])
+            assert store.source_stat(path) == (1, size)
+        store.usage.keep_gets(set())
+        store._db.set_progress_handler(None, 1)
+        store.close()
+        return taken
+
+    assert 0 < steps(400) <= steps(20) + 20
+
+
+def test_same_title_above_a_marked_note_survives_moves_with_every_count(tmp_path: Path) -> None:
+    """Reading a note writes its computed id as marker; a new note above it computes the same id."""
+    old, new = tmp_path / "old", tmp_path / "new"
+    (old / "memory").mkdir(parents=True)
+    path = old / "memory" / "2026-08-13.md"
+    _write(path, "## 09:00 — họp nhóm\n- bàn kế hoạch cho tuần sau\n")
+    facade = _open(old)
+    facade.get(memory_id=facade.search("kế hoạch cho tuần sau", limit=1).hits[0].memory_id)
+    facade.archive.store.close()
+    above = "## 07:00 — họp nhóm\n- mục mới viết tay phía trên\n"
+    path.write_text(above + path.read_text(encoding="utf-8"), encoding="utf-8")
+
+    for came_from, root in ((None, old), (old, new), (new, old)):
+        if came_from is not None:
+            came_from.rename(root)
+        facade = _open(root)
+        facade._refresh_index()
+        usage = facade.archive.store.usage
+        assert len(set(facade.archive.store.chunk_ids())) == 2
+        for counts in (usage.get_map(), usage.search_map()):
+            assert [count for count, _last in counts.values()] == [1]
+        facade.archive.store.close()

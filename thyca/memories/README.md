@@ -7,17 +7,19 @@ Một nguồn chữ, một file mục lục, hai lối tìm chữ (FTS5 + trigra
 ~/.thyca/memory.sqlite          # mục lục derived — FTS5 + trigram (vector đã gỡ)
 ```
 
-`memory.sqlite` không commit. Xóa `.md` → xóa hàng của file đó. Xóa sqlite → rebuild từ `.md`.
+`memory.sqlite` không commit. Xóa `.md` → xóa hàng của file đó. Xóa sqlite → rebuild từ `.md`, nhưng mất số lần đọc và tìm thấy: hai bảng `leaf_gets`, `leaf_searches` chỉ có ở đây.
+
+Chuyển, đổi tên hoặc sao chép cả thư mục: lần mở sau, `reindex` đổi `path` sang chỗ mới và giữ nguyên hai bảng đó.
 
 ## Ai ghi, ai đọc
 
 ```text
 remember / forget / reinforce  ──ghi──►  .md only
 reindex                        ──đọc .md, ghi──►  memory.sqlite
-search / get(id)               ──đọc──►  memory.sqlite only
+search / get(id)               ──đọc──►  memory.sqlite (ngày đã đóng) + .md của hôm nay
 ```
 
-L2 không đọc `.md` khi search. LLM không SQL. Vector đã gỡ khỏi runtime (580ae03); kiến trúc semantic giữ frozen trong L2 plan.
+Ngày đã đóng chỉ đọc từ `memory.sqlite`; riêng hôm nay đọc thẳng từ `.md`. LLM không SQL. Vector đã gỡ khỏi runtime (580ae03); kiến trúc semantic giữ frozen trong L2 plan.
 
 Daily **hôm nay** chưa vào sqlite — prompt Active đã có chữ. Qua `00:00` file đóng ngày → `reindex` mới cắt leaf.
 
@@ -58,6 +60,8 @@ Hai lối tìm cùng trỏ một `chunk_id`. Khác câu hỏi, không khác kho.
 
 Hai bullet → hai hàng `chunks`. Heading là session; comment JSON là tem máy (`id`/`imp`/`exp`). Parser chung: `thyca/memories/heading.py`. Sqlite **copy** id/exp ra cột; `heading_raw` / prompt đã strip comment.
 
+Hai mục trùng mã trong một file (chép tay): mục đầu giữ mã và số đếm, leaf của mục sau đánh số riêng từ `#1000001`. Tìm chữ thấy cả hai. Đọc, sửa, xóa và mọi danh sách theo mã (task, thói quen, theo ngày, trang Memories) chỉ dùng mục đầu; riêng quyền đóng task xét mọi mục.
+
 ```text
 .md  ──Chunker──►  Chunk
                      ├─ text_raw      FTS + get + snippet
@@ -89,7 +93,7 @@ Schema hiện tại là v10 (`SCHEMA_VERSION = "10"` trong `thyca/memories/schem
 | API | Mặc định | Clamp |
 |-----|----------|-------|
 | `memory_search` / `MemoryFacade.search` | **5** hit | 1…**10** (`limit` ngoài khoảng bị clamp + warning) |
-| `memory_recent` / `MemoryFacade.recent` | **5** hit | cùng clamp 1…10 |
+| `MemoryFacade.recent` (nội bộ, bot không gọi được) | **5** hit | cùng clamp 1…10 |
 
 Agent gọi `memory_search` mà không truyền `limit` → nhận tối đa 5 leaf. Candidate pool nội bộ (FTS/trigram) vẫn có thể lấy tới `CANDIDATE_CAP=50` trước khi cắt về `limit`.
 

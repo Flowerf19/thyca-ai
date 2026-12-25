@@ -108,7 +108,7 @@ class MemoryStats:
                 )
                 by_chunk[stat.chunk_id] = (leaf_ord, stat)
         for chunk in today_chunks:
-            if not belongs_to(chunk.bots, bot_id):
+            if not chunk.in_first_entry or not belongs_to(chunk.bots, bot_id):
                 continue
             if chunk.chunk_id in by_chunk:
                 continue

@@ -114,7 +114,8 @@ def _search_today_in_memory(
         eligible.append(chunk)
     leaf_counts: dict[str, int] = {}
     for chunk in eligible:
-        leaf_counts[chunk.memory_id] = leaf_counts.get(chunk.memory_id, 0) + 1
+        if chunk.in_first_entry:
+            leaf_counts[chunk.memory_id] = leaf_counts.get(chunk.memory_id, 0) + 1
     scored: list[Hit] = []
     hays: dict[str, str] = {}
     strong_ids: set[str] = set()
@@ -393,7 +394,8 @@ def list_day_entries(
     eligible = [
         chunk
         for chunk in chunks
-        if is_visible(chunk.expires_at, now)
+        if chunk.in_first_entry
+        and is_visible(chunk.expires_at, now)
         and visible_to(chunk.bots, reader)
         and (task is None or chunk.task == task)
         and (status is None or chunk.status == status)

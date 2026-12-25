@@ -109,7 +109,11 @@ def habit_observations(facade, bot_id: str | None = None, now=None) -> list[dict
         )
         seen_leaves: dict[str, list] = {}
         for chunk in chunks:
-            if chunk.kind != "habit" or chunk.memory_id in by_session:
+            if (
+                chunk.kind != "habit"
+                or not chunk.in_first_entry
+                or chunk.memory_id in by_session
+            ):
                 continue
             if hasattr(facade, "_entry_readable") and not facade._entry_readable(
                 getattr(chunk, "chat_session", None),

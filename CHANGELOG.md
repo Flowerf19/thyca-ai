@@ -19,6 +19,7 @@ Không ghi nhật ký kỹ thuật (tên code, số test, trạng thái phát h�
 - Sửa lỗi thẻ xin duyệt có lúc vẫn hiện "đang chờ" dù bạn đã trả lời.
 - Sửa lỗi lịch tự chạy của bot thỉnh thoảng bị bỏ lỡ. Nếu đúng giờ đó có bot khác đang làm việc, bot đến lượt sẽ chạy sau khi bạn kia xong.
 - Nhờ Thyca hẹn giờ cho một bot mà lịch viết sai thì được báo ngay để sửa, thay vì được nhận rồi không bao giờ chạy.
+- Sửa lỗi Thyca có thể không mở được sau khi bạn chuyển hoặc đổi tên thư mục dữ liệu. Trí nhớ của các bot vẫn còn nguyên.
 - Các động tác vuốt ve và bộ dấu hiệu thiên văn cũ đã bỏ; 14 cảnh diễn mới thay cho chúng.
 
 ## 0.88.0.dev2 — Development

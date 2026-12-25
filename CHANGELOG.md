@@ -22,12 +22,14 @@ Không ghi nhật ký kỹ thuật (tên code, số test, trạng thái phát h�
 - Sửa lỗi Thyca có thể không mở được sau khi bạn chuyển hoặc đổi tên thư mục dữ liệu. Trí nhớ của các bot vẫn còn nguyên.
 - Nói chuyện dài một mạch rồi nghỉ, bot giờ đọc lại hết phần mới để ghi nhớ, không còn chỉ đọc đoạn cuối. Điều bạn nói ở đầu cuộc trò chuyện không bị sót nữa.
 - Khi rảnh, bot gọn cuộc trò chuyện dài bằng một bản tóm tắt thật thay vì cắt lấy một đoạn ngắn. Bạn nhắn đúng lúc đó thì bot trả lời trước, việc gọn để sau.
-- Các bot nhớ lâu hơn: ghi chú thường được một tháng, thói quen ba tháng, điều quan trọng sáu tháng. Điều nào còn được nhắc tới thì được nhớ tiếp.
+- Các bot nhớ lâu hơn: ghi chú thường được một tháng, thói quen ba tháng, điều quan trọng sáu tháng. Điều nào bot còn mở ra đọc lại thì được nhớ tiếp.
 - Việc bạn chưa làm xong không bao giờ tự biến mất nữa. Việc đã xong được giữ thêm sáu tháng.
 - Việc có thể có hạn chót. Khi còn một tuần hoặc đã quá hạn, bot sẽ tự nhắc bạn một câu lúc trò chuyện riêng, mỗi ngày nhiều nhất một lần. Muốn lùi lại thì chỉ cần nói.
 - Nhờ bot nhắc một việc vào giờ cụ thể thì đúng giờ Thyca nhắn cho bạn trong chat riêng. Nếu lúc đó Thyca đang tắt, lời nhắc đến khi mở lại và nói rõ là nhắc trễ.
-- Kể một điều lâu dài về bạn (tên, sức khỏe, gia đình, nơi ở, công việc) cho một bot thì cả đội cùng biết. Muốn chỉ bot đó biết thì cứ nói. Bảo quên thì điều đó cũng rời khỏi hồ sơ chung.
+- Kể một điều lâu dài về bạn (tên, sức khỏe, gia đình, nơi ở, công việc) cho một bot thì cả đội cùng biết. Muốn chỉ bot đó biết thì cứ nói. Bảo quên thì điều đó rời khỏi cả hồ sơ chung lẫn tìm kiếm.
 - Việc cập nhật hồ sơ chung không còn hiện thành tin nhắn lạ trong chat của bạn với Thyca.
+- Hạn chót và giờ nhắc của từng việc hiện ngay trong mục "Việc"; việc gần hạn đứng đầu.
+- Sửa lỗi cuộc trò chuyện rất dài thỉnh thoảng trả về "context limit reached" thay vì câu trả lời.
 - Các động tác vuốt ve và bộ dấu hiệu thiên văn cũ đã bỏ; 14 cảnh diễn mới thay cho chúng.
 
 ## 0.88.0.dev2 — Development

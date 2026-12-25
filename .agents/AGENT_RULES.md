@@ -20,7 +20,7 @@ Shared workflow policies (Inverted Trust Pyramid, permissions, clean cutover, co
 ## Project Architecture & Safety Constraints
 
 - Mọi kế hoạch đã xong được lưu dưới `.agents/plans/done/`. Không đọc plan đã lưu như hướng dẫn hiện hành; nguồn chuẩn là `FEATURE_MAP.md`, `PROJECT_CONTEXT.md`, và mã hiện tại.
-- L2 hybrid thuộc v1. Đọc `.agents/decisions/2026-08-15-l2-hybrid-v1.md` trước khi đổi memory contract.
+- L2 hybrid thuộc v1. Đọc `.agents/decisions/2026-08-15-l2-hybrid-v1.md` và `.agents/decisions/2026-12-25-memory-rules.md` trước khi đổi memory contract. Đổi điều một test cũ mong đợi thì ghi quyết định vào `.agents/test-changes.md`.
 - Conversation runtime là 4-class SOLID trong `thyca/conversations/runtime/`: `ConversationRuntime` / `ConversationStore` / `ConversationCompactor` / `ConversationManager` (+ `wire.py` payload contract). Không shim `thyca/session.py` hay alias `Session*`.
 - ActiveMemory chỉ `thyca/memories/active.py`: `SOUL`/`USER`/`IDENTITY` full inject; daily tail `hotTailKB`. Archive/L2 là `archived.py` + `archive_store.py` + `chunk.py` (schema v10). Facade/`memory_*` thuộc Tools. Không `MEMORY.md`. `write`/`edit` không được ghi dưới `~/.thyca`; file ngày chỉ do các tool `memory_note` / `memory_task` / `memory_forget` ghi.
 - Serve chỉ loopback (`127.0.0.1` / `::1` / `localhost`). API không trả secret, path nội bộ, hay stack trace.

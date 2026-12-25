@@ -109,6 +109,8 @@ Mục tiêu của file này là mô tả trạng thái thật tại HEAD. Mã ng
 - Giữ nguyên các thay đổi không liên quan trong working tree và artifact untracked của user.
 - Bộ nhớ L2 dùng 1 file ngày `memory/YYYY-MM-DD.md` với 3 sổ hành vi tách ở `task_ledger.py` (`Task`), `habits.py` (`Habit`), `other_ledger.py` (`Other`) trong `thyca/memories/`; SQLite derived index ở `thyca/memories/schema.py` (`SCHEMA_VERSION = "10"`, FTS5 unigram + bigram + trigram, không vector). Lá bộ nhớ dùng `memory_id` / `latest_memory_id`.
 - Serve chỉ chạy loopback. Không để lộ secret, đường dẫn nội bộ hay stack trace qua API.
+- Những gì bộ nhớ hứa với người dùng (thời hạn, việc có hạn, nhắc giờ, hồ sơ chung, quên) nằm ở `.agents/decisions/2026-12-25-memory-rules.md`; `tests/test_memory_rules.py` kiểm tra từng luật qua app thật. Đổi luật thì đổi bảng đó trước, có lời của user.
+- Lượt sắp chạm giới hạn ngữ cảnh: mọi chỗ hỏi "còn vừa không" (`thyca/agents/loop.py`, `thyca/bots/runtime.py`) phải tính cả đoạn `<context_budget>` (`WorkspaceContextBuilder.with_context_budget`), nếu không lượt bị từ chối thay vì được rút gọn.
 - Markdown của bộ nhớ vẫn là nguồn sự thật của bộ nhớ. SQLite của bộ nhớ chỉ là mục lục suy ra (derived index).
 
 ## Việc còn mở (nói rõ, không giấu)

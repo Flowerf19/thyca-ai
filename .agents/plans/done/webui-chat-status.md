@@ -12,7 +12,7 @@ last_updated: 2026-08-26
 
 ## Summary
 
-Sau revert `bfd0869`, gửi tin vẫn chờ hết `POST /turn` rồi `renderPage` cả thread: ô soạn còn chữ, không có status cạnh tin vừa gửi, hint dưới composer nói “Thyca đang nghĩ…”.
+Sau revert `6a653bd`, gửi tin vẫn chờ hết `POST /turn` rồi `renderPage` cả thread: ô soạn còn chữ, không có status cạnh tin vừa gửi, hint dưới composer nói “Thyca đang nghĩ…”.
 
 Làm đúng flow đã chốt: **gửi ngay** → tin `you` hiện trên giấy với animation → **status inline** ngay dưới tin đó (cùng style `.entry-thyca`, gạch terracotta) → mỗi **1s** một câu từ pool thơ (random, không lặp 4 câu gần nhất) với **trượt dọc + blur nhẹ + scale**, không fade thuần → khi có reply, status trượt ra, nội dung thyca hiện **đúng ô đó**. Không đụng Trace, Memories, `serve.py`, AgentLoop.
 

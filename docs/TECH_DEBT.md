@@ -93,7 +93,7 @@ Mỗi mục có đủ bốn phần: **mô tả**, **tác động**, **quyết đ
 
 ## 5. Security và an toàn dữ liệu SQLite chưa đạt
 
-- **Mô tả:** Review độc lập `eccd362a` đối với `b433ec2..162d3f4` yêu cầu sửa;
+- **Mô tả:** Review độc lập `eccd362a` đối với `7a0f913..bd67dae` yêu cầu sửa;
   các ca sau đã được kiểm tra trên root giả, không phải dữ liệu production:
   1. **Nghiêm trọng — compaction mất tin:** khi summarizer đang chạy, tin mới
      được ghi vào vùng `through_seq` có thể bị xóa dù không nằm trong snapshot
@@ -128,7 +128,7 @@ Mỗi mục có đủ bốn phần: **mô tả**, **tác động**, **quyết đ
   Thiết kế bootstrap authority, cursor và thứ tự summary phải giữ các quyết định
   identity/data-safety đã chấp nhận; lựa chọn còn thiếu cần được chốt riêng.
 - **Trạng thái:** Còn mở một phần (cập nhật 2026-11-06 cho `0.87.0.dev1`).
-  Lịch sử: commit `162d3f4`; 118 test trọng tâm cũ pass nhưng 10 ca thử bổ
+  Lịch sử: commit `bd67dae`; 118 test trọng tâm cũ pass nhưng 10 ca thử bổ
   sung thất bại. Một số ca thử cùng một lỗi với thứ tự race khác nhau.
   Sau hard-cut, cổng đầy đủ đạt **1999 passed, 5 skipped** (xem mục 6).
   Kết quả đó đóng các ca thuộc đường JSONL/guard cũ (mục 1) và nối store
@@ -141,11 +141,11 @@ Mỗi mục có đủ bốn phần: **mô tả**, **tác động**, **quyết đ
 
 ## 6. Các kiểm thử còn đỏ ngoài SQLite
 
-- **Mô tả:** Chạy toàn bộ `tests/` tại `162d3f4` trong network namespace và `/tmp`
+- **Mô tả:** Chạy toàn bộ `tests/` tại `bd67dae` trong network namespace và `/tmp`
   riêng: **1.915 passed, 3 failed, 8 errors**. Hai test
   `tests/test_webui_concurrent_streams.py` về refollow/replay thất bại; tám test
   `tests/test_turn_status.py` lỗi fixture Node vì truy cập `b.feed` không tồn tại.
-  Các lỗi này cũng tái hiện ở commit trước `b433ec2`. Test quyền file
+  Các lỗi này cũng tái hiện ở commit trước `7a0f913`. Test quyền file
   `tests/test_private_followups.py::test_write_permission_failure_propagates` thất
   bại khi namespace chạy UID root, nhưng pass khi chạy lại bằng user thường.
 - **Tác động:** Full suite chưa xanh; kết quả lỗi quyền trong namespace không đủ
@@ -163,7 +163,7 @@ Mỗi mục có đủ bốn phần: **mô tả**, **tác động**, **quyết đ
   `test_dm_origin_delivery_records_pair_without_leaking_history`) đều pass
   khi chạy lại riêng và trong lần full-gate xanh; ghi nhận là flaky theo
   thời gian, không phải lỗi storage.
-  Cập nhật đợt `0.87.0.dev2` (commit `e46b18e`): full gate đạt
+  Cập nhật đợt `0.87.0.dev2` (commit `77510de`): full gate đạt
   **2097 passed, 5 skipped**; `test_dm_origin_delivery_records_pair_without_leaking_history`
   đỏ một lần khi chạy đầy tải, pass khi chạy riêng và trong lần full-gate xanh.
   Ghi chú đợt `0.87.0.dev1`: cổng `ruff` đã cấu hình trong `pyproject.toml`

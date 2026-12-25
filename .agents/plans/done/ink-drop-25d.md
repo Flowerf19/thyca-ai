@@ -73,7 +73,7 @@ từng bot; không hardcode màu neon/tím như ảnh thử nghiệm.
       depth/shine planes, hạt vệ tinh thay vành trạng thái, hai tay mực có
       cử động theo trạng thái), cập nhật gradient dùng chung + copy trong
       `index.html`/idle details và test hợp đồng. **User đã duyệt mắt
-      ngày 2026-10-28; commit mẫu `1928f22`.**
+      ngày 2026-10-28; commit mẫu `274c71c`.**
 - [x] TASK-002 (subagent `fusion-executor` 2026-10-28, đã kiểm chứng — xem Evidence mới dưới đây):
       Rà soát mọi ngữ cảnh hiển thị 24–46px (trace/dashboard/settings/
       group/exchange) và Expression Studio; tinh chỉnh LOD cho tay/grain

@@ -152,4 +152,4 @@ không import class Handler — đúng cam kết hiện tại trong `bridge.py:1
 5. Không thêm dependency, route, hay field API mới trong refactor này.
 
 ## Close-out (2026-09-22, orchestrator)
-All module tasks landed and verified: branch refactor/M7-serve commit 39f293f, test 719/719, review approve (turn_stream deviation accepted, cycle fix verified at merge). Merged into refactor/backend-solid, full suite 719 passed, plan status done.
+All module tasks landed and verified: branch refactor/M7-serve commit 39cc05c, test 719/719, review approve (turn_stream deviation accepted, cycle fix verified at merge). Merged into refactor/backend-solid, full suite 719 passed, plan status done.

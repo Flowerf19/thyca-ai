@@ -76,7 +76,7 @@ assert [s["function"]["name"] for s in out2] == ["read", "tool_read"]
    (card seed `thyca/seeds/bots/thyca/TWIN.md` hiện không có mục `tools:` → `card.tools == ()` → nhánh `elif`
    không chạy → full snapshot đúng như thiết kế).
 3. **"an empty `tools` means NO tools at all"** đã lỗi thời so với đoạn ngay sau nó: baseline luôn được giữ cho bot con
-   (được ghi nhận ở commit `a173e80`). Hai câu trong cùng docstring đang mâu thuẫn nhẹ (đoạn "One exception..." mới là
+   (được ghi nhận ở commit `148c639`). Hai câu trong cùng docstring đang mâu thuẫn nhẹ (đoạn "One exception..." mới là
    mô tả đúng).
 
 ## 4. Bản vá đề xuất (chưa áp dụng — file nguồn không bị sửa)

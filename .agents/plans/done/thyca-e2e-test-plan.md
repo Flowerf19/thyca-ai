@@ -28,7 +28,7 @@ last_updated: 2026-10-31
 
 ## 2. Ground truth and prerequisites
 
-- Checkout: `/home/flowerf/Projects/thyca-ai`, branch `pi/continue-20261029`, base `6ead47b` (verify with `git status --short --branch` + `git log --oneline -3` before each run).
+- Checkout: `/home/flowerf/Projects/thyca-ai`, branch `pi/continue-20261029`, base `ff43eaa` (verify with `git status --short --branch` + `git log --oneline -3` before each run).
 - Live server: loopback only `127.0.0.1:19502`, from this checkout, data root `/home/flowerf/.thyca` (user-authorized). Verify: `ss -ltn '( sport = :19502 )'` + `GET /api/config/status` = `ready:true`.
 - Fixture isolation (mandatory for every fixture run):
   - Start with `env -i PATH=/usr/bin:/bin HOME=/tmp unshare --user --map-root-user --mount --net ...`.

@@ -10,7 +10,7 @@ last_updated: 2026-10-23
 
 The user selected a real single-page WebUI, explicitly rejecting an iframe. Opening the loopback host and port must show the app; navigating all seven screens must leave the address at `/`, with no page path, query or fragment. Preserve the notebook appearance, per-bot model settings, existing API contracts, and legacy deep-link destinations. No framework, dependency, version bump, install, data reset, commit or push is authorized for this new work.
 
-Baseline: `main` at `08e14cc`, clean before this plan. `/` and `/ui/chat` currently return 404; `/ui/chat/` works. `safe_file` looks for a missing root index while both serve entrypoints print the root URL. The existing global-script pages cannot simply be evaluated again: their declarations, event handlers and timers would collide or duplicate.
+Baseline: `main` at `e5aae61`, clean before this plan. `/` and `/ui/chat` currently return 404; `/ui/chat/` works. `safe_file` looks for a missing root index while both serve entrypoints print the root URL. The existing global-script pages cannot simply be evaluated again: their declarations, event handlers and timers would collide or duplicate.
 
 ## Implementation design
 

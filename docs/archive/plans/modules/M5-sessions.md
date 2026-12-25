@@ -119,4 +119,4 @@ Thứ tự tách file oversize: không có. File lớn nhất `store.py` (295 d�
 6. Không thêm dependency, file mới (ngoài `wire.py` từ move), hay API mới; behavior giữ nguyên.
 
 ## Close-out (2026-09-22, orchestrator)
-All module tasks landed and verified: branch refactor-M5-sessions commit 203bcc0, test 719/719, review approve. Merged into refactor/backend-solid, full suite 719 passed, plan status done.
+All module tasks landed and verified: branch refactor-M5-sessions commit e20d6b0, test 719/719, review approve. Merged into refactor/backend-solid, full suite 719 passed, plan status done.

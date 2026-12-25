@@ -60,6 +60,6 @@ Test: mở session dài → switch tab → luôn ở cuối; kéo lên → nút 
 
 ## Assumptions
 
-- Scrollbar ẩn là chủ ý design (commit 166ee25 "mặt giấy sạch") → không hiện lại scrollbar, thêm nút thay thế.
+- Scrollbar ẩn là chủ ý design (commit 1010795 "mặt giấy sạch") → không hiện lại scrollbar, thêm nút thay thế.
 - Backend hot-reload config đã có (`ChatApp._current_cfg`) → GOAL-005 chỉ việc frontend.
 - WebUI JS chưa có test harness → verify bằng repro tay + `pytest -q` cho backend.

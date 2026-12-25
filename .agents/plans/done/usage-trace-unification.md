@@ -16,7 +16,7 @@ The user has accepted the proposal and explicitly authorized implementation with
 
 ## Pre-implementation baseline evidence
 
-Baseline is `main` at `f4249c05` (`0.87.0.dev0`). Concurrent Provider/onboarding changes predate this proposal and are outside its scope.
+Baseline is `main` at `38c68bbf` (`0.87.0.dev0`). Concurrent Provider/onboarding changes predate this proposal and are outside its scope.
 
 - The root SPA has seven registered workspaces. `Sử dụng` is the dashboard workspace (`thyca/webui/ui/dashboard/js/dashboard.js`); Trace is currently a separate workspace (`thyca/webui/ui/trace/js/trace.js`). Navigation entries are described by `SHELL_PAGES` in `thyca/webui/ui/share/util.js`; the bootstrap document is `thyca/webui/ui/chat/index.html`.
 - The dashboard defaults to seven local-calendar days; the server filters `started_at` using UTC dates. It displays five KPI cards, day/bot/model/hour breakdowns, and a recent-turn table (first 15, then 50). Its bot/date filters scope both stats and the list. Model/status are intentionally list-only today.

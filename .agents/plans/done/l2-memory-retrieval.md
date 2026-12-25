@@ -8,7 +8,7 @@ last_updated: 2026-09-16
 
 ## Summary
 
-Mở rộng GOAL-006 thành L2 retrieval do agent điều khiển. **v1 chỉ lexical** (FTS5 + trigram). Embedding / `semantic=true` / vector / RRF / Harrier **cancelled 2026-09-16** — không giữ frozen, không implement lại. Runtime embedding đã gỡ 2026-08-19 (`580ae03`). Markdown vẫn là source of truth; SQLite chỉ là derived index.
+Mở rộng GOAL-006 thành L2 retrieval do agent điều khiển. **v1 chỉ lexical** (FTS5 + trigram). Embedding / `semantic=true` / vector / RRF / Harrier **cancelled 2026-09-16** — không giữ frozen, không implement lại. Runtime embedding đã gỡ 2026-08-19 (`8cce4e0`). Markdown vẫn là source of truth; SQLite chỉ là derived index.
 
 Flow chốt (agent là retrieval controller):
 
@@ -419,7 +419,7 @@ flowchart LR
 - **Trigram**: when FTS has <3 candidates, run rapidfuzz on `chunks.text_norm`; explicit day filter follows FTS scope. Threshold is benchmarked but locked for release; no unmeasured automatic schema switch.
 - **Vector**: exact cosine only over rows with `embedding IS NOT NULL AND profile_id=current_profile`; validate BLOB dimension before scoring. `micro_key=round(cosine*1e6)`, floor 300000, order desc + chunk_id, cap 50. sqlite-vec and NumPy must return the same ordering.
 
-> ⚠️ Nhánh vector là kiến trúc frozen từ GOAL-007 (580ae03 đã gỡ embedding runtime và cột vector khỏi `schema.sql` v3; `chunks.embedding` không còn tồn tại). Không implement lại như đã có — nếu làm lại, bắt đầu từ plan này + decision `../decisions/2026-08-18-l2-embedding-blob.md` (superseded).
+> ⚠️ Nhánh vector là kiến trúc frozen từ GOAL-007 (8cce4e0 đã gỡ embedding runtime và cột vector khỏi `schema.sql` v3; `chunks.embedding` không còn tồn tại). Không implement lại như đã có — nếu làm lại, bắt đầu từ plan này + decision `../decisions/2026-08-18-l2-embedding-blob.md` (superseded).
 - **Fusion**: `rrf_fuse(lexical, vector, k=60, top_k=limit)`, equal weight, deterministic tie-break. Lexical-only hits are not cosine-gated. If siblings from one session occupy multiple final slots, keep highest-ranked leaf and expose `session_leaf_count/has_more`; do not eager merge content.
 - **Snippet**: FTS snippet comes from raw accented `text_raw`; trigram/vector-only uses first 250 characters + heading metadata. Tool-result cap applies after serialization.
 - **Expansion**: Hit contains `session_id`; agent calls `memory_get(session_id)` only when it needs mother context. No eager siblings.
@@ -537,7 +537,7 @@ Xong khi: schema smoke chạy trên SQLite thật; canonical search được; `c
 | TASK-110 | `semantic=true`: lexical and vector candidate branches, RRF k=60, deterministic tie-break, sibling dedup, SearchResult warnings/meta. Keep original bm25/vector score; no eager expansion | abandoned | 2026-09-16 |
 | TASK-111 | Missing/corrupt model, missing OpenAI key, empty semantic index or per-chunk failure → lexical fallback + explicit warning; never mix profiles or fabricate semantic scores | abandoned | 2026-09-16 |
 
-Cancelled 2026-09-16: embedding/semantic/RRF/Harrier không thuộc v1. Lý do: runtime đã gỡ `580ae03`; không giữ kiến trúc frozen.
+Cancelled 2026-09-16: embedding/semantic/RRF/Harrier không thuộc v1. Lý do: runtime đã gỡ `8cce4e0`; không giữ kiến trúc frozen.
 
 Xong khi: `semantic=false` không load/embed; `semantic=true` bắt paraphrase không có lexical overlap; profile change invalidates/rebuilds vectors; local model missing/corrupt and OpenAI key missing both fallback lexical; model pull verifies hashes and recovers interrupted/concurrent download.
 
@@ -574,7 +574,7 @@ Xong khi: remember daily có exp; get gia hạn; search không gia hạn; forget
 | ID | Task | Done | Date |
 |----|------|------|------|
 | TASK-121 | Gỡ `numpy`, `onnxruntime`, `tokenizers`, `sqlite-vec` khỏi `pyproject.toml` / `uv.lock`; `uv sync` sạch | x | 2026-08-19 |
-| TASK-122 | Revert runtime/tests về `16aa38e`; xóa `thyca/memory/embedding/` và test semantic/ONNX. Giữ `.agents/plans` | x | 2026-08-19 |
+| TASK-122 | Revert runtime/tests về `f4653cd`; xóa `thyca/memory/embedding/` và test semantic/ONNX. Giữ `.agents/plans` | x | 2026-08-19 |
 | TASK-123 | Bỏ `sqlite_vec` load trong `ArchiveStore`. `semantic=true` vẫn warning `semantic unavailable` | x | 2026-08-19 |
 
 Xong khi: pytest lexical (FTS + trigram) pass; không import numpy/onnx/sqlite-vec. Embedding cancelled 2026-09-16 — không giữ hybrid frozen.

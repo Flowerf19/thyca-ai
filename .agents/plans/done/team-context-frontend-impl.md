@@ -1,6 +1,6 @@
 # Team context — frontend lane execution plan (CFE-1..CFE-3)
 
-Branch state: detached HEAD `aa8fabd` (ff-merged `integration/team-v1` as authorized).
+Branch state: detached HEAD `c6e70ac` (ff-merged `integration/team-v1` as authorized).
 Master: `.agents/plans/team-context.md` (Layer 5 = this lane's BE+FE scope).
 Prior FE plan: `.agents/plans/team-v1-frontend-impl.md` (all FE-1..FE-6 landed).
 Skill: `thoughtful-coder`. No git mutating commands after the merge.

@@ -22,7 +22,7 @@ tiếp cũng được gộp thành một mục bung tại chỗ.
   kind delegate/message/help_request, content cắt 1000 ký tự); reply ghi ở
   `chat_app.py:1606-1617` (kind `result`). DM của từng bot hiện không chứa
   tin bot→bot đến.
-- UI cũ từng có collapse inline trong room (mất ở rewrite SPA `f4249c0`);
+- UI cũ từng có collapse inline trong room (mất ở rewrite SPA `38c68bb`);
   cửa sổ xem thread A↔B và mục "messages with" trong DM chưa từng có.
   Test `test_team_frontend.py` cấm dùng lại tên legacy
   (`team-exchange`...) — khôi phục phải đặt tên/CSS mới.

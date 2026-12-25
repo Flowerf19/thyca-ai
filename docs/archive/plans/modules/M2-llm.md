@@ -137,4 +137,4 @@ dùng chung của hai connect; không tách thêm.
   `python -c "import thyca.llm.llm_factory, thyca.agent.think, thyca.chat_app"` thành công.
 
 ## Close-out (2026-09-22, orchestrator)
-All module tasks landed and verified: branch refactor-backend-solid-M2-llm commit 3286e01, test 719/719, review approve (1 minor: I001 fixed at merge 8a1dd7c). Merged into refactor/backend-solid, full suite 719 passed, plan status done.
+All module tasks landed and verified: branch refactor-backend-solid-M2-llm commit 7b8785d, test 719/719, review approve (1 minor: I001 fixed at merge bc43598). Merged into refactor/backend-solid, full suite 719 passed, plan status done.

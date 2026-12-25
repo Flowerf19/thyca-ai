@@ -109,4 +109,4 @@ Done 2026-09-29. User verified live on 0.86.5.dev0 (Meta + CommandCode Test API 
   chuẩn-tối-thiểu ngày 2026-09-29).
 - Giữ tên file/module `llm` hiện tại (chỉ gộp parse vào wire module, xóa 2
   file parse); `prompt_manager.py` và `pricing.py` ngoài scope.
-- Implement trên nhánh mới tách từ `dev/0.86.4` (tree đã sạch sau commit `be7625a`).
+- Implement trên nhánh mới tách từ `dev/0.86.4` (tree đã sạch sau commit `cdc1f70`).

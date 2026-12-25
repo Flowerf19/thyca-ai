@@ -149,7 +149,7 @@ FE-6 (token) → FE-1 (sidebar+team-data core) → FE-2 (strip/mention/transcrip
 → FE-3 (cards) → FE-4 (drawer+settings) → FE-5 (pending/cost/trace) →
 review → full tests → report.
 
-## Lane outcome (2026-10-13, detached HEAD 228b738)
+## Lane outcome (2026-10-13, detached HEAD 04377c9)
 
 - FE-1 done (team-data.js + team-sidebar.js; graceful legacy fallback).
 - FE-2 done (strip, mention, transcript team path, sticky title, hint, Nâng cao).

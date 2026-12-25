@@ -1,6 +1,6 @@
 # L2 — markdown, SQLite (lexical; vector bị gỡ)
 
-Một nguồn chữ, một file mục lục, hai lối tìm chữ (FTS5 + trigram). Embedding runtime đã gỡ (580ae03) — semantic path không nằm trong code; kiến trúc hybrid giữ frozen trong `.agents/plans/done/l2-memory-retrieval.md`.
+Một nguồn chữ, một file mục lục, hai lối tìm chữ (FTS5 + trigram). Embedding runtime đã gỡ (8cce4e0) — semantic path không nằm trong code; kiến trúc hybrid giữ frozen trong `.agents/plans/done/l2-memory-retrieval.md`.
 
 ```text
 ~/.thyca/memory/YYYY-MM-DD.md   # sự thật — 1 file = 1 ngày
@@ -19,7 +19,7 @@ reindex                        ──đọc .md, ghi──►  memory.sqlite
 search / get(id)               ──đọc──►  memory.sqlite (ngày đã đóng) + .md của hôm nay
 ```
 
-Ngày đã đóng chỉ đọc từ `memory.sqlite`; riêng hôm nay đọc thẳng từ `.md`. LLM không SQL. Vector đã gỡ khỏi runtime (580ae03); kiến trúc semantic giữ frozen trong L2 plan.
+Ngày đã đóng chỉ đọc từ `memory.sqlite`; riêng hôm nay đọc thẳng từ `.md`. LLM không SQL. Vector đã gỡ khỏi runtime (8cce4e0); kiến trúc semantic giữ frozen trong L2 plan.
 
 Daily **hôm nay** chưa vào sqlite — prompt Active đã có chữ. Qua `00:00` file đóng ngày → `reindex` mới cắt leaf.
 
@@ -39,7 +39,7 @@ text_raw / text_norm"]
   S8 --> S10["10. trả Hit.snippet = text_raw"]
 ```
 
-Triển khai theo số: 1–6 + 8 + 10 đã có. Bước vector (embed + cosine) đã bị gỡ 580ae03 — xem GOAL-007 trong L2 plan.
+Triển khai theo số: 1–6 + 8 + 10 đã có. Bước vector (embed + cosine) đã bị gỡ 8cce4e0 — xem GOAL-007 trong L2 plan.
 
 Hai lối tìm cùng trỏ một `chunk_id`. Khác câu hỏi, không khác kho.
 
@@ -47,7 +47,7 @@ Hai lối tìm cùng trỏ một `chunk_id`. Khác câu hỏi, không khác kho.
 |-----|--------|---------|
 | Có chữ `cà phê` / `ca phe`? | `chunks_fts` | không |
 | Gõ sai `thit quya`? | `chunks.text_norm` (Python, chưa có bảng) | không |
-| Ý `món nướng hôm nọ` ≈ `thịt quay`? | — | frozen trong L2 plan (580ae03 gỡ) |
+| Ý `món nướng hôm nọ` ≈ `thịt quay`? | — | frozen trong L2 plan (8cce4e0 gỡ) |
 
 ## Một mục sống bao lâu
 
@@ -104,7 +104,7 @@ Hai mục trùng mã trong một file (chép tay): mục đầu giữ mã và s�
                           └─ trigger → chunks_fts(text_raw)
 ```
 
-`embed_text` đã bị gỡ khỏi `Chunk` (580ae03); vector là kiến trúc frozen trong L2 plan.
+`embed_text` đã bị gỡ khỏi `Chunk` (8cce4e0); vector là kiến trúc frozen trong L2 plan.
 
 ## `chunks` giữ gì
 
@@ -161,6 +161,6 @@ Suites: `--suite write` (ghi 3 sổ) · `--suite tool_call` (có/không gọi đ
 
 | Thứ | Không nằm ở |
 |-----|-------------|
-| Vector | runtime — đã gỡ (580ae03); chỉ còn trong L2 plan frozen |
+| Vector | runtime — đã gỡ (8cce4e0); chỉ còn trong L2 plan frozen |
 | Hội thoại | `memory/*.md` — nằm trong SQLite `conversations.db` (`thyca/conversations/store/`) |
 | Daily hôm nay | `chunks` / FTS |

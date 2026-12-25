@@ -139,4 +139,4 @@ Cycle/import risks với module khác + cách tránh:
    `Stage` fields giữ nguyên.
 
 ## Close-out (2026-09-22, orchestrator)
-All module tasks landed and verified: branch refactor/backend-solid-M1-agent commit 527f939, test 719/719, review approve (1 minor: TASK-003 fallback accepted). Merged into refactor/backend-solid, full suite 719 passed, plan status done.
+All module tasks landed and verified: branch refactor/backend-solid-M1-agent commit d2c358d, test 719/719, review approve (1 minor: TASK-003 fallback accepted). Merged into refactor/backend-solid, full suite 719 passed, plan status done.

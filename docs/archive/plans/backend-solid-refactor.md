@@ -12,7 +12,7 @@ Refactor + tối ưu toàn bộ backend `thyca/` (trừ `thyca/webui/` để pha
 không đổi behavior. Mọi file lẻ `thyca/*.py` phải chuyển vào thư mục module riêng — sau refactor
 `thyca/` chỉ còn `__init__.py` + `__main__.py` ở top-level.
 
-- Nhánh: `refactor/backend-solid` (từ `main` @ 21e608a). Plans cũ đã đóng hết vào `plans/done/`.
+- Nhánh: `refactor/backend-solid` (từ `main` @ 0d5e1ce). Plans cũ đã đóng hết vào `plans/done/`.
 - Orchestrator: main session (`meta/muse-spark-1.3`). Teams: planning/coding/test chạy `meta/muse-spark-1.3-contributor`; **review agents chạy `meta/muse-spark-1.3` effort max** (chốt chất lượng 2026-09-22).
 - Mỗi module 1 team, mỗi team đi 4 chặng có gate: **planning → coding → test → review**.
 - Coding chạy `isolation: worktree`, mỗi team 1 nhánh `refactor/backend-solid/M<n>-<name>`;
@@ -45,22 +45,22 @@ File oversize (>400 dòng) phải tách: `serve.py`, `bridge.py`, `chat_app.py` 
 
 | ID | Task | Done | Date |
 |----|------|------|------|
-| TASK-003 | Layout agent `git mv` file lẻ vào thư mục đích theo layout đã duyệt, sửa imports (runtime + tests + scripts), không refactor logic trong bước này | x (15 files + 4 __init__, ~60 import sites, commit f2702a7) | 2026-09-22 |
+| TASK-003 | Layout agent `git mv` file lẻ vào thư mục đích theo layout đã duyệt, sửa imports (runtime + tests + scripts), không refactor logic trong bước này | x (15 files + 4 __init__, ~60 import sites, commit 44c82fd) | 2026-09-22 |
 | TASK-004 | Verify sau move: `uv run pytest -q` xanh như baseline, check không circular import, `git diff --check` sạch → 1 commit `chore(layout): ...` | x (719 passed parity, imports ok, diff clean — orchestrator re-verified) | 2026-09-22 |
 
 ### GOAL-003: SOLID refactor per-module (8 teams song song)
 
 | ID | Task | Done | Date |
 |----|------|------|------|
-| TASK-005 | M1 agent: refactor theo module plan → pytest module → review độc lập | x (code 527f939 + test 719 + review approve, 1 minor accepted) | 2026-09-22 |
-| TASK-006 | M2 llm: refactor theo module plan → pytest module → review độc lập | x (code 3286e01 + test 719 + review approve; I001 fixed at merge) | 2026-09-22 |
-| TASK-007 | M3 config: refactor theo module plan → pytest module → review độc lập | x (code c725758 + test 719 + review approve) | 2026-09-22 |
-| TASK-008 | M4 memory: refactor theo module plan → pytest module → review độc lập (đọc decision L2-hybrid-v1 trước khi đụng memory contract) | x (code 341a473 + test 719 + review approve, zero findings) | 2026-09-22 |
-| TASK-009 | M5 sessions: refactor theo module plan → pytest module → review độc lập (giữ 4-class SOLID Session/Store/Compactor/Manager) | x (code 203bcc0 + test 719 + review approve) | 2026-09-22 |
-| TASK-010 | M6 tools: refactor theo module plan → pytest module → review độc lập (giữ memory tools contract + MCP stdio) | x (code feb784c + test 719 + review approve, zero findings) | 2026-09-22 |
-| TASK-011 | M7 serve: refactor theo module plan → pytest module → review độc lập (serve chỉ loopback; API không lộ secret/path/stack) | x (code 39f293f + test 719 + review approve; turn_stream deviation accepted; cycle fix verified) | 2026-09-22 |
-| TASK-012 | M8 app: refactor theo module plan → pytest module → review độc lập | x (code c3f734d + test 719 + review approve; toolchain.py accepted) | 2026-09-22 |
-| TASK-013 | Orchestrator merge 8 nhánh team vào `refactor/backend-solid`, giải quyết conflict (ưu tiên giữ behavior + tests xanh) | x (8 merges + conflict chat_app.py resolved M8-side + ruff I001 8a1dd7c; cycle probes all pass) | 2026-09-22 |
+| TASK-005 | M1 agent: refactor theo module plan → pytest module → review độc lập | x (code d2c358d + test 719 + review approve, 1 minor accepted) | 2026-09-22 |
+| TASK-006 | M2 llm: refactor theo module plan → pytest module → review độc lập | x (code 7b8785d + test 719 + review approve; I001 fixed at merge) | 2026-09-22 |
+| TASK-007 | M3 config: refactor theo module plan → pytest module → review độc lập | x (code 0660d37 + test 719 + review approve) | 2026-09-22 |
+| TASK-008 | M4 memory: refactor theo module plan → pytest module → review độc lập (đọc decision L2-hybrid-v1 trước khi đụng memory contract) | x (code fbefa32 + test 719 + review approve, zero findings) | 2026-09-22 |
+| TASK-009 | M5 sessions: refactor theo module plan → pytest module → review độc lập (giữ 4-class SOLID Session/Store/Compactor/Manager) | x (code e20d6b0 + test 719 + review approve) | 2026-09-22 |
+| TASK-010 | M6 tools: refactor theo module plan → pytest module → review độc lập (giữ memory tools contract + MCP stdio) | x (code e17ef4e + test 719 + review approve, zero findings) | 2026-09-22 |
+| TASK-011 | M7 serve: refactor theo module plan → pytest module → review độc lập (serve chỉ loopback; API không lộ secret/path/stack) | x (code 39cc05c + test 719 + review approve; turn_stream deviation accepted; cycle fix verified) | 2026-09-22 |
+| TASK-012 | M8 app: refactor theo module plan → pytest module → review độc lập | x (code c41f42b + test 719 + review approve; toolchain.py accepted) | 2026-09-22 |
+| TASK-013 | Orchestrator merge 8 nhánh team vào `refactor/backend-solid`, giải quyết conflict (ưu tiên giữ behavior + tests xanh) | x (8 merges + conflict chat_app.py resolved M8-side + ruff I001 bc43598; cycle probes all pass) | 2026-09-22 |
 
 ### GOAL-004: Integration + docs
 

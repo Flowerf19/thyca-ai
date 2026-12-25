@@ -8,7 +8,7 @@ last_updated: 2026-09-22
 
 ## Summary
 
-User đã duyệt triển khai bằng các agent và một agent test UI qua Chrome DevTools. Main chỉ lập brief, điều phối, kiểm chứng và review; GLM viết code. Chưa tự commit trước review. Base khảo sát: `32a7d31`.
+User đã duyệt triển khai bằng các agent và một agent test UI qua Chrome DevTools. Main chỉ lập brief, điều phối, kiểm chứng và review; GLM viết code. Chưa tự commit trước review. Base khảo sát: `1b4b011`.
 
 Nguồn design: `/home/flowerf/Downloads/thyca-designer/thyca-notebook.html`. Chỉ lấy bố cục nhật ký, nhịp chữ và tương tác; không sao chép số minh họa, ghi chú giả, font Georgia, palette xanh hoặc lớp `.sheet` giấy kem của mẫu.
 

@@ -67,4 +67,4 @@ markdown là nguồn sự thật, `memory_remember` là writer duy nhất — th
 5. `schema.sql` và `thyca/memory/README.md` ở yên — là data/docs của module, không phải file lẻ.
 
 ## Close-out (2026-09-22, orchestrator)
-All module tasks landed and verified: branch refactor-backend-solid-M4-memory commit 341a473, test 719/719, review approve zero findings. Merged into refactor/backend-solid, full suite 719 passed, plan status done.
+All module tasks landed and verified: branch refactor-backend-solid-M4-memory commit fbefa32, test 719/719, review approve zero findings. Merged into refactor/backend-solid, full suite 719 passed, plan status done.

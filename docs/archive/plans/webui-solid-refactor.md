@@ -54,7 +54,7 @@ giữ nguyên vị trí trừ khi team chứng minh lợi ích di chuyển.
 
 | ID | Task | Done | Date |
 |----|------|------|------|
-| TASK-003 | Layout agent move JS/CSS vào `pages/` + `shared/` theo layout đã duyệt, sửa `<link>`/`<script>`/`import` paths (kể cả `url()` trong CSS nếu dời assets), không refactor logic trong bước này | x (34 mv + pager.js + test literals, commit 9c88492) | 2026-09-22 |
+| TASK-003 | Layout agent move JS/CSS vào `pages/` + `shared/` theo layout đã duyệt, sửa `<link>`/`<script>`/`import` paths (kể cả `url()` trong CSS nếu dời assets), không refactor logic trong bước này | x (34 mv + pager.js + test literals, commit f988ce0) | 2026-09-22 |
 | TASK-004 | Verify sau move: pytest webui-subset + full xanh như baseline, mọi URL `.html` giữ nguyên (check serve 200), `serve/static.py` phục vụ subdirs đúng, `git diff --check` sạch → 1 commit `chore(layout): ...` | x (719 parity, 6/6 html 200 + assets probe, old paths 404, diff clean — orchestrator re-verified tree) | 2026-09-22 |
 
 ### GOAL-003: SOLID refactor per-module (6 teams song song)

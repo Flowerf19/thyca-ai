@@ -106,4 +106,4 @@ Không phát hiện vi phạm ISP cụ thể: `LLMPort` (`agent/think.py`, dùng
 6. Onboarding probe tests dùng HTTP server local và mock `urlopen` — team M8 không gọi provider thật trong test; mọi message lỗi probe đã là tiếng Việt có sẵn, giữ nguyên wording để tests key-leak/message khớp.
 
 ## Close-out (2026-09-22, orchestrator)
-All module tasks landed and verified: branch refactor/M8-app commit c3f734d, test 719/719, review approve (toolchain.py accepted; merge overlap with M1 resolved M8-side). Merged into refactor/backend-solid, full suite 719 passed, plan status done.
+All module tasks landed and verified: branch refactor/M8-app commit c41f42b, test 719/719, review approve (toolchain.py accepted; merge overlap with M1 resolved M8-side). Merged into refactor/backend-solid, full suite 719 passed, plan status done.

@@ -506,7 +506,7 @@ backend + ca roster-có-unknown. Full suite **1516 passed, 0 failed**.
   `createLiveStatus\(el\.messageList,\s*detail\.started_at` (ý nghĩa giữ
   nguyên: card mint từ started_at thật); bỏ 1 `import re` cục bộ thừa.
 - Cụm concurrent_streams (6 errors): fake Element thêm stub `style`
-  (nguyên nhân commit 578aadf thêm `header.style.setProperty` vào
+  (nguyên nhân commit c97966e thêm `header.style.setProperty` vào
   chatBrandHeader mà harness không có).
 - Chỉ sửa test, không chạm code sản phẩm.
 - Full `uv run pytest -q` → **1494 passed, 0 failed, 0 errors** (2m08s).

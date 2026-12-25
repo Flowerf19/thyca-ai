@@ -48,7 +48,7 @@ Replace fragmented secret storage (`~/.thyca/auth.json`, plaintext `config.json 
    - Deleting the owner bot or revoking a key/grant cascades immediately to invalidate grants and terminate dependent Per-Bot MCP processes.
 6. **CLI unlock & Key Box behavior (Q5 = TTY `getpass` + WebUI fallback):** CLI unlocks via hidden terminal prompt (`getpass`) or `THYCA_VAULT_PASSPHRASE` env var for automated runs. When an agent calls `request_key` during CLI mode, prompt securely via `getpass` when attached to a TTY; if non-interactive / no TTY, park as `waiting` for fulfillment in the bot's DM Key Box on WebUI.
 7. **Repo scope (Q6 = `thyca-ai` only for this plan):** Deliver the complete Vault + Key Box + Owner/Share + Per-Bot MCP implementation inside `thyca-ai` first; `thyca-discord-mcp` `.env` cleanup is deferred to a separate follow-up after `thyca-ai` passes full Tier 1 + Tier 2 + independent review.
-8. **Package & branch:** Dedicated package `thyca/vault/` (cleanly separated from `thyca/configs/`); all work lives on git branch `security` (branched from `main` at `ae7505a`).
+8. **Package & branch:** Dedicated package `thyca/vault/` (cleanly separated from `thyca/configs/`); all work lives on git branch `security` (branched from `main` at `9c823e5`).
 
 ### Open Blocking Questions
 - None (all 8 design decisions locked; awaiting explicit execution approval to begin Step 1).

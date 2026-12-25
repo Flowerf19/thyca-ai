@@ -25,7 +25,7 @@ This is a plan only. No runtime wiring is implemented by writing this file.
 
 - Prototype is the goal store: descriptor-relative root, `LOCK_EX` writers /
   `LOCK_SH` readers, `BEGIN IMMEDIATE`, WAL, append-only messages, membership
-  checks (`.agents/plans/two-doors-hard-cut.md`, checkpoint `a76a3e2`).
+  checks (`.agents/plans/two-doors-hard-cut.md`, checkpoint `67e5549`).
 - `ChatApp` is the integration point; `SessionManager` is used in
   `thyca/app/chat_app.py`, `SessionAdminService`, `TurnState`,
   `trace_api`/`trace.py`, `workspace_turns`, `toolchain`, serve routes.

@@ -61,7 +61,7 @@ Verification 2026-10-13:
   (counts in session log; e.g. 139 + 42 on the last focused runs).
 - Full: `uv run pytest -q` → **1162 passed, 1 failed**.
   The one failure (`test_memory_fallback_safety.py::test_today_undecodable_file_keeps_typed_error`)
-  reproduces on clean HEAD `3039f9f` in a detached worktree: the test
+  reproduces on clean HEAD `1e6b20a` in a detached worktree: the test
   hard-codes TODAY=2026-09-29, so once the real date passed it the file
   is past-day and `MemoryFacade` reindex raises at init instead of the
   fallback raising at `get`. Pre-existing date fragility, not this
@@ -138,7 +138,7 @@ build verified to contain `seeds/prompts/compaction.md`. Self-review
 only; live browser/product-flow check with a real provider summary
 still outstanding (tests use fakes). Not yet committed/deployed.
 
-Live check 2026-10-13 (after deploy of `761d5f7`): real manual
+Live check 2026-10-13 (after deploy of `2c5784e`): real manual
 compact landed an LLM summary + `kind=compaction` sidecar and the
 meter dropped, but exposed a frontend bug — the shared 15s fetch
 timeout aborted the click and reported failure while the backend kept

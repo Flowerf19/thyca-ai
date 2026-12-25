@@ -130,4 +130,4 @@ tên theo frontend; WebUI ngoài scope refactor).
    micro-cleanup = 0 (không broad rewrite).
 
 ## Close-out (2026-09-22, orchestrator)
-All module tasks landed and verified: branch refactor/backend-solid-M3-config commit c725758, test 719/719, review approve. Merged into refactor/backend-solid, full suite 719 passed, plan status done.
+All module tasks landed and verified: branch refactor/backend-solid-M3-config commit 0660d37, test 719/719, review approve. Merged into refactor/backend-solid, full suite 719 passed, plan status done.

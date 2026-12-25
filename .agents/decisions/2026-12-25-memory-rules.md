@@ -8,7 +8,7 @@ last_updated: 2026-12-25
 
 ## Decision
 
-The architecture stays as in `2026-08-15-l2-hybrid-v1.md`: day files are the truth, `memory.sqlite` is an index, three ledgers and the shared profile. The user approved the list below on 2026-12-25 ("gom các cái cần sửa. rồi sửa luôn ở nhánh này"); M14 and the second sentence of M6 the same day, after a review ("chốt"). Lifetimes are those of `../plans/done/l2-memory-retrieval.md`; commit `4f00688` had shortened them without a decision.
+The architecture stays as in `2026-08-15-l2-hybrid-v1.md`: day files are the truth, `memory.sqlite` is an index, three ledgers and the shared profile. The user approved the list below on 2026-12-25 ("gom các cái cần sửa. rồi sửa luôn ở nhánh này"); M14 and the second sentence of M6 the same day, after a review ("chốt"). Lifetimes are those of `../plans/done/l2-memory-retrieval.md`; commit `c57c220` had shortened them without a decision.
 
 `tests/test_memory_rules.py` checks each rule through a real app. Whoever changes a rule changes this table first, with the user's word; whoever changes only code leaves that file alone.
 

@@ -47,7 +47,7 @@ classDiagram
 
 > Module-level API (`load`/`ensure_default`/`save`) là `ConfigIO` ẩn: chúng là hàm trong `thyca/config/store.py`, không phải class.
 
-> `EmbeddingCfg` đã gỡ khỏi config cùng embedding runtime (580ae03). Không còn `embedding` section trong JSON.
+> `EmbeddingCfg` đã gỡ khỏi config cùng embedding runtime (8cce4e0). Không còn `embedding` section trong JSON.
 
 ## Contract
 
@@ -82,7 +82,7 @@ Xong khi: `thyca --help` chạy; thiếu `~/.thyca/config.json` tự tạo defau
 
 - Thiếu file → tạo default, load lại pass schema.
 - LLM `apiKeyEnv` set/missing → `api_key()` trả đúng / lỗi rõ.
-- Embedding config validation (`embedding.provider="openai"` cần baseUrl/apiKeyEnv) — đã gỡ cùng embedding runtime (580ae03).
+- Embedding config validation (`embedding.provider="openai"` cần baseUrl/apiKeyEnv) — đã gỡ cùng embedding runtime (8cce4e0).
 - Sai JSON type (null/list/number thay string, bool thay int), invalid timezone/limits/MCP shape → `ConfigError`, không coerce hoặc leak raw `ValueError`.
 - Default home giữ mode directory 0700 và config 0600; failure to enforce permissions is an error.
 - Save/load roundtrip, custom path không tạo default-home side effect, và lock failure không ghi fail-open.

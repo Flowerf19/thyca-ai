@@ -132,4 +132,4 @@ Gate merge:
      từ `background.py`.
 
 ## Close-out (2026-09-22, orchestrator)
-All module tasks landed and verified: branch refactor/M6-tools commit feb784c, test 719/719, review approve zero findings. Merged into refactor/backend-solid, full suite 719 passed, plan status done.
+All module tasks landed and verified: branch refactor/M6-tools commit e17ef4e, test 719/719, review approve zero findings. Merged into refactor/backend-solid, full suite 719 passed, plan status done.

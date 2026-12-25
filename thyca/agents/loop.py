@@ -120,12 +120,6 @@ class AgentLoop:
     def _with_context_budget(
         self, hot: object, *, pending_tokens: int, calibration: float
     ) -> object:
-        tool_names = self._tool_names()
-        can_read = tool_names is None or bool(
-            tool_names & {"memory_search", "memory_get"}
-        )
-        can_write = tool_names is None or "memory_task" in tool_names
-
         from thyca.bots.workspace_context import WorkspaceContextBuilder  # noqa: PLC0415 -- reason: break circular import with bots.workspace_context
 
         return WorkspaceContextBuilder.with_context_budget(
@@ -135,8 +129,7 @@ class AgentLoop:
             pending_tokens=pending_tokens,
             calibration=calibration,
             tools_tokens=self._tools_tokens(),
-            can_read=can_read,
-            can_write=can_write,
+            tool_names=self._tool_names(),
             prompts=self._prompts,
         )
 
@@ -159,9 +152,12 @@ class AgentLoop:
         pending_tokens = estimate_wire_tokens(
             [Message(role="user", content=user_msg)]
         )
+        hot_tokens = self._hot_tokens(self._with_context_budget(
+            hot, pending_tokens=pending_tokens, calibration=calibration
+        ))
         if self._summarizer is None:
             self._observe.compact(
-                hot_tokens=self._hot_tokens(hot),
+                hot_tokens=hot_tokens,
                 tools_tokens=self._tools_tokens(),
                 pending_user_tokens=pending_tokens,
                 calibration=calibration,
@@ -172,7 +168,7 @@ class AgentLoop:
                 self._conversations,
                 model=self._model,
                 pricing=self._pricing,
-                hot_tokens=self._hot_tokens(hot),
+                hot_tokens=hot_tokens,
                 tools_tokens=self._tools_tokens(),
                 pending_user_tokens=pending_tokens,
                 calibration=calibration,

@@ -218,15 +218,19 @@ class WorkspaceContextBuilder:
         pending_tokens: int,
         calibration: float,
         tools_tokens: int,
-        can_read: bool,
-        can_write: bool,
+        tool_names: set[str] | None,
         prompts: PromptManager | None = None,
     ) -> object:
         """The two-pass ``<context_budget>`` signal (moved verbatim from
-        AgentLoop: same timing inputs, same 80/90/95 math and renderer)."""
+        AgentLoop: same timing inputs, same 80/90/95 math and renderer).
+
+        Whoever asks whether a turn still fits prices the snapshot with this
+        signal in it: a turn that fits only without it would be refused."""
 
         if not isinstance(hot, ActiveSnapshot) or context_tokens is None:
             return hot
+        can_read = tool_names is None or bool(tool_names & {"memory_search", "memory_get"})
+        can_write = tool_names is None or "memory_task" in tool_names
         baseline = replace(hot, context_budget="")
         baseline_hot = _chars_to_tokens((prompts or PromptManager()).build(baseline))
 

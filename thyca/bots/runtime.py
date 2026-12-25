@@ -42,7 +42,11 @@ from thyca.bots.tasks import derive_open_tasks
 from thyca.bots.timeline import CanonicalConversationStore, WorkspaceTimeline
 from thyca.bots.usage import is_countable_number, is_stop_status
 from thyca.bots.workspace import WorkspaceRegistry, WorkspaceTurnConflict
-from thyca.bots.workspace_context import build_workspace_hot, overhead_tokens
+from thyca.bots.workspace_context import (
+    WorkspaceContextBuilder,
+    build_workspace_hot,
+    overhead_tokens,
+)
 from thyca.configs import DEFAULT_TIMELINE_TIMEZONE, Config
 from thyca.conversations.runtime import ConversationManager, calibration_factor
 from thyca.conversations.runtime.errors import ConversationNotFound
@@ -828,20 +832,33 @@ class BotRuntime:
             if self.memory_flush is not None:
                 try:
 
-                    _hot_tokens, _tools_tokens = overhead_tokens(
-                        hot, filtered, thyca_dir=self._dir
+                    history = list(conversations.current.messages)
+                    context_tokens = turn_cfg.effective_limits().contextTokens
+                    pending = estimate_wire_tokens([_Msg(role="user", content=wire_text)])
+                    calibration = calibration_factor(history, model=model)
+                    _, _tools_tokens = overhead_tokens(tool_schemas=filtered)
+                    _hot_tokens, _ = overhead_tokens(
+                        WorkspaceContextBuilder.with_context_budget(
+                            hot,
+                            messages=history,
+                            context_tokens=context_tokens,
+                            pending_tokens=pending,
+                            calibration=calibration,
+                            tools_tokens=_tools_tokens,
+                            tool_names=None if filtered is None else {
+                                schema.get("function", {}).get("name") for schema in filtered
+                            },
+                            prompts=PromptManager(self._dir),
+                        ),
+                        thyca_dir=self._dir,
                     )
                     plan = conversations.compactor.plan(
-                        list(conversations.current.messages),
-                        turn_cfg.effective_limits().contextTokens,
+                        history,
+                        context_tokens,
                         hot_tokens=_hot_tokens,
                         tools_tokens=_tools_tokens,
-                        pending_user_tokens=estimate_wire_tokens(
-                            [_Msg(role="user", content=wire_text)]
-                        ),
-                        calibration=calibration_factor(
-                            list(conversations.current.messages), model=model
-                        ),
+                        pending_user_tokens=pending,
+                        calibration=calibration,
                         body_chars=SUMMARY_MAX_CHARS,
                     )
                     will_compact = plan is not None

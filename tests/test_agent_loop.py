@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from thyca.agents.act import Act
@@ -803,3 +803,29 @@ def test_loop_context_budget_respects_unavailable_memory_tools(tmp_path: Path) -
     system_text = llm.requests[0][0].content or ""
     assert "Memory write tools are unavailable" in system_text
     assert "call memory_task" not in system_text
+
+
+def test_a_turn_at_the_edge_of_the_context_is_shortened_not_refused(tmp_path: Path) -> None:
+    """The notice about a full context is part of the prompt, so it counts before the turn."""
+    refused = []
+    for extra in range(0, 8000, 160):
+        root = tmp_path / str(extra)
+        root.mkdir()
+        manager = _canonical_manager(root)
+        manager.limits = replace(manager.limits, contextTokens=32_000)
+        for _ in range(10):
+            manager.append(Message(role="user", content="x" * 5500))
+            manager.append(Message(role="assistant", content="y" * 5500))
+        loop = AgentLoop(
+            conversations=manager,
+            assemble=Assemble(),
+            think=Think(FakeLLM([ChatReply(content="ok")])),
+            act=Act(FakeDispatcher({})),
+            observe=Observe(manager),
+            loop_max=3,
+            context_tokens=manager.limits.contextTokens,
+        )
+        hot = ActiveSnapshot(soul="s", user="u", today="t")
+        if asyncio.run(loop.run("n" * (400 + extra), hot=hot)) != "ok":
+            refused.append(extra)
+    assert refused == []

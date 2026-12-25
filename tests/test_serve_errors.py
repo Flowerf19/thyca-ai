@@ -559,7 +559,7 @@ def test_dm_and_group_turns_surface_key_address_error_without_sending_key(tmp_pa
             httpd,
             "POST",
             "/api/groups",
-            json.dumps({"bots": ["thyca", "coder"]}).encode(),
+            json.dumps({"bots": ["thyca", "coder"], "title": "Nhom"}).encode(),
         )
         assert status == 200
         status, body = _http_call(

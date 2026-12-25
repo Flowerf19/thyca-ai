@@ -381,7 +381,7 @@ def test_trace_list_is_flat_and_turn_rows_keep_context(node: str) -> None:
          "total_tokens": 10, "cost_usd": 0.01, "latency_ms": 40},
         {"kind": "dm", "bot_id": "thyca", "turn_index": 0, "title": "T0",
          "started_at": "2026-09-20T09:00:00", "status": "failed",
-         "model": "m", "total_tokens": 5, "cost_usd": None, "latency_ms": 20},
+         "model": "m", "total_tokens": 5, "cost_usd": 0, "latency_ms": 20},
     ]
     html = _eval_trace(
         node,
@@ -391,12 +391,12 @@ def test_trace_list_is_flat_and_turn_rows_keep_context(node: str) -> None:
     )
     assert html.count('<li><button') == 2
     assert 'data-conv="group:group-dddddddddddddddddddddddddddddddd"' in html and 'data-turn="1"' in html
-    assert "<b>Coder +1</b>" in html
+    assert "<b>Coder, ops</b>" in html and "Coder +1" not in html
     assert "Chat nhóm" in html and "Chat riêng" in html
-    assert "Hoàn tất" in html and "Thất bại" in html
+    assert "Hoàn tất" not in html and "Thất bại" in html
     assert "conversation-owner" not in html and "dm-owner" not in html
     assert 'class="paper-card tl-conversation"' not in html and "1 lượt lỗi" not in html
-    assert "$0.0100" in html and ">—<" in html
+    assert "$0.0100" in html and ">$0<" not in html and ">—<" not in html
 
 
 def test_detail_head_renders_turn_meta_and_error(node: str) -> None:
@@ -425,9 +425,9 @@ def test_detail_head_renders_turn_meta_and_error(node: str) -> None:
     assert ">Đào sâu</h2>" in html
     assert "dm:coder" in html
     assert '<planet-cat class="size-sm expression-preview" data-bot-avatar="coder"' in html
-    assert "<span>Coder · 2 req · 30 tok</span>" in html and "<span>ops · 1 req · 10 tok</span>" in html
+    assert "<span>Coder · 2 lần gọi · 30 token</span>" in html and "<span>ops · 1 lần gọi · 10 token</span>" in html
     assert "glm" in html
-    assert "3 request · 2 vòng · 4 tool" in html
+    assert "3 lần gọi · 2 vòng · 4 công cụ" in html
     assert "vào 30 · cache 5 · ra 10 · tổng 40" in html
     assert "$0.0200" in html
     assert "2 ph 0 giây" in html
@@ -450,8 +450,8 @@ def test_full_detail_bot_context_keeps_primary_and_breakdown(node: str) -> None:
 
 
 def test_status_labels_and_formatters(node: str) -> None:
-    """The page's own label set (Thành công/Lỗi/Hết ngữ cảnh/Chạm giới
-    hạn) plus the shared vi-VN formatters and safeDecode edge cases."""
+    """The page's own label set (Hoàn tất/Thất bại/Hết ngữ cảnh/Quá vòng lặp)
+    plus the shared vi-VN formatters and safeDecode edge cases."""
     out = _eval_trace(
         node,
         "return {"
@@ -463,10 +463,10 @@ def test_status_labels_and_formatters(node: str) -> None:
         " j: [safeJson({ a: 1 }), safeJson('raw')] }",
     )
     done, fail, ctx, loop, odd = out["chips"]
-    assert "Thành công" in done and "s-ok" in done
-    assert "Lỗi" in fail and "s-error" in fail
+    assert "Hoàn tất" in done and "s-ok" in done
+    assert "Thất bại" in fail and "s-error" in fail
     assert "Hết ngữ cảnh" in ctx and "s-warn" in ctx
-    assert "Chạm giới hạn" in loop and "s-warn" in loop
+    assert "Quá vòng lặp" in loop and "s-warn" in loop
     assert "weird" in odd and 'class="tag "' in odd
     assert out["t"][0].strip() != "" and out["t"][1] == "" and out["t"][2] == ""
     assert out["dec"] == ["a b", "%ZZ", "x"]

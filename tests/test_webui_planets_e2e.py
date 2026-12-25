@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Iterator
-from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -443,50 +442,50 @@ WORK = """
       await choose('coder');
       await until(() => one('#work-count').textContent, 'the work of coder is here');
       const at = el => { const { left, right, top, bottom } = box(el); return { left, right, top, bottom }; };
-      const lines = all('.work-chip').filter(el => box(el).width);
 """
 
 
-def test_the_work_of_the_open_bot_stands_opposite_the_team(page: str, tmp_path: Path) -> None:
-    """On a wide screen the work button and its lines mirror the team button and
-    its groups: same height, inside the bar, beside the bots and never over them.
-    A line opens the panel, and closing it brings the focus back to the button."""
+def test_two_side_columns_stand_beside_the_chat_sheet_without_a_click(page: str, tmp_path: Path) -> None:
+    """At 1280 px both side columns are visible beside `#thyca-page-host`: inside
+    the window, overlapping nothing of the sheet, starting at the sheet's top,
+    with every group and all four work rows shown without a click and the work
+    button hidden."""
     out = _play(page, tmp_path, WORK + """
-      const seen = {
-        team: at(one('#team-open')), work: at(one('#work-open')), menu: at(one('#menu-open')), bots: at(one('#dock')), bar: at(one('.sky')), lines: lines.map(at),
-        texts: lines.map(el => el.textContent), whole: lines.map(el => one('span', el).scrollWidth <= one('span', el).clientWidth), count: box(one('#work-count')).width, wide: document.documentElement.scrollWidth,
+      await until(() => all('#work-side-body li').length === 4, 'all four rows of work are in the side column');
+      const left = at(one('#group-side')), right = at(one('#work-side')), sheet = at(one('#thyca-page-host'));
+      return {
+        left, right, sheet, openWidth: box(one('#work-open')).width,
+        leftShown: left.right > left.left && getComputedStyle(one('#group-side')).display !== 'none',
+        rightShown: right.right > right.left && getComputedStyle(one('#work-side')).display !== 'none',
+        workRows: all('#work-side-body li b').map(el => el.textContent),
+        groupChips: all('#group-side .group-chip').length, groups: groups.length,
+        dialogOpen: one('#work-dialog').open, wide: document.documentElement.scrollWidth, innerWidth, innerHeight,
       };
-      lines[1].click();
-      const rows = all('#work-body li b').map(el => el.textContent), open = one('#work-dialog').open;
-      one('#work-dialog .dialog-close').click();
-      const focus = document.activeElement.id;
-      await loadConversation(groupKey(groups[0].id), 'coder');
-      await until(() => all('#dock [aria-current]').length === 4, 'the group is open');
-      return { ...seen, rows, open, focus, group: [box(one('#work-open')).width, all('.work-chip').length] };
-    """)
-    assert out["texts"][2] == "Mỗi ngày lúc 9:00" and len(out["texts"]) == 3
-    assert abs(out["team"]["top"] - out["work"]["top"]) < 1 and abs(out["team"]["bottom"] - out["work"]["bottom"]) < 1
-    assert out["work"]["right"] <= out["menu"]["left"] + 1
-    assert abs(out["bar"]["bottom"] - out["bots"]["bottom"]) < 1, "three lines fit, so the bar is as high as the bots need"
-    for line in out["lines"]:
-        assert line["left"] >= out["bots"]["right"] - 1 and line["right"] <= 1280 and line["bottom"] <= out["bar"]["bottom"], line
-    assert all(low["top"] >= high["bottom"] - 1 for high, low in pairwise(out["lines"]))
-    assert out["whole"][2] is True and False in out["whole"][:2], "a long title is cut, not pushed over the bots"
-    assert out["count"] == 0 and out["wide"] <= 1280
-    assert out["open"] is True and len(out["rows"]) == 4 and out["focus"] == "work-open"
-    assert out["group"] == [0, 0]
+    """, width=1280, height=800)
+    assert out["leftShown"] is True and out["rightShown"] is True
+    left, right, sheet = out["left"], out["right"], out["sheet"]
+    assert left["right"] <= sheet["left"] + 1 and right["left"] >= sheet["right"] - 1
+    for side in (left, right):
+        assert side["left"] >= -1 and side["right"] <= out["innerWidth"] + 1 and side["top"] >= -1 and side["bottom"] <= out["innerHeight"] + 1
+        assert abs(side["top"] - sheet["top"]) < 1
+    assert set(out["workRows"]) == {
+        "Dọn mã", "Nén mọi ảnh bìa của trang cá nhân xuống dưới 300 KB", "Tải chữ sau khung trang", "Mỗi ngày lúc 9:00",
+    } and len(out["workRows"]) == 4
+    assert out["groupChips"] == out["groups"] and out["groupChips"] >= 1
+    assert out["dialogOpen"] is False and out["openWidth"] == 0 and out["wide"] <= 1280
 
 
-def test_a_phone_shows_how_much_work_is_open(page: str, tmp_path: Path) -> None:
-    """There is no room for lines, so the button carries the number of open
-    tasks. It is big enough for a finger, and the panel fits the width."""
+def test_a_phone_shows_how_much_work_is_open_and_no_columns(page: str, tmp_path: Path) -> None:
+    """On a phone there are no side columns; the work button carries the number
+    of open tasks, opens the panel and the panel fits the width."""
     out = _play(page, tmp_path, WORK + """
-      const button = one('#work-open'), seen = { button: at(button), menu: at(one('#menu-open')), now: at(one('#now')), lines: lines.length, count: one('#work-count').textContent, shown: box(one('#work-count')).width, label: button.getAttribute('aria-label'), wide: document.documentElement.scrollWidth };
+      const button = one('#work-open'), seen = { button: at(button), menu: at(one('#menu-open')), now: at(one('#now')), groupWidth: box(one('#group-side')).width, workSideWidth: box(one('#work-side')).width, count: one('#work-count').textContent, shown: box(one('#work-count')).width, label: button.getAttribute('aria-label'), wide: document.documentElement.scrollWidth };
       button.click();
       const panel = one('#work-dialog');
       return { ...seen, open: panel.open, fits: panel.scrollWidth <= panel.clientWidth, rows: all('#work-body li').length };
     """, width=390, height=800, mobile=True)
-    assert out["lines"] == 0 and out["count"] == "3" and out["shown"] > 0 and out["label"] == "Việc của coder · 3 việc đang mở"
+    assert out["groupWidth"] == 0 and out["workSideWidth"] == 0
+    assert out["count"] == "3" and out["shown"] > 0 and out["label"] == "Việc của coder · 3 việc đang mở"
     assert out["button"]["right"] - out["button"]["left"] >= 44 and out["button"]["bottom"] - out["button"]["top"] >= 44
     assert out["now"]["right"] <= out["button"]["left"] and out["button"]["right"] <= out["menu"]["left"] + 1 and out["wide"] <= 390
     assert out["open"] is True and out["fits"] is True and out["rows"] == 4
@@ -555,3 +554,40 @@ def test_phone_bar_and_team_panel_fit_a_narrow_screen(page: str, tmp_path: Path)
     assert out["opened"] == "thyca"
     assert out["members"] == ["coder", "designer", "security", "thyca"]
     assert out["panel"][0] <= out["panel"][1] and out["out"] == 0 and out["buttons"] > 20
+
+
+def test_phone_group_shows_only_its_members_without_overlap(page: str, tmp_path: Path) -> None:
+    """At 390 px an open group leaves only its members on `#dock` (`hidden` on
+    the others) with no two characters overlapping; back in a private chat all
+    ten are shown again."""
+    out = _play(page, tmp_path, WORK + """
+      await choose('coder');
+      const dmHidden = all('#dock li.star').filter(li => li.hidden).length;
+      await loadConversation(groupKey(groups[0].id), 'coder');
+      await until(() => all('#dock [aria-current]').length === 4, 'the group is open');
+      settle(); step(2); await breathe(); settle();
+      const items = all('#dock li.star').map(li => ({ id: li.querySelector('button').dataset.botId, hidden: li.hidden, w: box(li).width }));
+      const shown = all('#dock li.star').filter(li => !li.hidden);
+      const rects = shown.map(li => { const r = box(ball(li)); return { id: li.querySelector('button').dataset.botId, left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width }; });
+      const overlap = [];
+      for (let i = 0; i < rects.length; i += 1) for (let j = i + 1; j < rects.length; j += 1) {
+        const a = rects[i], b = rects[j];
+        if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) overlap.push([a.id, b.id]);
+      }
+      const members = groups[0].bots.slice().sort();
+      await choose('coder');
+      await until(() => all('#dock li.star').every(li => !li.hidden), 'everybody is back on the bar');
+      settle();
+      const back = { hidden: all('#dock li.star').filter(li => li.hidden).length, drawn: all('#dock li.star').filter(li => box(ball(li)).width > 0).length };
+      return { dmHidden, members, items, shownIds: shown.map(li => li.querySelector('button').dataset.botId).sort(), rects, overlap, back, wide: document.documentElement.scrollWidth };
+    """, width=390, height=800, mobile=True)
+    assert out["dmHidden"] == 0 and out["wide"] <= 390
+    assert out["shownIds"] == out["members"] and set(out["shownIds"]) == {"thyca", "coder", "designer", "security"}
+    assert len(out["items"]) == len(TEAM)
+    for item in out["items"]:
+        assert item["hidden"] is (item["id"] not in out["members"])
+        if item["hidden"]:
+            assert item["w"] == 0
+    assert len(out["rects"]) == 4 and all(r["width"] > 0 for r in out["rects"])
+    assert out["overlap"] == []
+    assert out["back"] == {"hidden": 0, "drawn": len(TEAM)}

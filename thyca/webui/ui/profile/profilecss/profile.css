@@ -23,9 +23,10 @@
 .bot-key-row code.tag{font-family:var(--mono)}
 .bot-grant-list{list-style:none;margin:0;padding:0;display:grid;gap:8px;font-size:var(--fs-sm)}
 .bot-grant-list li{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 14px}
-.bot-add-box{margin:12px -14px 0}
-.bot-add-box .fold-body{padding-inline:14px}
-.bot-inline-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:14px}
+.profile-faces .profile-doc-head{align-items:center;margin-bottom:14px}
+.profile-faces .expression-grid{grid-template-columns:repeat(auto-fill,minmax(112px,1fr))}
+.profile-faces .expression-tile planet-cat{--cat:88px}
+.profile-faces .expression-tile small{display:none}
 .profile-doc{display:grid;gap:14px;margin-top:16px}
 .profile-doc-head{display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:8px 16px}
 .profile-doc-title{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px}

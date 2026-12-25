@@ -11,12 +11,21 @@ Không ghi nhật ký kỹ thuật (tên code, số test, trạng thái phát h�
 - Trang đổi màu theo bot bạn đang nói chuyện, cả ở giao diện sáng và tối.
 - Bấm lại bot đang chọn để xem nó diễn một cảnh ngắn. Khi rảnh, các bot tự trêu nhau; có việc thật là dừng ngay. Tắt được trong menu, mục "Diễn khi rảnh".
 - Nút "Đội" mở bảng có đủ bot và nhóm: ghim, xem thông tin, tạo nhóm mới.
-- Nút "Việc" ở góc phải cho biết bot đang trò chuyện còn việc gì, lần tới nó tự chạy là khi nào và vừa xong những gì. Trên màn hình rộng, vài việc đầu hiện sẵn ngay dưới nút.
+- Trên máy tính, trang trò chuyện có thêm hai cột: các hội thoại chung ở bên trái, việc của bot đang trò chuyện ở bên phải (việc đang mở, lịch tự chạy, việc vừa xong). Trên điện thoại, nút "Việc" ở góc phải mở cùng danh sách đó.
+- Bạn tự đánh dấu xong, bỏ hoặc mở lại việc của bot ngay trong danh sách việc.
+- Bấm tiêu đề "Hội thoại chung" để vào nhóm có tin gần nhất.
+- Tạo nhóm thì phải đặt tên. Ghim, đổi tên hoặc xóa nhóm bằng nút ba chấm cạnh tên nhóm.
+- Mở nhóm thì các hành tinh không còn chồng lên nhau. Trên điện thoại, thanh nhân vật trong nhóm chỉ hiện thành viên.
+- Sửa lỗi nhóm mới tạo mà chưa nhắn gì thì biến mất khi bạn tạo nhóm khác.
+- Khung nội dung rộng hơn. Trang Sử dụng dùng hết màn hình.
 - Các trang, két bảo mật và nút giao diện tối nằm trong menu ở góc phải.
 - Trong nhóm, ai đang nói thì to nhất. Hai bot trao đổi riêng thì quay sang nhìn nhau.
 - Trên điện thoại, trượt ngón tay dọc thanh nhân vật rồi nhấc tay để mở bot ở dưới ngón tay.
 - Nhật ký, Hồ sơ, Provider và Sử dụng có bố cục mới, dễ đọc hơn trên màn hình nhỏ và khi chọn chữ lớn.
-- Biểu đồ Sử dụng dùng bộ màu mới, dễ phân biệt hơn.
+- Hồ sơ bot có đủ biểu cảm để bấm xem thử. Khóa và MCP thì bot tự xin trong chat, bạn chỉ duyệt; Hồ sơ cho xem và gỡ những thứ bot đang giữ.
+- Biểu đồ Sử dụng to hơn, màu dễ phân biệt hơn, bên cạnh là danh sách cho biết ai hoặc model nào chiếm bao nhiêu.
+- Model chưa nhập giá thì ghi "Chưa có giá" thay vì $0.
+- Trace hiện đúng tên nhóm, và tìm được theo tên nhóm.
 - Model đầu tiên bạn lưu tự thành model mặc định, không phải bấm thêm bước nào.
 - Sửa lỗi bấm sang bot khác rồi quay lại ngay thì có lúc trang hiện nhầm cuộc trò chuyện.
 - "Thử lại" sau một lượt lỗi giờ trả lời đúng câu vừa hỏi, không quay về câu cũ.

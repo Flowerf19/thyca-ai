@@ -203,7 +203,6 @@ function renderStats() {
   }).join('');
 }
 
-const renderScope = () => fillScope($('#memory-scope'), memState.scope);
 
 function filteredLeaves() {
   let leaves = memState.leaves;
@@ -300,7 +299,6 @@ function renderAll() {
     memState.byChunk.clear(); memState.expiring.clear(); memState.suggest.clear(); memState.expanded.clear();
   }
   renderStats();
-  renderScope();
   renderLeaves();
 }
 
@@ -378,7 +376,6 @@ function wirePage() {
     renderStats();
     renderLeaves();
   });
-  $('#memory-scope').onclick = e => { if (e.target.closest('button')) selectBot(''); };
   $('#memory-search').addEventListener('input', e => { memState.query = e.target.value; memState.page = 1; renderLeaves(); });
 
   $('#memory-leaves').addEventListener('toggle', e => {
@@ -450,7 +447,6 @@ function wirePage() {
 function selectBot(id) {
   memState.scope = !id || memState.scope === id ? '' : id;
   ctx.highlightBot(memState.scope);
-  renderScope();
   const q = memState.scope ? '?bot=' + encodeURIComponent(memState.scope) : '';
   ctx.updateRoute({ search: q });
   routeKey = q;
@@ -480,7 +476,6 @@ async function boot() {
   if (memState.scope && !getBot(memState.scope)) { memState.scope = ''; ctx.updateRoute({ search: '' }); }
   ctx.highlightBot(memState.scope);
   routeKey = ctx.route.search + ctx.route.hash;
-  renderScope();
 }
   const ready = boot();
   return { ready, selectBot, loadConversation, actionLabel: (_id, name) => `Xem nhật ký của ${name}`, onRoute(route) {
@@ -490,7 +485,7 @@ async function boot() {
     const next = new URLSearchParams(route.search).get('bot') || '';
     if (next !== memState.scope) {
       memState.scope = next && getBot(next) ? next : '';
-      ctx.highlightBot(memState.scope); renderScope(); loadStats();
+      ctx.highlightBot(memState.scope); loadStats();
     }
   } };
 } });

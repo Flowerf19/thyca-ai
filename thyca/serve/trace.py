@@ -309,7 +309,7 @@ def turns_from_conversation(conversation: ConversationRuntime) -> list[TurnSumma
             TurnSummary(
                 conversation_id=conversation.conversation_id,
                 turn_index=idx,
-                title=conversation.conversation_id,
+                title=conversation.title or conversation.conversation_id,
                 started_at=started,
                 ended_at=ended,
                 model=model,

@@ -2,34 +2,42 @@
   'use strict';
 
   const { Director, Planet25D, PLANETS } = root;
-  const WIDE = { small: 58, peak: 84, room: 104, pitch: 76, snug: 0.74, rows: 0, arc: 13, back: 4, front: 24, badge: { x: 0.24, y: 0.63 }, chosen: { fill: 0.92, room: 1.34, up: 38 } };
-  const MID = { ...WIDE, small: 48, peak: 76, room: 86, pitch: 58 };
-  const SLIM = { small: 48, peak: 62, room: 60, pitch: 50, snug: 0.62, rows: 23, arc: 5, back: 4, front: 14, badge: { x: 0, y: 0.65 }, chosen: { fill: 0.93, room: 1.1, up: 20 } };
+  const WIDE = { small: 58, peak: 84, room: 104, pitch: 76, roomy: 100, snug: 0.74, rows: 0, arc: 13, back: 4, front: 24, badge: { x: 0.24, y: 0.63 }, chosen: { fill: 0.92, room: 1.34, up: 38 } };
+  const MID = { ...WIDE, small: 48, peak: 76, room: 86, pitch: 58, roomy: 58 };
+  const SLIM = { small: 48, peak: 62, room: 60, pitch: 50, roomy: 50, snug: 0.62, rows: 23, arc: 5, back: 4, front: 14, badge: { x: 0, y: 0.65 }, chosen: { fill: 0.93, room: 1.1, up: 20 } };
   const TALL = 120, LONG = 720, REACH = 1.9, NOTICE = 0.12, QUIET = 900, GREET = 1300;
   const SHARE = 0.21, SPARE = 16, FACE = 0.6, RINGED = { size: 0.93, up: 0.075 }, BARE = { size: 1, up: 0 }, LEVEL = { chosen: 40, aloft: 60 };
-  const CREW = { share: 0.6, least: 1.16, most: 0.74, speaker: 1.2, up: 6 };
+  const CREW = { share: 0.6, least: 1.16, most: 0.74, speaker: 1.2, up: 6, clear: 1.25, rows: { room: 1.15, size: 1.04, up: 8, lift: 32 } };
   const SHOW = { calm: 8, pause: [25, 25], headroom: 32, shake: 0.5, hint: 'Bấm để diễn' };
-  const TRACK = 90, MIDST = 0.42, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), sum = (list) => list.reduce((total, v) => total + v, 0);
+  const SWELL = 14, TRACK = 90, MIDST = 0.42, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), sum = (list) => list.reduce((total, v) => total + v, 0);
 
   /** The bar of characters. `sync` tells it who is on the team, who is chosen (nobody, one bot, or the members of an open group), who is speaking and who is talking to whom; everyone looks at the chosen one. */
   function create(nav, { onPick, onPeek, onDark, captions }) {
     nav.innerHTML = `<svg class="dock-path" aria-hidden="true"><path/></svg><svg class="dock-fx" aria-hidden="true"></svg><div class="dock-crew"><div class="pick" aria-hidden="true"><b></b><small></small></div><ul></ul></div><svg class="dock-fx is-front" aria-hidden="true"></svg><div class="dock-talk" aria-hidden="true"></div>`;
     const [path, back, crew, front, talk] = nav.children, line = path.firstElementChild, [pick, list] = crew.children, [title, role] = pick.children;
     let stars = [], chosen = new Set(), speaker = null, partners = new Map(), actors = new Map(), director = null, shape = '', performs = false, shy = null;
-    let width = 0, span = 0, rule = SLIM, big = 0, fit = 1, step = 0, lift = 0, peek = null, rest = [], touching = false, auto = false;
+    let width = 0, height = 0, span = 0, rule = SLIM, big = 0, fit = 1, step = 0, lift = 0, peek = null, rest = [], touching = false, auto = false;
 
     const lone = () => (chosen.size === 1 ? stars[[...chosen][0]] : null);
     const lead = () => stars.find((star) => star.id === speaker) || lone();
+    /** A small bar has no room for the whole team beside a group, so it shows only the members. */
+    const absent = (i) => rule === SLIM && chosen.size > 1 && !chosen.has(i);
+    const packed = () => rule === SLIM && chosen.size > 1 && width / chosen.size < rule.small * CREW.rows.room;
     const mood = (star) => (shy ? (shy === 'peek' ? 'confused' : 'offline') : star.mood);
 
     function member(i) {
       if (chosen.size === 1) return { size: big, slot: big * rule.chosen.room, up: rule.chosen.up };
-      const size = clamp(width * CREW.share / chosen.size / rule.chosen.room, rule.small * CREW.least, big * CREW.most) * (stars[i].id === speaker ? CREW.speaker : 1);
+      if (packed()) {
+        const { room, size: grown, up, lift: high } = CREW.rows, size = rule.small * grown, back = [...chosen].indexOf(i) % 2;
+        return { size: size * (stars[i].id === speaker ? CREW.speaker : 1), slot: Math.min(width / chosen.size, rule.small * room), up: up + back * clamp(height - up - size, 0, high) };
+      }
+      const least = rule.small * CREW.least, free = rule.rows ? least : (width - (stars.length - chosen.size) * rule.small * CREW.clear) / chosen.size / rule.chosen.room;
+      const size = clamp(width * CREW.share / chosen.size / rule.chosen.room, clamp(free, rule.small, least), big * CREW.most) * (stars[i].id === speaker ? CREW.speaker : 1);
       return { size, slot: size * rule.chosen.room, up: rule.front + CREW.up };
     }
     function measure(swells) {
-      const { small, peak, room } = rule, crowd = swells.map((_, i) => (chosen.has(i) ? member(i) : null));
-      const slots = swells.map((swell, i) => (crowd[i] ? crowd[i].slot : (step + (room - step) * swell) * fit));
+      const { small, peak } = rule, room = Math.max(rule.room, step + SWELL), crowd = swells.map((_, i) => (chosen.has(i) ? member(i) : null));
+      const slots = swells.map((swell, i) => (crowd[i] ? crowd[i].slot : absent(i) ? 0 : (step + (room - step) * swell) * fit));
       const taken = sum(slots.filter((_, i) => crowd[i])), others = sum(slots) - taken;
       const pressed = Math.min(1, width / Math.max(taken, 1)), squeeze = others ? Math.min(1, (width - taken * pressed) / others) : 1;
       let edge = (width - taken * pressed - others * squeeze) / 2;
@@ -39,7 +47,7 @@
         return { at, slot, size: crowd[i] ? crowd[i].size * stars[i].fit.size : (small + (peak - small) * swells[i]) * fit, up: crowd[i] ? crowd[i].up : 0 };
       });
     }
-    const nearest = (x) => rest.reduce((best, spot, i) => (Math.abs(spot.at - x) < Math.abs(rest[best].at - x) ? i : best), 0);
+    const nearest = (x) => rest.reduce((best, spot, i) => (!absent(i) && (best < 0 || Math.abs(spot.at - x) < Math.abs(rest[best].at - x)) ? i : best), -1);
 
     function place(x = null) {
       if (!width) return;
@@ -47,7 +55,7 @@
       rest = measure(still);
       let spots = rest, swells = still;
       if (x !== null && stars.length > 1) {
-        const first = nearest(x), pace = (rest.at(-1).at - rest[0].at) / (rest.length - 1);
+        const first = nearest(x), pace = (rest.at(-1).at - rest[0].at) / (rest.filter((_, i) => !absent(i)).length - 1);
         swells = rest.map((spot) => Math.cos(Math.min(1, Math.abs(spot.at - x) / pace / REACH) * Math.PI / 2) ** 1.5);
         spots = measure(swells);
         const slack = clamp(x - (x - rest[first].at) * spots[first].size / rest[first].size - spots[first].at, spots[0].slot / 2 - spots[0].at, width - spots.at(-1).slot / 2 - spots.at(-1).at);
@@ -124,7 +132,7 @@
         })),
         headroom: () => SHOW.headroom - nav.offsetTop,
         pause: SHOW.pause,
-        ready: () => peek === null && !shy && !stars.some((star) => star.busy) && !document.querySelector('dialog[open]'),
+        ready: () => peek === null && !shy && !stars.some((_, i) => absent(i)) && !stars.some((star) => star.busy) && !document.querySelector('dialog[open]'),
         onScene() {
           nav.classList.toggle('is-playing', director.playing !== null);
           stars.forEach(calm);
@@ -269,7 +277,8 @@
       const move = { ArrowRight: 1, ArrowLeft: -1 }[event.key], from = stars.findIndex(({ button }) => button === document.activeElement);
       if (!move || from < 0) return;
       event.preventDefault();
-      stars[(from + move + stars.length) % stars.length].button.focus();
+      const shown = stars.filter((_, i) => !absent(i)), next = shown.indexOf(stars[from]) + move;
+      shown[(next + shown.length) % shown.length].button.focus();
     }
     function onFocus(event) {
       if (event.target.matches(':focus-visible')) { stop(); peekAt(rest[stars.findIndex(({ button }) => button === event.target)].at); }
@@ -282,6 +291,7 @@
       if (!offsetWidth || !offsetHeight) return;
       stop();
       width = offsetWidth;
+      height = offsetHeight;
       span = parentElement.offsetWidth;
       rule = offsetHeight < TALL ? SLIM : width < LONG ? MID : WIDE;
       const { chosen: { fill, up } } = rule;
@@ -298,9 +308,11 @@
     }
     function pack() {
       if (!width) return;
-      const { small, pitch, snug, rows, arc, back: away, front: near } = rule, others = Math.max(1, stars.length - chosen.size), left = Math.max(small, width - sum([...chosen].map((i) => member(i).slot)));
+      const { small, pitch, roomy, snug, rows, arc, back: away, front: near } = rule, others = Math.max(1, stars.length - chosen.size), left = absent(stars.findIndex((_, i) => !chosen.has(i))) ? width : Math.max(small, width - sum([...chosen].map((i) => member(i).slot)));
+      stars.forEach((star, i) => { star.item.hidden = absent(i); });
+      nav.classList.toggle('is-packed', packed());
       fit = Math.min(1, left / (others * small * snug));
-      step = Math.min(pitch, left / fit / others);
+      step = Math.min(clamp(width / (stars.length + 1), pitch, roomy), left / fit / others);
       lift = rows * clamp((small - step) / (small * (1 - snug)), 0, 1);
       const base = TRACK - near - away - small * MIDST, rise = arc * (span / width) ** 2;
       const ring = (higher) => `M 0 ${(base - rise - higher).toFixed(1)} Q ${span / 2} ${(base + rise - higher).toFixed(1)} ${span} ${(base - rise - higher).toFixed(1)}`;

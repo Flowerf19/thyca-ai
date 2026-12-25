@@ -104,26 +104,32 @@ def test_dashboard_structure_and_scope_lifecycle_guards() -> None:
     assert "repeat(7,minmax(0,1fr))" not in css
 
 
-def test_usage_scope_button_names_the_bot_and_clears_the_scope(node: str) -> None:
+def test_scope_stays_in_url_requests_and_highlight_and_bar_click_clears_it(node: str) -> None:
     out = _eval_dash(
         node,
-        "const seen = () => ({ text: $('#usage-scope').textContent, clears: $('#usage-scope button')?.getAttribute('aria-label') ?? null,"
-        " cat: $('#usage-scope planet-cat')?.dataset.botAvatar ?? null, highlighted: ThycaRouter.highlighted, stats: asked.filter(url => url.includes('/stats')).at(-1) });"
-        "const scoped = { ...seen(), totals: $('#trace-head-summary').textContent };"
-        "$('#usage-scope button').click(); await tick();"
-        "const cleared = { botScope, ...seen() };"
-        "botScope = 'unknown-bot'; updateScopeChip();"
-        "return { scoped, cleared, unknown: seen() };",
+        "ThycaRouter.dispatch = (action, id) => { if (action === 'selectBot') __controller.selectBot(id); };\n"
+        "const snap = () => ({ scopeChip: $('#usage-scope'), botScope, highlighted: ThycaRouter.highlighted,"
+        " search: ctx.route.search, stats: asked.filter(url => url.includes('/stats')).at(-1) });\n"
+        "const scoped = snap();\n"
+        "__dock.hooks.onPick('coder'); await tick();\n"
+        "const cleared = { ...snap(), totals: $('#trace-head-summary').textContent };\n"
+        "__controller.selectBot('unknown-bot'); await tick();\n"
+        "const unknown = { botScope, search: ctx.route.search, scopeChip: $('#usage-scope') };\n"
+        "return { scoped, cleared, unknown };",
         "team = [{ id: 'coder', name: 'Coder', role: 'Lập trình' }];"
-        "ctx.route.search = '?bot=coder&range=all';"
+        "ctx.route.search = '?bot=coder&range=all&view=trace';"
         "answer = url => (url.includes('/stats') ? { totals: { conversations: 4, turns: 12 } } : { traces: [], total: 0 });",
     )
     assert out["scoped"] == {
-        "text": "Coder", "clears": "Bỏ lọc Coder, xem cả đội", "cat": "coder", "highlighted": "coder",
-        "stats": "/api/traces/stats?bot_id=coder", "totals": "4 phiên · 12 lượt",
+        "scopeChip": None, "botScope": "coder", "highlighted": "coder",
+        "search": "?bot=coder&range=all&view=trace",
+        "stats": "/api/traces/stats?bot_id=coder",
     }
     assert out["cleared"] == {
-        "botScope": "", "text": "Cả đội", "clears": None, "cat": None, "highlighted": "", "stats": "/api/traces/stats?",
+        "scopeChip": None, "botScope": "", "highlighted": "",
+        "search": "?range=all&view=trace",
+        "stats": "/api/traces/stats?", "totals": "4 phiên · 12 lượt",
     }
-    assert out["unknown"]["text"] == "unknown-bot" and out["unknown"]["cat"] is None
-    assert out["unknown"]["clears"] == "Bỏ lọc unknown-bot, xem cả đội"
+    assert out["unknown"]["botScope"] == "unknown-bot"
+    assert "bot=unknown-bot" in out["unknown"]["search"]
+    assert out["unknown"]["scopeChip"] is None

@@ -144,28 +144,38 @@ BROWSER_VAULT_E2E = r"""
       await wait(() => !!document.querySelector('.card-key-share.is-resolved .is-ok'), 'share_approved');
       const shareResolvedCardText = document.querySelector('.card-key-share.is-resolved')?.textContent || '';
 
+      await window.ThycaRouter.navigate('chat', { search: '?bot=march7th', hash: '' });
+      await wait(() => !!document.querySelector('#chat-workspace:not([hidden])'), 'chat_before_mcp_add');
+      const mcpAddRes = await fetch('/api/bots/march7th/mcp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mcpServers: {
+            discord: {
+              command: 'python3',
+              args: ['-m', 'fake_discord'],
+              env: { DISCORD_TOKEN: '{{key:discord_token}}' },
+            },
+          },
+        }),
+      });
+      if (!mcpAddRes.ok) throw new Error('mcp API add failed: ' + mcpAddRes.status + ' ' + await mcpAddRes.text());
+
       await window.ThycaRouter.navigate('profile', { search: '?bot=march7th', hash: '' });
-      await wait(() => !!document.querySelector('#bot-keys-panel'), 'profile_march');
-      document.querySelector('#bot-keys-panel').open = true;
-      await wait(() => document.querySelector('#bot-keys-body').textContent.includes('discord_token'), 'march_owned_key');
-      const marchKeysText = document.querySelector('#bot-keys-body').textContent;
+      await wait(() => !!document.querySelector('#bot-access') && !document.querySelector('#bot-access').hidden, 'profile_march');
+      document.querySelector('#bot-access').open = true;
+      await wait(() => document.querySelector('#bot-access-body').textContent.includes('discord_token'), 'march_owned_key');
+      await wait(() => document.querySelector('#bot-access-body').textContent.includes('Đang chạy'), 'mcp_live');
+      const marchKeysText = document.querySelector('#bot-access-body').textContent;
+      const mcpText = document.querySelector('#bot-access-body').textContent;
+      const profileHasSecretForm = !!document.querySelector('#bot-key-val, #bot-add-key-form, #bot-add-mcp-form, #bot-access input, #bot-access textarea');
       const secretLeakedInProfile = document.body.innerHTML.includes('e2e-discord-tok-42');
 
-      document.querySelector('#bot-mcp-panel').open = true;
-      document.querySelector('#bot-add-mcp-box').open = true;
-      document.querySelector('#bot-mcp-name').value = 'discord';
-      document.querySelector('#bot-mcp-cmd').value = 'python3';
-      document.querySelector('#bot-mcp-args').value = '-m fake_discord';
-      document.querySelector('#bot-mcp-env').value = '{"DISCORD_TOKEN":"{{key:discord_token}}"}';
-      document.querySelector('#bot-add-mcp-form').requestSubmit();
-      await wait(() => document.querySelector('#bot-mcp-body').textContent.includes('Đang chạy'), 'mcp_live');
-      const mcpText = document.querySelector('#bot-mcp-body').textContent;
-
       await window.ThycaRouter.navigate('profile', { search: '?bot=scout', hash: '' });
-      await wait(() => document.querySelector('#bot-keys-body')?.textContent.includes('{{key:march7th/shared_api}}'), 'scout_shared_key');
-      const scoutKeysText = document.querySelector('#bot-keys-body').textContent;
-      const scoutKeyRows = document.querySelectorAll('#bot-keys-body .bot-key-row').length;
-      const scoutHasDeleteOnShared = !!document.querySelector('#bot-keys-body [data-delete-key]');
+      await wait(() => document.querySelector('#bot-access-body')?.textContent.includes('{{key:march7th/shared_api}}'), 'scout_shared_key');
+      const scoutKeysText = document.querySelector('#bot-access-body').textContent;
+      const scoutKeyRows = [...document.querySelectorAll('#bot-access-body .bot-key-row')].filter(r => !r.querySelector('[data-delete-mcp]')).length;
+      const scoutHasDeleteOnShared = !!document.querySelector('#bot-access-body [data-delete-key]');
       const mcpSecretLeakedInProfile = document.body.innerHTML.includes('tvly-e2e-secret-777');
 
       window.ThycaShell.playScene('flare');
@@ -196,6 +206,7 @@ BROWSER_VAULT_E2E = r"""
         mcpSecretLeakedInProfile,
         marchKeysText,
         mcpText,
+        profileHasSecretForm,
         scoutKeysText,
         scoutKeyRows,
         scoutHasDeleteOnShared,
@@ -410,6 +421,7 @@ def test_webui_vault_gate_keybox_share_profile_and_lock_e2e(tmp_path: Path) -> N
         assert "Đang chạy" in result["mcpText"]
         assert "{{key:march7th/shared_api}}" in result["scoutKeysText"]
         assert "{{key:thyca/tavily_key}}" in result["scoutKeysText"] and result["scoutKeyRows"] == 2
+        assert result["profileHasSecretForm"] is False
         assert result["scoutHasDeleteOnShared"] is False
         assert result["mcpHasBundledText"] is True
         assert result["mcpPendingHasHeaderBadge"] is False

@@ -1,8 +1,9 @@
-"""The work of the open bot in the top bar: its tasks and its schedule.
+"""The work of the open bot in the right side column and its dialog.
 
 `share/work.js` reads `GET /api/bots/<id>/work` for the bot whose own chat is
-on screen and shows up to three lines beside the dock and everything in a
-panel. The page runs in the small DOM of test_team_frontend.py; what it looks
+on screen and shows every open task and its schedule in `#work-side-body` (the
+same content as `#work-body`), with `#work-open` opening the dialog on smaller
+screens. The page runs in the small DOM of test_team_frontend.py; what it looks
 like is tested in a real browser by test_webui_planets_e2e.py.
 """
 import json
@@ -26,7 +27,8 @@ SEED = r"""
     });
     const asks = () => asked.map(call => call[0]).filter(url => url.endsWith('/work')).map(url => url.split('/')[3]);
     const show = async key => { currentConversation = key; selectedBot = key.startsWith('dm:') ? key.slice(3) : selectedBot; updateCards(); await tick(); };
-    const lines = () => $$('.work-chip').map(el => [$('use', el).getAttribute('href').slice(3), el.textContent]);
+    const lines = () => $$('#work-side-body li').map(li => $('b', li).textContent);
+    const sideNotes = () => $$('#work-side-body small').map(el => el.textContent);
 """
 
 
@@ -38,32 +40,32 @@ def node() -> str:
     return exe
 
 
-def test_the_bar_has_room_for_three_lines(node: str) -> None:
-    """Two tasks and the schedule, or three tasks without one, in the order of the
-    answer. Work that is under way has its own mark, and the number of open tasks
-    is there for the screens that have no room for lines."""
+def test_the_side_column_shows_all_work_without_a_limit(node: str) -> None:
+    """Every open task and the schedule are in the right column without a
+    click, in the order of the answer (tasks first, then the schedule), with
+    their state marks and dates. The button still carries the open count."""
     out = _run(node, SEED + r"""
         const four = [task('Nén ảnh', { live: true, last_day: null }), task('Tải chữ', { live: true, last_day: null, waiting_on: 'designer' }), task('Dọn mã', { last_day: day(1) }), task('Ghi chú')];
         answers.coder = plate('coder', { open: four, schedule: { cron: '0 9 * * *', next_run: null } });
         answers.designer = plate('designer', { open: four.slice(2) });
         answers.thyca = plate('thyca', { open: four });
-        const read = async id => { await show('dm:' + id); return { lines: lines(), count: $('#work-count').textContent, live: $$('.work-chip').map(el => el.dataset.live), button: $('#work-open').getAttribute('aria-label'), names: $$('.work-chip').map(el => el.getAttribute('aria-label')) }; };
-        return { coder: await read('coder'), designer: await read('designer'), thyca: await read('thyca'), stops: $$('.work-chip').map(el => el.getAttribute('tabindex')), hidden: $('#work-open').hidden, place: $('#work-chips').classList.contains('chat-only') };
+        const read = async id => { await show('dm:' + id); const lis = $$('#work-side-body li'), tasks = $$('#work-side-body li.is-task'); return { lines: lines(), notes: lis.map(li => $('small', li)?.textContent ?? null), classes: lis.map(li => li.className), taskIcons: tasks.reduce((n, li) => n + $$('use', li).length, 0), clock: $('use', lis.at(-1))?.getAttribute('href').slice(3) ?? null, scheduleText: $('b', lis.at(-1))?.textContent ?? null, count: $('#work-count').textContent, button: $('#work-open').getAttribute('aria-label'), sideTitle: $('#work-side-title').textContent, same: $('#work-side-body').innerHTML === $('#work-body').innerHTML, dialogOpen: $('#work-dialog').open }; };
+        return { coder: await read('coder'), designer: await read('designer'), thyca: await read('thyca'), hidden: $('#work-open').hidden };
     """)
-    assert out["coder"]["lines"] == [["task-live", "Nén ảnh"], ["task-live", "Tải chữ"], ["clock", "Mỗi ngày lúc 9:00"]]
-    assert out["coder"]["live"] == ["true", "true", "false"]
-    assert out["coder"]["names"] == ["Nén ảnh · Đang làm", "Tải chữ · Chờ Designer", "Mỗi ngày lúc 9:00 · Lịch này không chạy được"]
+    assert out["coder"]["lines"] == ["Nén ảnh", "Tải chữ", "Dọn mã", "Ghi chú", "Mỗi ngày lúc 9:00"]
+    assert out["coder"]["notes"] == ["Đang làm", "Chờ Designer", None, None, "Lịch này không chạy được"]
+    assert out["coder"]["classes"] == ["is-task", "is-task", "is-task", "is-task", ""] and out["coder"]["taskIcons"] == 0
+    assert out["coder"]["clock"] == "clock" and out["coder"]["scheduleText"] == "Mỗi ngày lúc 9:00"
     assert out["coder"]["count"] == "4" and out["coder"]["button"] == "Việc của Coder · 4 việc đang mở"
-    assert out["designer"]["lines"] == [["task", "Dọn mã"], ["task", "Ghi chú"]]
-    assert out["designer"]["names"] == ["Dọn mã · Hôm qua", "Ghi chú · Hôm nay"]
-    assert out["thyca"]["lines"] == [["task-live", "Nén ảnh"], ["task-live", "Tải chữ"], ["task", "Dọn mã"]]
-    assert out["stops"] == ["-1"] * 3, "the lines open what the button opens, so Tab passes them"
-    assert out["hidden"] is False and out["place"] is True
-
+    assert out["coder"]["sideTitle"] == "Việc của Coder" and out["coder"]["same"] is True and out["coder"]["dialogOpen"] is False
+    assert out["designer"]["lines"] == ["Dọn mã", "Ghi chú"] and out["designer"]["taskIcons"] == 0
+    assert out["designer"]["notes"] == [None, None]
+    assert out["thyca"]["lines"] == ["Nén ảnh", "Tải chữ", "Dọn mã", "Ghi chú"] and out["thyca"]["taskIcons"] == 0
+    assert out["hidden"] is False
 
 def test_a_task_says_its_date_and_its_reminder(node: str) -> None:
-    """The line beside the dock shows the nearest thing to know, the panel shows both.
-    A day is over at midnight, a time when it has passed. Closed tasks have no dates."""
+    """Each row in the side column notes the reminder and due dates. A day is
+    over at midnight, a time when it has passed. Closed tasks have no dates."""
     out = _run(node, SEED + r"""
         const tomorrow = day(-1), late = day(1);
         answers.coder = plate('coder', { open: [
@@ -71,20 +73,21 @@ def test_a_task_says_its_date_and_its_reminder(node: str) -> None:
             task('Đã trễ giờ', { due: `${late}T09:30` }), task('Nén ảnh', { live: true, due: tomorrow }), task('Không hạn', { due: null, remind_at: null }),
         ], closed: [task('Cũ', { status: 'done', due: late, remind_at: `${late}T08:00` })] });
         await show('dm:coder');
-        const chips = $$('.work-chip').map(el => [el.textContent, el.getAttribute('aria-label')]);
-        openWork();
-        return { chips, notes: $$('#work-body small').map(el => el.textContent) };
+        const lis = $$('#work-side-body li');
+        return {
+            notes: lis.map(li => $('small', li)?.textContent ?? null), titles: lines(),
+            panelNotes: $$('#work-body li').map(li => $('small', li)?.textContent ?? null),
+            late: lis.filter(li => li.classList.contains('is-late')).map(li => $('b', li).textContent),
+            closedClasses: lis.slice(6).map(li => li.className), taskIcons: $$('#work-body li.is-task use').length,
+        };
     """)
-    assert out["chips"] == [
-        ["Nộp thuếmai 8:05", "Nộp thuế · Nhắc ngày mai lúc 8:05 · Hạn ngày mai"],
-        ["Gửi báo cáoQuá hạn", "Gửi báo cáo · Quá hạn từ hôm qua"],
-        ["Hôm nay xongHạn hôm nay", "Hôm nay xong · Hạn hôm nay"],
-    ]
-    assert out["notes"] == [
+    expected = [
         "Nhắc ngày mai lúc 8:05 · Hạn ngày mai", "Quá hạn từ hôm qua", "Hạn hôm nay",
-        "Quá hạn từ hôm qua lúc 9:30", "Đang làm · Hạn ngày mai", "Hôm nay", "Hôm nay",
+        "Quá hạn từ hôm qua lúc 9:30", "Đang làm · Hạn ngày mai", None, "Hôm nay",
     ]
-
+    assert out["notes"] == expected and out["panelNotes"] == expected
+    assert out["titles"] == ["Nộp thuế", "Gửi báo cáo", "Hôm nay xong", "Đã trễ giờ", "Nén ảnh", "Không hạn", "Cũ"]
+    assert out["late"] == ["Gửi báo cáo", "Đã trễ giờ"] and out["closedClasses"] == ["is-task is-closed is-done"] and out["taskIcons"] == 0
 
 def test_a_long_list_says_that_there_may_be_more(node: str) -> None:
     """The server sends at most fifty saved tasks, so fifty is not the whole truth."""
@@ -93,17 +96,18 @@ def test_a_long_list_says_that_there_may_be_more(node: str) -> None:
         answers.coder = plate('coder', { open: many(49) });
         answers.designer = plate('designer', { open: many(50) });
         await show('dm:coder');
-        const below = $('#work-count').textContent;
+        const below = $('#work-count').textContent, belowRows = lines().length;
         await show('dm:designer');
-        return [below, $('#work-count').textContent, $('#work-open').getAttribute('aria-label'), $$('.work-chip').length];
+        return [below, belowRows, $('#work-count').textContent, $('#work-open').getAttribute('aria-label'), lines().length];
     """)
-    assert out == ["49", "50+", "Việc của Designer · 50+ việc đang mở", 3]
+    assert out == ["49", 49, "50+", "Việc của Designer · 50+ việc đang mở", 50]
 
 
 def test_work_belongs_to_the_open_private_chat(node: str) -> None:
     """Another bot and a group room never show the work of the bot before, and
     an answer that comes too late is thrown away. The open bot is asked for
-    once, however often the bar is drawn and other pages are visited."""
+    once, however often the view is redrawn and other pages are visited. A group
+    room shows its members instead of one bot's tasks."""
     out = _run(node, SEED + r"""
         answers.coder = plate('coder', { open: [task('Của coder')] });
         answers.designer = plate('designer', { open: [task('Của designer')] });
@@ -122,7 +126,7 @@ def test_work_belongs_to_the_open_private_chat(node: str) -> None:
         const dropped = lines();
 
         await show('group:g1');
-        const group = [$('#work-open').hidden, lines(), $('#work-count').textContent];
+        const group = [$('#work-open').hidden, lines(), $('#work-count').textContent, $('#work-side-title').textContent];
         const total = asks().length;
         await loadWork();
         const idle = asks().length === total;
@@ -133,18 +137,17 @@ def test_work_belongs_to_the_open_private_chat(node: str) -> None:
         await tick();
         return { once, waiting, dropped, group, idle, back: [asks().length - seen, lines()] };
     """)
-    assert out["once"] == [["coder"], [["task", "Của coder"]]]
+    assert out["once"] == [["coder"], ["Của coder"]]
     assert out["waiting"] == [[], "Việc của Designer", ""]
-    assert out["dropped"] == [["task", "Của coder"]]
-    assert out["group"] == [True, [], ""] and out["idle"] is True
-    assert out["back"] == [0, [["task", "Của coder"]]]
+    assert out["dropped"] == ["Của coder"]
+    assert out["group"] == [True, ["Coder", "Designer"], "", "Trong nhóm"] and out["idle"] is True
+    assert out["back"] == [0, ["Của coder"]]
 
 
-def test_other_pages_have_no_work_button() -> None:
+def test_other_pages_have_no_work_button_or_columns() -> None:
     html = (UI / "chat/index.html").read_text(encoding="utf-8")
-    for spot in ("work-open", "work-chips"):
+    for spot in ("work-open", "group-side", "work-side"):
         assert re.search(rf'<\w+ class="[^"]*\bchat-only\b[^"]*" id="{spot}"', html), spot
-
 
 @pytest.mark.parametrize("cron, words", [
     ("* * * * *", "Mỗi phút"),
@@ -202,31 +205,33 @@ def test_the_panel_shows_all_of_it(node: str) -> None:
         });
         await show('dm:coder');
         $('#work-open').click();
-        const rows = $$('#work-body li').map(li => [$('use', li).getAttribute('href').slice(3), $('b', li).textContent, $('p', li)?.textContent || '', $('small', li).textContent]);
-        return { open: $('#work-dialog').open, title: $('#work-title').textContent, sub: $('#work-sub').textContent, heads: $$('#work-body h3').map(el => el.textContent), rows, stopped: __dock.stopped ?? null };
+        const rows = $$('#work-body li').map(li => [li.className, $('b', li).textContent, $('p', li)?.textContent ?? '', $('small', li)?.textContent ?? null, Boolean($('button.task-title', li))]);
+        const taskIcons = $$('#work-body li.is-task use').length, scheduleIcon = $('use', $$('#work-body li')[4])?.getAttribute('href').slice(3) ?? null;
+        return { open: $('#work-dialog').open, title: $('#work-title').textContent, sub: $('#work-sub').textContent, heads: $$('#work-body h3').map(el => el.textContent), rows, taskIcons, scheduleIcon, stopped: __dock.stopped ?? null };
     """)
     assert out["open"] is True and out["title"] == "Việc của Coder" and out["sub"] == "4 việc đang mở"
-    assert out["heads"] == ["Đang mở", "Hẹn giờ", "Xong gần đây"]
+    assert out["heads"] == ["Đang mở", "Lịch tự chạy", "Xong gần đây"]
     assert out["rows"][:4] == [
-        ["task-live", "Nén ảnh", "Còn 340 KB", "Đang làm"],
-        ["task-live", "Hỏi màu", "", "Chờ ghost"],
-        ["task", "Dọn mã", "", "Hôm nay"],
-        ["task", "Ghi chú", "", "Hôm qua"],
+        ["is-task", "Nén ảnh", "Còn 340 KB", "Đang làm", True],
+        ["is-task", "Hỏi màu", "", "Chờ ghost", False],
+        ["is-task", "Dọn mã", "", None, False],
+        ["is-task", "Ghi chú", "", None, False],
     ]
-    assert out["rows"][4][:3] == ["clock", "Mỗi 15 phút", ""] and out["rows"][4][3].startswith("Lần tới: hôm nay lúc ")
-    assert out["rows"][5:] == [["check", "Sửa ảnh", "Xong", "Hôm qua"], ["close", "Đổi kiểu", "", "Đã bỏ · Hôm nay"]]
+    assert out["rows"][4][:4] == ["", "Mỗi 15 phút", "", out["rows"][4][3]] and out["rows"][4][3].startswith("Lần tới: hôm nay lúc ") and out["rows"][4][4] is False
+    assert out["scheduleIcon"] == "clock" and out["taskIcons"] == 0
+    assert out["rows"][5:] == [["is-task is-closed is-done", "Sửa ảnh", "Xong", "Hôm qua", True], ["is-task is-closed is-cancelled", "Đổi kiểu", "", "Đã bỏ · Hôm nay", False]]
 
 
 def test_an_empty_panel_says_how_work_gets_there(node: str) -> None:
-    """Only the system bot can set a schedule, so the hint sends the person to
-    the right chat. There is no empty part for closed tasks."""
+    """Empty open tasks and empty schedules each say they are empty.
+    There is no empty part for closed tasks."""
     out = _run(node, SEED + r"""
         const read = async id => { await show('dm:' + id); $('#work-open').click(); const text = [$('#work-sub').textContent, ...$$('#work-body h3,#work-body p').map(el => el.textContent)]; $('#work-dialog').close(); return text; };
-        return { coder: await read('coder'), thyca: await read('thyca'), lines: lines() };
+        return { coder: await read('coder'), thyca: await read('thyca'), side: lines() };
     """)
-    assert out["coder"] == ["Không có việc nào đang mở", "Đang mở", "Khi Coder nhận việc, việc đó sẽ hiện ở đây.", "Hẹn giờ", "Chưa hẹn giờ. Muốn Coder tự chạy theo lịch, hãy nhắn cho Thyca."]
-    assert out["thyca"][-1] == "Chưa hẹn giờ. Muốn Thyca tự chạy theo lịch, cứ nhắn ngay trong cuộc trò chuyện này."
-    assert out["lines"] == []
+    assert out["coder"] == ["Không có việc nào đang mở", "Đang mở", "Chưa có việc nào.", "Lịch tự chạy", "Chưa có lịch."]
+    assert out["thyca"] == ["Không có việc nào đang mở", "Đang mở", "Chưa có việc nào.", "Lịch tự chạy", "Chưa có lịch."]
+    assert out["side"] == []
 
 
 def test_a_failed_request_is_said_and_can_be_tried_again(node: str) -> None:
@@ -234,20 +239,20 @@ def test_a_failed_request_is_said_and_can_be_tried_again(node: str) -> None:
     list the panel only says that it failed. Trying again asks the server."""
     out = _run(node, SEED + r"""
         const down = { ok: false, status: 503, json: async () => ({ error: 'bot information unavailable' }) };
-        const read = () => ({ note: $('.work-failed p')?.textContent || '', rows: $$('#work-body li').length, sub: $('#work-sub').textContent, lines: lines().length });
+        const read = () => ({ note: $('#work-body .work-failed p')?.textContent || '', rows: $$('#work-body li').length, sub: $('#work-sub').textContent, lines: lines().length });
         answers.coder = down;
         await show('dm:coder');
         $('#work-open').click();
         const first = read();
         answers.coder = plate('coder', { open: [task('Nén ảnh')] });
-        $('.work-failed button').click();
+        $('#work-dialog .work-failed button').click();
         const trying = { ...read(), text: $('#work-body').textContent, focus: document.activeElement.getAttribute('aria-label') };
         await tick();
         const back = read();
         answers.coder = down;
         await loadWork();
         const kept = read();
-        $('.work-failed button').click();
+        $('#work-dialog .work-failed button').click();
         await tick();
         return { first, trying, back, kept, again: read(), asked: asks().length };
     """)
@@ -259,7 +264,8 @@ def test_a_failed_request_is_said_and_can_be_tried_again(node: str) -> None:
 
 
 def test_words_of_a_bot_are_text_and_never_markup(node: str) -> None:
-    """Titles, notes, names and schedules come from models and cards."""
+    """Titles, notes, names and schedules come from models and cards and stay
+    plain text in the side column and the dialog."""
     out = _run(node, SEED + r"""
         const bad = '<img src=x onerror="x()">"\'&';
         getBot('coder').name = bad;
@@ -269,13 +275,20 @@ def test_words_of_a_bot_are_text_and_never_markup(node: str) -> None:
         getBot('designer').name = bad;
         await show('dm:designer');
         renderWorkPanel();
-        const empty = $$('#work-body img').length;
+        const empty = $$('#work-side-body img').length;
         await show('dm:coder');
         renderWorkPanel();
-        return { drawn: $$('#work-chips img,#work-dialog img').length + empty, line: $('.work-chip span').textContent === bad, label: $('.work-chip').getAttribute('aria-label') === `${bad} · Chờ ${bad}`, title: $('#work-title').textContent === 'Việc của ' + bad, rows: $$('#work-body li b').map(el => el.textContent === bad || el.textContent === 'Lịch ' + bad) };
+        const clean = el => el.textContent === bad || el.textContent === 'Lịch ' + bad;
+        return {
+            drawn: $$('#work-side-body img,#work-body img').length + empty,
+            line: sideNotes().some(text => text.includes('Chờ ' + bad)),
+            sideTitle: $('#work-side-title').textContent === 'Việc của ' + bad,
+            title: $('#work-title').textContent === 'Việc của ' + bad,
+            rows: $$('#work-side-body li b').map(clean),
+            panelRows: $$('#work-body li b').map(clean),
+        };
     """)
-    assert out == {"drawn": 0, "line": True, "label": True, "title": True, "rows": [True, True, True]}
-
+    assert out == {"drawn": 0, "line": True, "sideTitle": True, "title": True, "rows": [True, True, True], "panelRows": [True, True, True]}
 
 def test_work_is_read_again_when_it_may_have_changed(node: str) -> None:
     """After a tool that saves, opens or hands over work, after every turn and
@@ -301,13 +314,13 @@ def test_work_is_read_again_when_it_may_have_changed(node: str) -> None:
     assert out["who"] == ["coder"]
 
 
-def test_a_line_opens_the_panel_and_focus_goes_back_to_the_button(node: str) -> None:
-    """The lines are drawn again while the panel is open, so the button that
-    never goes away gets the focus back. Before the setup is done nothing opens."""
+def test_opening_work_goes_back_to_the_button_focus_and_setup_lock(node: str) -> None:
+    """`#work-open` opens the work dialog and gives focus back to that button
+    (the focus anchor of the panel). Before setup is done nothing opens."""
     out = _run(node, SEED + r"""
         answers.coder = plate('coder', { open: [task('Nén ảnh')] });
         await show('dm:coder');
-        $('.work-chip span').click();
+        $('#work-open').click();
         const clicked = [$('#work-dialog').open, document.activeElement.id];
         $('#work-dialog').close();
         const state = ThycaRouter.setupState;
@@ -319,7 +332,6 @@ def test_a_line_opens_the_panel_and_focus_goes_back_to_the_button(node: str) -> 
     """)
     assert out == {"clicked": [True, "work-open"], "locked": False}
 
-
 def test_the_panel_follows_new_answers_and_closes_with_its_bot(node: str) -> None:
     out = _run(node, SEED + r"""
         answers.coder = plate('coder', { open: [task('Nén ảnh')] });
@@ -327,12 +339,12 @@ def test_the_panel_follows_new_answers_and_closes_with_its_bot(node: str) -> Non
         $('#work-open').click();
         answers.coder = plate('coder', { closed: [task('Nén ảnh', { status: 'done' })] });
         await loadWork();
-        const live = [$('#work-sub').textContent, $$('#work-body li').map(li => $('use', li).getAttribute('href').slice(3)), lines()];
+        const live = [$('#work-sub').textContent, $$('#work-body li.is-task').map(li => li.className), lines(), $$('#work-body li.is-task use').length];
         bots.splice(bots.indexOf(getBot('coder')), 1);
         updateCards();
         return { live, open: $('#work-dialog').open, hidden: $('#work-open').hidden };
     """)
-    assert out["live"] == ["Không có việc nào đang mở", ["check"], []]
+    assert out["live"] == ["Không có việc nào đang mở", ["is-task is-closed is-done"], ["Nén ảnh"], 0]
     assert out["open"] is False and out["hidden"] is True
 
 

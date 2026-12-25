@@ -43,7 +43,8 @@ const fmtCompact = n => (typeof n !== 'number' || !Number.isFinite(n)) ? '—'
   : fmtInt(n);
 function fmtCost(usd) {
   if (typeof usd !== 'number' || !Number.isFinite(usd)) return '—';
-  return '$' + usd.toFixed(usd >= 1 ? 2 : usd >= 0.01 ? 4 : 6);
+  if (usd > 0 && usd < 0.0001) return '< $0.0001';
+  return '$' + (usd ? usd.toFixed(usd >= 1 ? 2 : 4) : '0');
 }
 function fmtDur(ms) {
   if (typeof ms !== 'number' || !Number.isFinite(ms)) return '—';
@@ -116,24 +117,20 @@ function turnRowHtml(turn) {
   const bot = id && getBot(id);
   const face = bot ? `${avatar(bot, 'idle', 'size-sm expression-preview')}`
     : `<span class="tag">${escapeHTML(id || '—')}</span>`;
-  const name = ids.length ? botDisplayName(id) + (ids.length > 1 ? ` +${ids.length - 1}` : '') : '—';
+  const name = ids.map(botDisplayName).join(', ') || '—';
   const kind = turn.kind === 'dm' ? 'Chat riêng' : turn.kind === 'group' ? 'Chat nhóm' : 'Phiên';
   const rawTitle = turn.title || turn.group_id || turn.bot_id || '—';
-  const title = turn.kind === 'group' && rawTitle === turn.group_id ? 'Hội thoại chung' : rawTitle;
+  const title = turn.kind === 'group' && rawTitle === turn.group_id ? 'Nhóm chưa đặt tên' : rawTitle;
   const showTitle = !!title && title !== name && title !== id;
   const conv = turn.kind === 'dm' ? dmKey(turn.bot_id) : groupKey(turn.group_id);
-  const status = botScope && turn.status === 'failed' ? 'Lượt có lỗi' : null;
-  const callsBit = `${fmtInt(turn.requests)} lần gọi` + (turn.tool_calls > 0 ? ` · ${fmtInt(turn.tool_calls)} tool` : '');
+  const status = turn.status === 'completed' ? '' : botScope && turn.status === 'failed' ? '<span class="tag s-error">Lượt có lỗi</span>' : statusChip(turn.status);
+  const callsBit = `${fmtInt(turn.requests)} lần gọi` + (turn.tool_calls > 0 ? ` · ${fmtInt(turn.tool_calls)} công cụ` : '');
   return `<li><button type="button" class="tl-turn" data-conv="${escapeHTML(conv)}" data-turn="${turn.turn_index}"
       title="Mở lượt #${turn.turn_index} của “${escapeHTML(title)}”">
-    <span class="tl-turn-idx">#${fmtInt(turn.turn_index)}</span>${face}<span class="tl-turn-main">
-      <span class="tl-turn-line"><b>${escapeHTML(name)}</b>${showTitle ? `<span class="tl-turn-title">${escapeHTML(title)}</span>` : ''}<span class="tl-turn-kind">${kind}</span><span class="tl-turn-time">${escapeHTML(fmtDateTime(turn.started_at))}</span></span>
-      <span class="tl-turn-sub"><span class="tl-turn-model">${escapeHTML(turn.model || '—')}</span><span>${fmtInt(turn.total_tokens)} token</span><span>${fmtCost(turn.cost_usd)}</span><span>${fmtDur(turn.latency_ms)}</span><span>${callsBit}</span></span>
-    </span>${status ? `<span class="tag s-error">${status}</span>` : statusChip(turn.status)}</button></li>`;
-}
-function updateRangeNote() {
-  const nice = v => v ? new Date(v + 'T00:00:00').toLocaleDateString('vi-VN', { day: 'numeric', month: 'numeric', year: 'numeric' }) : '…';
-  $('#range-note').textContent = rangeAll ? 'Tất cả' : 'Kỳ ' + nice(rangeFrom) + ' – ' + nice(rangeTo);
+    ${face}<span class="tl-turn-main">
+      <span class="tl-turn-line"><b>${escapeHTML(name)}</b>${showTitle ? `<span class="tl-turn-title">${escapeHTML(title)}</span>` : ''}<span class="tl-turn-kind">${kind}</span>${status}</span>
+      <span class="tl-turn-sub"><span class="tl-turn-model">${escapeHTML(turn.model || '—')}</span><span>${fmtInt(turn.total_tokens)} token</span>${turn.cost_usd > 0 ? `<span>${fmtCost(turn.cost_usd)}</span>` : ''}<span>${fmtDur(turn.latency_ms)}</span><span>${callsBit}</span></span>
+    </span><time class="tl-turn-time">${escapeHTML(fmtDateTime(turn.started_at))}</time></button></li>`;
 }
 function updatePresetButtons() {
   const today = new Date();
@@ -151,7 +148,7 @@ function setPreset(days) {
   const to = new Date(), from = new Date();
   from.setDate(from.getDate() - (n - 1));
   rangeFrom = isoDay(from); rangeTo = isoDay(to); rangeAll = false;
-  updateRangeNote(); updatePresetButtons();
+  updatePresetButtons();
   applyControlRoute();
 }
 
@@ -218,7 +215,7 @@ function readRoute(route, initial = false) {
     rangeFrom = isoDay(from); rangeTo = isoDay(today);
   }
   $('#filter-q').value = listFilters.q;
-  updateRangeNote(); updatePresetButtons(); updateScopeChip(); updateViewShell();
+  updatePresetButtons(); updateViewShell();
   fillModelFilter(statsData?.models || []);
   fillStatusFilter(statsData?.by_status || []);
 }
@@ -229,13 +226,11 @@ function writeCurrentRoute(hash = ctx.route.hash) {
 function applyControlRoute() {
   writeCurrentRoute('');
   routeKey = ctx.route.search + ctx.route.hash;
-  updateScopeChip();
   ensureOverviewData(true);
 }
 
-const updateScopeChip = () => fillScope($('#usage-scope'), botScope);
 function updateViewShell() {
-  const labels = { usage: 'Sử dụng', cost: 'Chi phí', trace: 'Trace' };
+  const labels = { usage: 'Token', cost: 'Chi phí', trace: 'Trace' };
   $('#detail-back-label').textContent = labels[activeView];
   updateChartControls();
   for (const view of ['usage', 'cost', 'trace']) {
@@ -328,7 +323,7 @@ function ensureOverviewData(force = false) {
 }
 function setView(mode, restore = false) {
   viewMode = mode;
-  $('#usage-overview').hidden = mode !== 'overview';
+  $('#usage-overview').hidden = $('#usage-controls').hidden = mode !== 'overview';
   $('#turn-detail-view').hidden = mode !== 'detail';
   const scroller = $('#usage-scroll');
   if (mode === 'detail') scroller.scrollTop = 0;
@@ -418,7 +413,6 @@ function applyRoute(route, { force = false } = {}) {
     detailSeq++; detailLoading = false; detailData = null; detailError = ''; detailKey = '';
   }
   setView('overview', wasDetail);
-  updateScopeChip();
   const statsChanged = oldStatsKey !== statsRequestKey();
   const listChanged = oldListKey !== listRequestKey();
   if (force || statsChanged || statsKey !== statsRequestKey()) void loadStats(force);
@@ -535,6 +529,12 @@ function updateCostChartHeader(totals = statsData?.totals || null, data = statsD
     cov.hidden = true;
   }
 }
+/** One legend row: name, number and share, with a bar in the series colour that shows the share. */
+function legendBodyHtml({ label, color, value, text, total, id = '', note = '' }) {
+  const pct = share(value, total);
+  const width = value > 0 && total > 0 ? Math.min(100, (value / total) * 100) : 0;
+  return `<span class="legend-body"><span class="legend-top"><span class="legend-label">${escapeHTML(label)}</span><span class="legend-value"><strong${id ? ` id="${id}"` : ''}>${text}</strong>${pct !== '—' ? `<span class="legend-pct">${pct}</span>` : ''}</span></span><span class="legend-bar"><i style="width:${width.toFixed(1)}%;background:${color}"></i></span>${note ? `<span class="legend-note">${escapeHTML(note)}</span>` : ''}</span>`;
+}
 function renderTokenPartsLegend(box, totals) {
   if (!box) return;
   const t = totals || {};
@@ -542,15 +542,12 @@ function renderTokenPartsLegend(box, totals) {
     ? Math.max(0, t.prompt_tokens - (typeof t.cached_tokens === 'number' ? t.cached_tokens : 0))
     : t.prompt_tokens;
   const sum = t.total_tokens;
-  const partCard = (key, cls, label, id, val, tip, note) => {
-    const pct = share(val, sum);
-    const pctHtml = pct !== '—' ? `<span class="legend-pct">${pct}</span>` : '';
-    return `<span class="legend-item" data-series-key="${key}" title="${tip}"><i class="legend-swatch ${cls}"></i><span class="legend-body"><span class="legend-top"><span class="legend-label">${label}</span><span class="legend-value"><strong id="${id}">${fmtInt(val)}</strong>${pctHtml}</span></span><span class="legend-note">${note}</span></span></span>`;
-  };
+  const partCard = (key, color, label, id, val, tip, note) =>
+    `<span class="legend-item" data-series-key="${key}" title="${tip}">${legendBodyHtml({ label, color, value: val, text: fmtInt(val), total: sum, id, note })}</span>`;
   box.innerHTML =
-    partCard('input', 'legend-input', 'Input', 'usage-input-total', inTok, 'Không bao gồm Cache read.', 'Prompt mới, chưa gồm Cache')
-    + partCard('cache', 'legend-cache', 'Cache', 'usage-cache-total', t.cached_tokens, 'Tính riêng, không nằm trong Input.', 'Đọc lại từ bộ nhớ đệm')
-    + partCard('output', 'legend-output', 'Output', 'usage-output-total', t.completion_tokens, 'Token hoàn tất từ model.', 'Token model sinh ra');
+    partCard('input', 'var(--series-0)', 'Input', 'usage-input-total', inTok, 'Không bao gồm Cache read.', 'Prompt mới, chưa gồm Cache')
+    + partCard('cache', 'var(--series-other)', 'Cache', 'usage-cache-total', t.cached_tokens, 'Tính riêng, không nằm trong Input.', 'Đọc lại từ bộ nhớ đệm')
+    + partCard('output', 'var(--series-1)', 'Output', 'usage-output-total', t.completion_tokens, 'Token hoàn tất từ model.', 'Token model sinh ra');
 }
 function renderStats(s, { loading = false } = {}) {
   updateChartControls();
@@ -569,7 +566,6 @@ function renderStats(s, { loading = false } = {}) {
     for (const id of ['chart-day', 'chart-cost']) $(`#${id}`).innerHTML = '';
     fillModelFilter(s.models || []);
     fillStatusFilter(s.by_status || []);
-    updateScopeChip();
     return;
   }
   const t = s.totals || {};
@@ -581,7 +577,7 @@ function renderStats(s, { loading = false } = {}) {
     if (typeof t.conversations === 'number') bits.push(`${fmtInt(t.conversations)} phiên`);
     if (typeof t.turns === 'number') bits.push(`${fmtInt(t.turns)} lượt`);
     else if (typeof t.requests === 'number') bits.push(`${fmtInt(t.requests)} lần gọi`);
-    if (typeof t.latency_ms_p50 === 'number') bits.push(`~${fmtDur(t.latency_ms_p50)}`);
+    if (typeof t.latency_ms_p50 === 'number') bits.push(`khoảng ${fmtDur(t.latency_ms_p50)} mỗi lượt`);
     traceSum.textContent = bits.join(' · ');
     if (typeof t.latency_ms_p50 === 'number') {
       const tip = `Trung vị (p50): ${fmtDur(t.latency_ms_p50)}` + (typeof t.latency_ms_p90 === 'number' ? ` · p90: ${fmtDur(t.latency_ms_p90)}` : '');
@@ -593,7 +589,6 @@ function renderStats(s, { loading = false } = {}) {
   renderDayChart(s); renderCostChart(s);
   fillModelFilter(s.models || []);
   fillStatusFilter(s.by_status || []);
-  updateScopeChip();
 }
 
 function dayColumns(byDay) {
@@ -759,34 +754,6 @@ function seriesLegendTip(item, group, metricField) {
   }
   return bits.join(' · ');
 }
-function seriesLegendNote(item, group, metricField) {
-  const row = item.row;
-  if (!row) return item.rows ? `${item.rows.length} mục khác` : '';
-  const bits = [];
-  if (group === 'model') {
-    if (metricField === 'total_tokens') {
-      if (typeof row.requests === 'number') bits.push(`${fmtInt(row.requests)} lần gọi`);
-      if (typeof row.latency_ms_p50 === 'number') bits.push(`~${fmtDur(row.latency_ms_p50)}`);
-    } else if (metricField === 'requests') {
-      if (typeof row.total_tokens === 'number') bits.push(`${fmtCompact(row.total_tokens)} token`);
-      if (typeof row.latency_ms_p50 === 'number') bits.push(`~${fmtDur(row.latency_ms_p50)}`);
-    } else {
-      if (typeof row.requests === 'number') bits.push(`${fmtInt(row.requests)} lần gọi`);
-      if (typeof row.total_tokens === 'number') bits.push(`${fmtCompact(row.total_tokens)} token`);
-    }
-  } else {
-    if (typeof row.turns === 'number') bits.push(`${fmtInt(row.turns)} lượt`);
-    if (metricField === 'requests') {
-      if (typeof row.total_tokens === 'number') bits.push(`${fmtCompact(row.total_tokens)} token`);
-    } else if (metricField === 'cost_usd') {
-      if (typeof row.total_tokens === 'number') bits.push(`${fmtCompact(row.total_tokens)} token`);
-      else if (typeof row.requests === 'number') bits.push(`${fmtInt(row.requests)} lần gọi`);
-    } else if (typeof row.requests === 'number') {
-      bits.push(`${fmtInt(row.requests)} lần gọi`);
-    }
-  }
-  return bits.join(' · ');
-}
 function renderSeriesLegend(box, { group, metricField, series, total, formatValue, emptyNote = '', data = statsData }) {
   if (!box) return;
   if (!data) { box.innerHTML = ''; return; }
@@ -795,12 +762,8 @@ function renderSeriesLegend(box, { group, metricField, series, total, formatValu
     return;
   }
   box.innerHTML = series.map(item => {
-    const val = formatValue(item.value);
-    const pct = share(item.value, total);
-    const pctHtml = pct !== '—' ? `<span class="legend-pct">${pct}</span>` : '';
-    const note = seriesLegendNote(item, group, metricField);
     const tip = seriesLegendTip(item, group, metricField);
-    const inner = `<i class="legend-swatch" style="background:${item.color}"></i>${item.bot ? avatar(item.bot, 'idle', 'size-sm expression-preview') : ''}<span class="legend-body"><span class="legend-top"><span class="legend-label">${escapeHTML(item.label)}</span><span class="legend-value"><strong>${val}</strong>${pctHtml}</span></span>${note ? `<span class="legend-note">${escapeHTML(note)}</span>` : ''}</span>`;
+    const inner = `${item.bot ? avatar(item.bot, 'idle', 'size-sm expression-preview') : group === 'bot' ? '<span class="legend-face"></span>' : ''}${legendBodyHtml({ label: item.label, color: item.color, value: item.value, text: formatValue(item.value), total })}`;
     if (item.clickable && item.bot) {
       return `<button type="button" class="legend-item legend-bot-btn" data-action="select-bot" data-bot-id="${escapeHTML(item.bot.id)}" data-series-key="${escapeHTML(item.key)}" title="${escapeHTML(tip)}" aria-label="Xem sử dụng của ${escapeHTML(item.bot.name)}">${inner}</button>`;
     }
@@ -811,7 +774,7 @@ function fmtAxisValue(value, kind) {
   if (typeof value !== 'number' || !Number.isFinite(value)) return '';
   if (kind === 'cost') {
     if (value === 0) return '$0';
-    return '$' + value.toFixed(value >= 10 ? 0 : value >= 1 ? 2 : value >= 0.01 ? 3 : 4);
+    return '$' + value.toFixed(value >= 10 ? 0 : value >= 0.1 ? 2 : value >= 0.01 ? 3 : 4);
   }
   if (value >= 1e6) return (value / 1e6).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + 'm';
   if (value >= 1e3) return (value / 1e3).toLocaleString('vi-VN', { maximumFractionDigits: value >= 1e4 ? 0 : 1 }) + 'k';
@@ -844,17 +807,15 @@ function updateChartSummary(el, { cols, values, unit, kind, data, group = '', is
   }
   const t = data?.totals || {};
   if (kind === 'cost') {
-    if (typeof t.cost_usd === 'number' && typeof t.requests === 'number' && t.requests > 0) {
+    if (t.cost_usd > 0 && t.requests > 0) {
       bits.push(`TB ${fmtCost(t.cost_usd / t.requests)} / lần gọi`);
     }
-  } else if (group === 'parts' && typeof t.prompt_tokens === 'number' && t.prompt_tokens > 0 && typeof t.cached_tokens === 'number') {
-    bits.push(`Tỷ lệ cache: ${share(t.cached_tokens, t.prompt_tokens)}`);
   } else if (activeCount > 1) {
     const avg = activeSum / activeCount;
     const avgText = isTokens ? `${fmtAxisValue(avg, 'num')} token` : `${fmtInt(Math.round(avg))} lần gọi`;
     bits.push(`TB ${unit === 'hour' ? 'giờ' : 'ngày'} hoạt động: ${avgText}`);
   }
-  el.textContent = bits.join(' · ');
+  el.textContent = bits.join('\n');
   el.hidden = !bits.length;
 }
 function bindLegendHighlight(legendEl, chartEl) {
@@ -881,7 +842,7 @@ function bucketLabel(col, unit) {
 }
 function axisLabel(col, unit, index, totalLen, step) {
   if (unit === 'hour') return (Number(col.hour) % 6 === 0 || col.hour === '23') ? col.hour + 'h' : '';
-  return (index % step === 0 || index === totalLen - 1) ? fmtDay(col.day) : '';
+  return (totalLen - 1 - index) % step === 0 ? fmtDay(col.day) : '';
 }
 function stackedBarsHtml(segments, total, max, fallbackClass) {
   if (total === null) return '<i class="dc-unavailable">—</i>';
@@ -932,7 +893,7 @@ function renderDayChart(data = statsData) {
     return typeof col.requests === 'number' && Number.isFinite(col.requests) ? col.requests : null;
   });
   const max = Math.max(0, ...totals.filter(value => value !== null));
-  const step = Math.max(1, Math.ceil(cols.length / 15));
+  const step = Math.max(1, Math.ceil(cols.length / 7));
   const denseCls = unit === 'hour' ? ' is-hourly' : cols.length > 14 ? ' is-compact' : '';
   const ariaLabel = `${isTokens ? 'Token' : 'Lần gọi AI'} ${unit === 'hour' ? 'theo giờ' : 'theo ngày'}`;
   const chartHtml = `<div class="day-chart${denseCls}" role="img" aria-label="${ariaLabel}">` + cols.map((col, index) => {
@@ -986,7 +947,12 @@ function renderCostChart(data = statsData) {
   }
   const values = cols.map(col => typeof col.cost_usd === 'number' && Number.isFinite(col.cost_usd) ? col.cost_usd : null);
   const max = Math.max(0, ...values.filter(value => value !== null));
-  const step = Math.max(1, Math.ceil(cols.length / 15));
+  if (!max) {
+    box.innerHTML = '<div class="empty-note"><strong>Kỳ này chưa có chi phí.</strong>Model chưa nhập giá thì không tính được tiền. Giá mới chỉ tính cho các lượt sau đó.<p><button type="button" class="quiet-button" data-open-prices>Nhập giá model</button></p></div>';
+    if (summaryEl) { summaryEl.textContent = ''; summaryEl.hidden = true; }
+    return;
+  }
+  const step = Math.max(1, Math.ceil(cols.length / 7));
   const denseCls = unit === 'hour' ? ' is-hourly' : cols.length > 14 ? ' is-compact' : '';
   const ariaLabel = unit === 'hour' ? 'Chi phí theo giờ' : 'Chi phí theo ngày';
   const chartHtml = `<div class="day-chart cost-day-chart${denseCls}" role="img" aria-label="${ariaLabel}">` + cols.map((col, index) => {
@@ -1087,7 +1053,6 @@ function queryInput() {
 }
 function buildPage() {
   root.insertAdjacentHTML('beforeend', document.querySelector('#tpl-dashboard').innerHTML);
-  $('#usage-scope').onclick = event => { if (event.target.closest('button')) selectBot(''); };
   $$('.range-presets .chip').forEach(button => button.onclick = () => setPreset(button.dataset.preset));
   $('#usage-view-tabs').onclick = event => {
     const button = event.target.closest('[data-usage-view]');
@@ -1107,6 +1072,7 @@ function buildPage() {
   };
   $('#trace-more').onclick = () => { void loadTraces(false); };
   root.addEventListener('click', event => {
+    if (event.target.closest('[data-open-prices]')) { void ctx.navigate('provider', { search: '', hash: '' }); return; }
     const button = event.target.closest('button[data-action="select-bot"][data-bot-id]');
     if (button && root.contains(button)) selectBot(button.dataset.botId);
   });
@@ -1127,7 +1093,7 @@ async function boot() {
   readRoute(ctx.route, true);
   routeKey = ctx.route.search + ctx.route.hash;
   try { await ctx.shellReady; } catch (err) { toast('Không tải được đội bot: ' + (err.message || '')); }
-  ctx.highlightBot(botScope); updateScopeChip();
+  ctx.highlightBot(botScope);
   const selected = parseDetailRoute(ctx.route);
   if (selected) { setView('detail'); void loadDetail(selected, selected.turn); }
   else { setView('overview'); ensureOverviewData(false); }

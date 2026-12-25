@@ -9,7 +9,6 @@
 @keyframes page-in{from{opacity:0;transform:translateY(6px)}}
 @media(prefers-reduced-motion:reduce){::view-transition-group(workspace),::view-transition-old(workspace),::view-transition-new(workspace){animation:none!important}}
 body[data-active-page]:not([data-active-page="chat"]) .chat-only{display:none!important}
-.sheet:is(.profile-shell,.dashboard-shell){--sheet-w:1180px}
 .sheet:has(>[data-setup-notice]){grid-template-rows:auto minmax(0,1fr)}
 .sheet:has(>[data-setup-notice])>.workspace{grid-row:2;border-radius:0}
 .spa-error,.setup-notice{margin:18px var(--page-pad) 0;padding:12px 16px;border-radius:14px;background:var(--chip);font-size:var(--fs-sm);line-height:1.5}

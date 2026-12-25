@@ -839,6 +839,10 @@ def test_bot_work_joins_saved_tasks_live_units_and_schedule(tmp_path: Path, monk
                     tool_call_id="t1"),
         ]:
             journal(message)
+        saved_memory_ids = {
+            row["task_id"]: row["latest_memory_id"]
+            for row in app.job_facade().tasks(limit=None)["tasks"]
+        }
         httpd, thread = _start(tmp_path, app)
         try:
             assert _json(httpd, "/api/bots/coder/work") == {
@@ -849,23 +853,29 @@ def test_bot_work_joins_saved_tasks_live_units_and_schedule(tmp_path: Path, monk
                         timespec="minutes"),
                 },
                 "open": [
-                    {"title": "Viết bài giới thiệu", "summary": "Đang viết nháp",
+                    {"memory_id": saved_memory_ids["task-00000002"],
+                     "title": "Viết bài giới thiệu", "summary": "Đang viết nháp",
                      "status": "open", "last_day": linked_day, "due": None, "remind_at": None,
                      "waiting_on": None, "live": True},
-                    {"title": "Đổi màu nút", "summary": "", "status": "delegated",
+                    {"memory_id": None,
+                     "title": "Đổi màu nút", "summary": "", "status": "delegated",
                      "last_day": None, "due": None, "remind_at": None, "waiting_on": "designer", "live": True},
-                    {"title": "Nén ảnh bìa", "summary": "Còn 280 KB",
+                    {"memory_id": saved_memory_ids["task-00000005"],
+                     "title": "Nén ảnh bìa", "summary": "Còn 280 KB",
                      "status": "open", "last_day": newer_day, "due": None, "remind_at": None,
                      "waiting_on": None, "live": False},
-                    {"title": "Dọn thư mục ảnh", "summary": "Còn hai thư mục",
+                    {"memory_id": saved_memory_ids["task-00000004"],
+                     "title": "Dọn thư mục ảnh", "summary": "Còn hai thư mục",
                      "status": "open", "last_day": older_day, "due": None, "remind_at": None,
                      "waiting_on": None, "live": False},
                 ],
                 "closed": [
-                    {"title": "Bỏ banner cũ", "summary": "Không cần nữa",
+                    {"memory_id": saved_memory_ids["task-00000003"],
+                     "title": "Bỏ banner cũ", "summary": "Không cần nữa",
                      "status": "cancelled", "last_day": cancelled_day, "due": None, "remind_at": None,
                      "waiting_on": None, "live": False},
-                    {"title": "Sửa chỗ tải ảnh", "summary": "Đã xong",
+                    {"memory_id": saved_memory_ids["task-00000001"],
+                     "title": "Sửa chỗ tải ảnh", "summary": "Đã xong",
                      "status": "done", "last_day": done_day, "due": None, "remind_at": None,
                      "waiting_on": None, "live": False},
                 ],
@@ -878,7 +888,8 @@ def test_bot_work_joins_saved_tasks_live_units_and_schedule(tmp_path: Path, monk
                 "bot_id": "thyca",
                 "schedule": None,
                 "open": [
-                    {"title": "Chia việc tuần", "summary": "Đã chia nửa",
+                    {"memory_id": saved_memory_ids["task-00000006"],
+                     "title": "Chia việc tuần", "summary": "Đã chia nửa",
                      "status": "open", "last_day": thyca_day, "due": None, "remind_at": None,
                      "waiting_on": None, "live": False},
                 ],
@@ -955,7 +966,13 @@ def test_bot_work_unit_of_a_closed_saved_task_is_only_closed(tmp_path: Path) -> 
                 "Viết bài", "Xong rồi", task="task-00000001", status="done", now=now)
             after = _json(httpd, "/api/bots/coder/work")
             assert after["open"] == []
+            saved_id = next(
+                row["latest_memory_id"]
+                for row in app.job_facade().tasks(limit=None)["tasks"]
+                if row["task_id"] == "task-00000001"
+            )
             assert after["closed"][0] == {
+                "memory_id": saved_id,
                 "title": "Viết bài", "summary": "Xong rồi", "status": "done",
                 "last_day": app.job_facade().archive.day(now), "due": None, "remind_at": None,
                 "waiting_on": None, "live": False,
@@ -992,7 +1009,7 @@ def test_bot_work_unit_without_its_own_saved_task_stays_open(tmp_path: Path) -> 
         try:
             payload = _json(httpd, "/api/bots/coder/work")
             assert payload["open"] == [
-                {"title": title, "summary": "", "status": status,
+                {"memory_id": None, "title": title, "summary": "", "status": status,
                  "last_day": None, "due": None, "remind_at": None, "waiting_on": None, "live": True}
                 for title, status in (
                     ("gắn việc của bot khác", "open"),
@@ -1046,13 +1063,15 @@ def test_bot_work_without_a_private_chat_creates_nothing(tmp_path: Path) -> None
             persona="You code.",
         ))
         day = _save_task(app, 1, "Nén ảnh bìa", "Còn 280 KB", bots=["coder"])
+        memory_id = app.job_facade().tasks(limit=None)["tasks"][0]["latest_memory_id"]
         chats = AdminStore(tmp_path).list()
         httpd, thread = _start(tmp_path, app)
         try:
             assert _json(httpd, "/api/bots/coder/work") == {
                 "bot_id": "coder", "schedule": None,
                 "open": [
-                    {"title": "Nén ảnh bìa", "summary": "Còn 280 KB",
+                    {"memory_id": memory_id,
+                     "title": "Nén ảnh bìa", "summary": "Còn 280 KB",
                      "status": "open", "last_day": day, "due": None, "remind_at": None,
                      "waiting_on": None, "live": False},
                 ],
@@ -1735,7 +1754,7 @@ def test_create_prunes_previous_blank(tmp_path: Path) -> None:
     assert g1["conversation_id"] != g2["conversation_id"]
 
     door_ids = {row.ref.id for row in AdminStore(tmp_path).list(limit=500)[0]}
-    assert g1["conversation_id"] not in door_ids
+    assert g1["conversation_id"] in door_ids
     assert g2["conversation_id"] in door_ids
     assert first["conversation_id"] in door_ids
     app.shutdown()
@@ -2339,12 +2358,7 @@ def test_delete_over_http_and_no_patch_route(tmp_path: Path) -> None:
                              description="Codes.", persona="You code."))
     httpd, thread = _start(tmp_path, app)
     try:
-        created = _json(
-            httpd, "/api/groups", method="POST",
-            data=b'{"bots":["thyca","coder"]}',
-        )
-        assert "title" not in created
-        sid = created["group_id"]
+        sid = app.create(bots=["thyca", "coder"])["conversation_id"]
         body = json.dumps({"text": "ping"}).encode("utf-8")
         _json(httpd, f"/api/groups/{sid}/turn", method="POST", data=body)
 
@@ -2745,7 +2759,7 @@ def test_retry_last_user_turn(tmp_path: Path) -> None:
         assert think_users == ["hello"]
 
         empty = _json(httpd, "/api/groups", method="POST",
-                      data=b'{"bots":["thyca","coder"]}')
+                      data=b'{"bots":["thyca","coder"],"title":"Nhom rong"}')
         code, body = _http_error(
             httpd, f"/api/groups/{empty['group_id']}/turn/stream", b'{"retry":true}'
         )
@@ -3165,8 +3179,7 @@ def test_orphan_group_over_http(tmp_path: Path) -> None:
     app._bots.create(BotCard(bot_id="helper", name="helper", role="Helper", description="Helps.", persona="You help."))
     httpd, thread = _start(tmp_path, app)
     try:
-        created = _json(httpd, "/api/groups", method="POST", data=b'{"bots":["coder","helper"]}')
-        sid = created["group_id"]
+        sid = app.create(bots=["coder", "helper"])["conversation_id"]
         _json(httpd, f"/api/groups/{sid}/turn", method="POST", data=b'{"text":"ping"}')
         app._bots.delete("coder")
         detail = _json(httpd, f"/api/groups/{sid}")
@@ -3191,8 +3204,7 @@ def test_all_dead_group_turn_is_clear_over_http(tmp_path: Path) -> None:
     app._bots.create(BotCard(bot_id="solo2", name="solo2", role="R", description="D.", persona="p"))
     httpd, thread = _start(tmp_path, app)
     try:
-        created = _json(httpd, "/api/groups", method="POST", data=b'{"bots":["solo1","solo2"]}')
-        sid = created["group_id"]
+        sid = app.create(bots=["solo1", "solo2"])["conversation_id"]
         _json(httpd, f"/api/groups/{sid}/turn", method="POST", data=b'{"text":"ping"}')
         app._bots.delete("solo1")
         app._bots.delete("solo2")
@@ -3254,8 +3266,8 @@ def test_group_title_create_detail_list_and_rename(tmp_path: Path) -> None:
 
 
 def test_group_title_invalid_and_untitled_unchanged(tmp_path: Path) -> None:
-    """Invalid titles are 400; no title (or a blank one) is exactly the
-    pre-title behavior: no title key anywhere."""
+    """Invalid or blank titles over HTTP are 400; an untitled group made
+    through the app keeps no title key anywhere."""
 
     llm = FakeLLM(ChatReply(content="pong"))
     app = _chat(tmp_path, llm)
@@ -3264,7 +3276,10 @@ def test_group_title_invalid_and_untitled_unchanged(tmp_path: Path) -> None:
     httpd, thread = _start(tmp_path, app)
     try:
         for bad in (b'{"bots":["thyca","coder"],"title":"' + b"x" * 81 + b'"}',
-                    b'{"bots":["thyca","coder"],"title":42}'):
+                    b'{"bots":["thyca","coder"],"title":42}',
+                    b'{"bots":["thyca","coder"]}',
+                    b'{"bots":["thyca","coder"],"title":"   "}',
+                    b'{"bots":["thyca","coder"],"title":null}'):
             try:
                 _json(httpd, "/api/groups", method="POST", data=bad)
             except HTTPError as exc:
@@ -3272,17 +3287,12 @@ def test_group_title_invalid_and_untitled_unchanged(tmp_path: Path) -> None:
                 assert json.loads(exc.read().decode("utf-8")) == {"error": "invalid title"}
             else:
                 raise AssertionError("expected 400 for invalid title")
-        untitled = _json(httpd, "/api/groups", method="POST",
-                         data=b'{"bots":["thyca","coder"]}')
-        assert "title" not in untitled
-        assert "title" not in _json(httpd, f"/api/groups/{untitled['group_id']}")
-        blank = _json(httpd, "/api/groups", method="POST",
-                      data=b'{"bots":["thyca","coder"],"title":"   "}')
-        assert "title" not in blank
+        sid = app.create(bots=["thyca", "coder"])["conversation_id"]
+        assert "title" not in _json(httpd, f"/api/groups/{sid}")
         rows = _json(httpd, "/api/conversations?kind=group")["conversations"]
         assert all("title" not in row for row in rows)
         try:
-            _json(httpd, f"/api/groups/{blank['group_id']}/title",
+            _json(httpd, f"/api/groups/{sid}/title",
                   method="POST", data=b'{"title":"' + b"y" * 81 + b'"}')
         except HTTPError as exc:
             assert exc.code == 400

@@ -67,7 +67,7 @@ def test_contract_bots_endpoints(tmp_path: Path) -> None:
         assert "id" not in dm and "conversation_id" not in dm
         app._bots.create(BotCard(bot_id="coder", name="coder", role="C",
                                  description="D", persona="P"))
-        _post(httpd, "/api/groups", {"bots": ["thyca", "coder"]})
+        _post(httpd, "/api/groups", {"bots": ["thyca", "coder"], "title": "Nhom"})
         listed = _get(httpd, "/api/conversations")
         assert listed["conversations"]
         for conv in listed["conversations"]:
@@ -85,7 +85,7 @@ def test_contract_group_bots_add_remove(tmp_path: Path) -> None:
     try:
         app._bots.create(BotCard(bot_id="coder", name="coder", role="C",
                                  description="D", persona="P"))
-        created = _post(httpd, "/api/groups", {"bots": ["thyca", "coder"]})
+        created = _post(httpd, "/api/groups", {"bots": ["thyca", "coder"], "title": "Nhom"})
         assert created["kind"] == "group" and created["group_id"].startswith("group-")
         out = _post(httpd, f"/api/groups/{created['group_id']}/bots",
                     {"bot_id": "coder", "action": "remove"})

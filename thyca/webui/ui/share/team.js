@@ -1,8 +1,8 @@
 'use strict';
 let activeGroup = null, dock = null, liveReturnFocus = null;
 
+const CHIP_MEMBERS = 7;
 const LIVE_STATES = ['thinking', 'working', 'writing', 'waiting', 'confused'];
-const CHIP_LIMIT = 3;
 
 function openGroupForView() {
   const parts = convParts(currentChatWindow());
@@ -232,12 +232,12 @@ function groupBotRank(g, b) {
   return Number(!['idle', 'offline'].includes(b.state) && !memberBusyElsewhere(g, b));
 }
 const groupStageMembers = g => g.bots.map(getBot).filter(Boolean).sort((a, b) => groupBotRank(g, b) - groupBotRank(g, a));
-function groupDisplayBots(g) {
+function groupDisplayBots(g, limit = 3) {
   const members = groupStageMembers(g);
-  return members.slice(0, members.length > 3 ? 2 : 3);
+  return members.slice(0, members.length > limit ? limit - 1 : limit);
 }
-function groupClusterMarkup(g) {
-  const shown = groupDisplayBots(g), extra = g.bots.length - shown.length;
+function groupClusterMarkup(g, limit) {
+  const shown = groupDisplayBots(g, limit), extra = g.bots.length - shown.length;
   return `<span class="group-cluster" data-count="${g.bots.length}" data-shown="${shown.length}" aria-hidden="true">${shown.map(b => avatar(b, 'idle', 'size-xs expression-preview', { expression: 'idle' })).join('')}${extra > 0 ? `<span class="group-mini-more">+${extra}</span>` : ''}</span>`;
 }
 const groupSpeakerId = g => (activeGroup?.id === g.id ? activeGroup.speaker : g.activeSpeaker || null);
@@ -283,11 +283,22 @@ function syncGroupAvatars() {
   renderGroupChips();
   syncDock();
 }
+/** Three dots that open the few things to do with one row. */
+const rowMenu = (label, buttons) => `<details class="row-menu" name="row-menu"><summary aria-label="${escapeHTML(label)}">${icon('more')}</summary><span class="row-acts">${buttons}</span></details>`;
+const groupActions = g => [['pin', 'star', g.favorite ? 'Bỏ ghim' : 'Ghim lên đầu'], ['info', 'info', 'Thông tin'], ['rename', 'edit', 'Đổi tên'], ['delete', 'close', 'Xóa nhóm']]
+  .map(([does, mark, label]) => `<button type="button" data-does="${does}" data-group="${escapeHTML(g.id)}">${icon(mark)}${label}</button>`).join('');
+/** The list scrolls, so an open menu stands on the window itself: under its dots, or above them when there is no room. */
+function placeRowMenu(e) {
+  if (!e.target.matches('.row-menu[open]')) return;
+  const [dots, menu] = e.target.children, at = dots.getBoundingClientRect(), below = at.bottom + 4;
+  menu.style.right = `${document.documentElement.clientWidth - at.right}px`;
+  menu.style.top = `${below + menu.offsetHeight > innerHeight - 8 ? at.top - 4 - menu.offsetHeight : below}px`;
+}
+const closeRowMenu = keep => { for (const menu of $$('.row-menu[open]')) if (menu !== keep) menu.open = false; };
 function renderGroupChips() {
-  const win = currentChatWindow(), list = teamEntries().filter(e => e.type === 'group').map(e => e.group), open = list.find(g => win === groupKey(g.id));
-  const shown = open && list.indexOf(open) >= CHIP_LIMIT ? [...list.slice(0, CHIP_LIMIT - 1), open] : list.slice(0, CHIP_LIMIT);
+  const win = currentChatWindow(), list = teamEntries().filter(e => e.type === 'group').map(e => e.group);
   const held = document.activeElement.closest('.group-chip')?.dataset.groupId;
-  const redrawn = setMarkup($('#group-chips'), shown.map(g => `<button type="button" class="group-chip" data-group-id="${escapeHTML(g.id)}" data-coordinating="${isGroupWorking(g)}"${g === open ? ' aria-current="true"' : ''} aria-label="${escapeHTML(`Mở nhóm ${g.title}`)}">${groupClusterMarkup(g)}<span>${escapeHTML(g.title)}</span></button>`).join(''));
+  const redrawn = setMarkup($('#group-chips'), list.map(g => `<div class="group-row"><button type="button" class="group-chip" data-group-id="${escapeHTML(g.id)}" data-coordinating="${isGroupWorking(g)}"${win === groupKey(g.id) ? ' aria-current="true"' : ''} aria-label="${escapeHTML(`Mở nhóm ${g.title}`)}"><span>${escapeHTML(g.title)}</span>${groupClusterMarkup(g, CHIP_MEMBERS)}${isGroupWorking(g) ? `<small>${escapeHTML(groupStatusLabel(g))}</small>` : ''}</button>${rowMenu(`Tùy chọn của nhóm ${g.title}`, groupActions(g))}</div>`).join('') || '<p class="info-copy">Chưa có nhóm nào. Tạo một nhóm để nhiều bot cùng trò chuyện với bạn.</p>');
   if (redrawn && held) $(`.group-chip[data-group-id="${held}"]`)?.focus();
 }
 function setGroupActivity(groupId, speakerId = null) {
@@ -316,11 +327,6 @@ function dockView() {
     pairs: ex ? [...ex.peers.map(id => [id, ex.a]), [ex.a, ex.b]] : [],
     performs: onChatPage() && Boolean(picked),
   };
-}
-/** Says beside a page title whose data the page shows, with a way back to the whole team. */
-function fillScope(el, id) {
-  const b = getBot(id);
-  setMarkup(el, id ? `<button type="button" class="scope-chip" aria-label="${escapeHTML(`Bỏ lọc ${b?.name || id}, xem cả đội`)}">${b ? avatar(b, 'idle', 'size-sm expression-preview') : ''}<span>${escapeHTML(b?.name || id)}</span>${icon('close')}</button>` : '<span class="scope-chip">Cả đội</span>');
 }
 function syncDock() {
   dock.sync(dockView());
@@ -356,8 +362,8 @@ function openGroupInfo(id) {
   $('#bot-drawer-name').textContent = 'Thông tin nhóm';
   $('#bot-drawer-subtitle').textContent = g.subtitle;
   if (members[0]) paint($('#bot-drawer'), members[0]);
-  $('#bot-drawer-body').innerHTML = `<div class="info-lockup">${groupClusterMarkup(g)}<div><h3>${escapeHTML(g.title)}</h3><p>${escapeHTML(groupStatusLabel(g))}</p></div></div><h3 class="info-section-title">Thành viên</h3>${members.map(b => `<div class="group-info-member">${avatar(b, b.state, 'size-sm')}<span class="group-info-main"><strong>${escapeHTML(b.name)}</strong><small>${escapeHTML(b.role)}</small></span><span class="group-info-state">${states[b.state][1]}</span></div>`).join('') || '<p>Chưa có thành viên.</p>'}`;
-  $('#bot-drawer').showModal();
+  $('#bot-drawer-body').innerHTML = `<div class="info-lockup">${groupClusterMarkup(g)}<div><h3>${escapeHTML(g.title)}</h3><p>${escapeHTML(groupStatusLabel(g))}</p></div></div><form class="group-rename" data-rename-group="${escapeHTML(g.id)}"><label class="field"><span>Tên nhóm</span><input type="text" maxlength="80" autocomplete="off" required placeholder="Đặt tên cho nhóm" value="${escapeHTML(g.title === groupTitleOf('') ? '' : g.title)}"></label><button type="submit" class="quiet-button">Đổi tên</button></form><h3 class="info-section-title">Thành viên</h3>${members.map(b => `<div class="group-info-member">${avatar(b, b.state, 'size-sm')}<span class="group-info-main"><strong>${escapeHTML(b.name)}</strong><small>${escapeHTML(b.role)}</small></span><span class="group-info-state">${states[b.state][1]}</span></div>`).join('') || '<p>Chưa có thành viên.</p>'}<button type="button" class="quiet-button is-danger group-delete" data-delete-group="${escapeHTML(g.id)}">Xóa nhóm</button>`;
+  if (!$('#bot-drawer').open) $('#bot-drawer').showModal();
 }
 function capabilitiesHtml(b) {
   const bash = { ask: 'Hỏi trước khi chạy lệnh', always: 'Luôn được phép', deny: 'Không dùng bash', never: 'Không dùng bash' }[b.bash] || b.bash || '';
@@ -414,21 +420,51 @@ function openGroupForm() {
   $('#group-options').innerHTML = bots.map(b => `<label class="check-row" style="${paletteStyle(b)}"><input type="checkbox" name="bots" value="${b.id}" checked>${avatar(b, b.state, 'size-sm')}<span><b>${escapeHTML(b.name)}</b><small>${escapeHTML(b.role)}</small></span></label>`).join('');
   $('#group-dialog').showModal();
 }
+function openLatestGroup() {
+  const latest = groups.reduce((a, b) => (a && a.updatedAtMs >= b.updatedAtMs ? a : b), null);
+  if (latest) goToGroup(latest.id); else openGroupForm();
+}
+async function renameGroup(e) {
+  e.preventDefault();
+  const form = e.target, input = $('input', form), title = input.value.trim();
+  if (!title) { toast('Nhóm cần có tên.'); input.focus(); return; }
+  try {
+    await postJson(`/api/groups/${encodeURIComponent(form.dataset.renameGroup)}/title`, { title });
+    await refreshConversations();
+    updateCards();
+    openGroupInfo(form.dataset.renameGroup);
+    toast('Đã đổi tên nhóm.');
+  } catch (err) { toast('Không đổi được tên: ' + err.message); }
+}
+async function deleteGroup(id) {
+  const g = groups.find(x => x.id === id);
+  if (!g || !window.confirm(`Xóa nhóm “${g.title}”? Mọi tin nhắn trong nhóm sẽ mất và không lấy lại được.`)) return;
+  const opened = openGroupForView() === g, next = primaryGroupBotId(g);
+  try {
+    await removeJson(`/api/groups/${encodeURIComponent(id)}`);
+    $('#bot-drawer').close();
+    await refreshConversations();
+    renderTeam();
+    if (opened) goToBot(next);
+    toast(`Đã xóa nhóm ${g.title}.`);
+  } catch (err) { toast('Không xóa được nhóm: ' + err.message); }
+}
 async function createGroup(e) {
   e.preventDefault();
   const ids = $$('input[name=bots]:checked', e.currentTarget).map(x => x.value);
-  if (ids.length < 2) { toast('Chọn ít nhất hai bot cho hội thoại chung.'); return; }
+  if (ids.length < 2) { toast('Chọn ít nhất hai bot cho nhóm.'); return; }
   const title = $('#group-name').value.trim();
+  if (!title) { toast('Đặt tên cho nhóm trước đã.'); $('#group-name').focus(); return; }
   try {
-    const detail = await postJson('/api/groups', { bots: ids, ...(title ? { title } : {}) });
+    const detail = await postJson('/api/groups', { bots: ids, title });
     $('#group-dialog').close();
     $('#team-dialog').close();
     $('#group-form').reset();
     await refreshConversations();
     renderTeam();
     await loadConversation(groupKey(detail.group_id), primaryGroupBotId(groups.find(x => x.id === detail.group_id)) || ids[0]);
-    toast('Đã tạo hội thoại chung.');
-  } catch (err) { toast('Không tạo được hội thoại: ' + err.message); }
+    toast(`Đã tạo nhóm ${title}.`);
+  } catch (err) { toast('Không tạo được nhóm: ' + err.message); }
 }
 
 const wakeCard = (e, live) => { const cat = e.target.closest('.bot-card')?.querySelector('planet-cat[data-variant="compact"]'); if (cat) cat.dataset.still = String(!live); };
@@ -437,10 +473,35 @@ $('#team-bot-list').addEventListener('click', handleTeamClick);
 $('#team-bot-list').addEventListener('pointerover', e => wakeCard(e, true));
 $('#team-bot-list').addEventListener('pointerout', e => wakeCard(e, false));
 $('#team-shared-create').addEventListener('click', openGroupForm);
+$('#group-new').addEventListener('click', openGroupForm);
+$('#group-latest').addEventListener('click', openLatestGroup);
 $('#group-form').addEventListener('submit', createGroup);
-$('#group-chips').addEventListener('click', e => { const chip = e.target.closest('[data-group-id]'); if (chip) goToGroup(chip.dataset.groupId); });
+$('#bot-drawer-body').addEventListener('submit', renameGroup);
+$('#group-chips').addEventListener('click', e => {
+  const chip = e.target.closest('[data-group-id]'), act = e.target.closest('[data-does]');
+  if (chip) goToGroup(chip.dataset.groupId);
+  if (!act) return;
+  const { does, group: id } = act.dataset;
+  closeRowMenu();
+  if (does === 'pin') pinGroup(groups.find(g => g.id === id));
+  else if (does === 'delete') void deleteGroup(id);
+  else openGroupInfo(id);
+  if (does === 'rename') $('.group-rename input').select();
+});
+$('#group-chips').addEventListener('toggle', placeRowMenu, true);
+$('#group-chips').addEventListener('scroll', () => closeRowMenu());
+document.addEventListener('pointerdown', e => closeRowMenu(e.target.closest('.row-menu')));
+document.addEventListener('keydown', e => {
+  const menu = e.key === 'Escape' && document.activeElement?.closest('.row-menu[open]');
+  if (!menu) return;
+  e.preventDefault();
+  menu.open = false;
+  menu.firstElementChild.focus();
+});
 $('#live-list-dialog').addEventListener('close', () => { if (document.contains(liveReturnFocus)) liveReturnFocus.focus(); liveReturnFocus = null; });
 $('#bot-drawer-body').addEventListener('click', e => {
+  const doomed = e.target.closest('[data-delete-group]');
+  if (doomed) { void deleteGroup(doomed.dataset.deleteGroup); return; }
   const profile = e.target.closest('[data-open-profile]'), session = e.target.closest('[data-conversation]');
   if (!profile && !session) return;
   $('#bot-drawer').close();

@@ -4,11 +4,6 @@
 .page-head>:is(h1,div){min-width:0}
 .page-head h1{color:var(--name)}
 .page-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-left:auto}
-.scope-chip{display:inline-flex;max-width:100%;align-items:center;gap:8px;min-height:var(--control);padding:0 15px 0 6px;border-radius:14px;background:var(--bubble);color:var(--name);font-size:var(--fs-sm);font-weight:600}
-.scope-chip:not(:has(planet-cat)){padding-left:15px}
-.scope-chip>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-button.scope-chip:hover{background:var(--chip)}
-.scope-chip svg.icon{width:15px;height:15px;margin-right:-4px}
 .page-muted{margin:0;color:var(--muted);font-size:var(--fs-sm);line-height:1.55}
 .page-status{position:sticky;top:0;z-index:3;margin:0;padding:11px 16px;border-radius:14px;background:var(--chip);font-size:var(--fs-sm);line-height:1.5}
 .page-status.s-error{background:var(--danger-bg);color:var(--danger-ink)}

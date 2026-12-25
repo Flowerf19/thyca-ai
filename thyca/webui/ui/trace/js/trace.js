@@ -1,9 +1,9 @@
 (function () {
   const STATUS_META = {
-    completed: ['Thành công', 's-ok'],
-    failed: ['Lỗi', 's-error'],
+    completed: ['Hoàn tất', 's-ok'],
+    failed: ['Thất bại', 's-error'],
     context_limit: ['Hết ngữ cảnh', 's-warn'],
-    loop_limit: ['Chạm giới hạn', 's-warn'],
+    loop_limit: ['Quá vòng lặp', 's-warn'],
   };
   const SIDE_KIND_LABEL = { naming: 'Đổi tên phiên', compaction: 'Nén ngữ cảnh' };
   const BUS_KIND_LABEL = { delegate: 'Giao việc', step: 'Nhịp làm việc', status: 'Trạng thái', help_request: 'Cần hỗ trợ', card: 'Thẻ hỏi' };
@@ -12,7 +12,8 @@
   const fmtInt = n => (typeof n === 'number' && Number.isFinite(n)) ? n.toLocaleString('vi-VN') : '—';
   function fmtCost(usd) {
     if (typeof usd !== 'number' || !Number.isFinite(usd)) return '—';
-    return '$' + usd.toFixed(usd >= 1 ? 2 : usd >= 0.01 ? 4 : 6);
+    if (usd > 0 && usd < 0.0001) return '< $0.0001';
+    return '$' + (usd ? usd.toFixed(usd >= 1 ? 2 : 4) : '0');
   }
   function fmtDur(ms) {
     if (typeof ms !== 'number' || !Number.isFinite(ms)) return '—';
@@ -158,7 +159,7 @@
         const bits = [];
         if (meta.model) bits.push(meta.model);
         if (typeof meta.latency_ms === 'number') bits.push(fmtDur(meta.latency_ms));
-        if (meta.usage && typeof meta.usage.total_tokens === 'number') bits.push(fmtInt(meta.usage.total_tokens) + ' tok');
+        if (meta.usage && typeof meta.usage.total_tokens === 'number') bits.push(fmtInt(meta.usage.total_tokens) + ' token');
         if (typeof meta.round === 'number' && meta.round > 1) bits.push('vòng ' + meta.round);
         if (meta.finish_reason && meta.finish_reason !== 'stop' && meta.finish_reason !== 'tool_calls') bits.push('kết thúc ' + meta.finish_reason);
         const errMeta = meta.error && typeof meta.error === 'object'
@@ -183,18 +184,18 @@
     const botsHtml = ids.length ? ids.map(id => {
       const e = byId.get(id);
       const bits = [];
-      if (e && typeof e.requests === 'number' && e.requests) bits.push(fmtInt(e.requests) + ' req');
-      if (e && typeof e.total_tokens === 'number') bits.push(fmtInt(e.total_tokens) + ' tok');
+      if (e && typeof e.requests === 'number' && e.requests) bits.push(fmtInt(e.requests) + ' lần gọi');
+      if (e && typeof e.total_tokens === 'number') bits.push(fmtInt(e.total_tokens) + ' token');
       const b = botFor(id);
       return `<span class="tl-bot"${b ? ` style="${paletteStyle(b)}"` : ''}>${botSeal(id)}<span>${escapeHTML(botName(id))}${bits.length ? ' · ' + bits.join(' · ') : ''}</span></span>`;
     }).join('') : '—';
     const convLabel = d.kind === 'dm' ? 'dm:' + (d.bot_id || '') : (d.group_id || '');
     const rows = [
       ['Phiên', `<span class="tl-mono">${escapeHTML(convLabel)}</span>`],
-      ['Thời gian', `${escapeHTML(fmtDateTime(d.started_at))} → ${escapeHTML(fmtTime(d.ended_at) || '—')}`],
+      ['Thời gian', escapeHTML(fmtDateTime(d.started_at) + (fmtTime(d.ended_at) && fmtTime(d.ended_at) !== fmtTime(d.started_at) ? ` → ${fmtTime(d.ended_at)}` : ''))],
       ['Bot', `<span class="tl-bots">${botsHtml}</span>`],
       ['Model', escapeHTML(d.model || '—')],
-      ['Gọi model', `${fmtInt(d.requests)} request · ${fmtInt(d.rounds)} vòng · ${fmtInt(d.tool_calls)} tool`],
+      ['Gọi model', `${fmtInt(d.requests)} lần gọi · ${fmtInt(d.rounds)} vòng · ${fmtInt(d.tool_calls)} công cụ`],
       ['Token', `vào ${fmtInt(d.prompt_tokens)} · cache ${fmtInt(d.cached_tokens)} · ra ${fmtInt(d.completion_tokens)} · tổng ${fmtInt(d.total_tokens)}`],
       ['Chi phí', fmtCost(d.cost_usd)],
       ['Thời lượt', fmtDur(d.latency_ms)],
@@ -207,7 +208,7 @@
     return `<article class="paper-card">
       <p class="tl-detail-line">Lượt #${d.turn_index} ${statusChip(d.status)}</p>
       <h2>${escapeHTML(d.title || convLabel)}</h2>
-      <ul class="fact-list">${rows.map(([k, v]) => `<li><span>${k}</span><span>${v}</span></li>`).join('')}</ul>
+      <ul class="fact-list tl-facts">${rows.map(([k, v]) => `<li><span>${k}</span><span>${v}</span></li>`).join('')}</ul>
       ${err}
     </article>`;
   }

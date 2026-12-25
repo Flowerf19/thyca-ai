@@ -53,7 +53,7 @@ function groupFavoriteIds() { return favoriteIdsFor(GROUP_FAVORITE_KEY); }
 function setGroupFavorite(id, favorite) { setFavoriteFor(GROUP_FAVORITE_KEY, id, favorite); }
 
 function groupTitleOf(title) {
-  return typeof title === 'string' && title.trim() ? title.trim() : 'Hội thoại chung';
+  return typeof title === 'string' && title.trim() ? title.trim() : 'Nhóm chưa đặt tên';
 }
 
 async function getJson(url, options) {

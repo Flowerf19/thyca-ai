@@ -70,7 +70,7 @@ def test_model_series_sorted_stacked_and_folded_past_top_4(node: str) -> None:
 
 def test_empty_zero_and_missing_models_are_honest(node: str) -> None:
     """An empty period shows the empty chart note; zero recorded cost renders
-    honestly as $0.000000 in the Cost legend."""
+    honestly as $0 in the Cost legend."""
     out_empty = _eval_dash(
         node,
         "statsData = { by_model: [], by_day: [] };\n"
@@ -88,7 +88,7 @@ def test_empty_zero_and_missing_models_are_honest(node: str) -> None:
         " cost: $('#cost-chart-legend').innerHTML };",
     )
     assert "solo-model" in out["usage"] and "~40 ms" in out["usage"]
-    assert "$0.000000" in out["cost"]
+    assert "$0" in out["cost"] and "$0.0000" not in out["cost"]
 
 
 def test_long_and_hostile_names_stay_text(node: str) -> None:
@@ -248,7 +248,7 @@ def _bot_legend_eval(node: str, by_bot: list, team: list) -> dict:
         "setUsageGroup('bot');\n"
         "return { html: $('#usage-chart-legend').innerHTML,"
         " rows: $$('#usage-chart-legend .legend-item').map(item => ({ label: $('.legend-label', item).textContent,"
-        "  opens: item.dataset.botId ?? null, swatch: $('.legend-swatch', item).style.background, own: getBot(item.dataset.botId)?.color ?? null })) };",
+        "  opens: item.dataset.botId ?? null, barColor: $('.legend-bar i', item).style.background, barWidth: $('.legend-bar i', item).style.width, swatch: $('.legend-swatch', item) !== null, own: getBot(item.dataset.botId)?.color ?? null })) };",
         setup=f"team = {json.dumps(team)};",
     )
 
@@ -272,9 +272,11 @@ def test_request_bots_sort_color_and_unknown(node: str) -> None:
     coder, designer, unknown = legend["rows"]
     assert (coder["label"], designer["label"], unknown["label"]) == ("Coder", "Designer", "Chưa gắn bot")
     assert coder["opens"] == "coder" and designer["opens"] == "designer" and unknown["opens"] is None
-    assert coder["swatch"] == coder["own"] == "#4a9874"
-    assert designer["swatch"] == designer["own"] and designer["own"] != coder["own"]
-    assert unknown["swatch"] == "#a08f68"
+    assert coder["swatch"] is False and designer["swatch"] is False and unknown["swatch"] is False
+    assert coder["barColor"] == coder["own"] == "#4a9874"
+    assert designer["barColor"] == designer["own"] and designer["own"] != coder["own"]
+    assert unknown["barColor"] == "#a08f68"
+    assert (coder["barWidth"], designer["barWidth"], unknown["barWidth"]) == ("70.0%", "20.0%", "10.0%")
     assert "70%" in legend["html"] and "20%" in legend["html"] and "10%" in legend["html"]
 
 

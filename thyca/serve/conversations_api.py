@@ -358,7 +358,7 @@ def group_create(handler, app: ChatApp | None) -> None:
         handler._json(400, {"error": "invalid bots"})
         return
     title, invalid_title = _clean_group_title(payload.get("title"))
-    if invalid_title:
+    if invalid_title or title is None:
         handler._json(400, {"error": "invalid title"})
         return
     try:
@@ -465,7 +465,7 @@ def group_rename(handler, app: ChatApp | None, group_id: str) -> None:
             handler._json(400, {"error": "invalid title"})
             return
         title, invalid_title = _clean_group_title(payload.get("title"))
-        if invalid_title:
+        if invalid_title or title is None:
             handler._json(400, {"error": "invalid title"})
             return
         try:

@@ -110,9 +110,9 @@ def test_stats_json_and_static(tmp_path: Path) -> None:
         assert 'id="memory-bot"' not in html and b'id="memory-bot"' not in memory_js
         assert 'id="memory-kind"' in html
         assert 'id="memory-use"' not in html and 'id="memory-reload"' not in html
-        assert 'id="memory-scope"' in html
-        assert b"fillScope($('#memory-scope'), memState.scope)" in memory_js
-        assert b"if (e.target.closest('button')) selectBot('');" in memory_js
+        assert 'id="memory-scope"' not in html
+        assert b"memory-scope" not in memory_js and b"fillScope" not in memory_js
+        assert b"ctx.highlightBot(memState.scope)" in memory_js
         assert b"'?bot=' + encodeURIComponent" in memory_js
         assert b'LEAF_PAGE = 60' in memory_js
         assert b'mem-pager' in memory_js

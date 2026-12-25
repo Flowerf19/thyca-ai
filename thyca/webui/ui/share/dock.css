@@ -21,15 +21,17 @@ html[data-ornaments="off"] .dock-path{display:none}
 .is-slim .pick small{display:none}
 .star{position:absolute;left:0;bottom:0;transition:transform .5s var(--spring)}
 .star button{position:absolute;bottom:0;height:var(--dock);padding:0;border-radius:14px}
+.star button:focus-visible{outline:2px solid transparent}
+.star button:focus-visible:after{content:"";position:absolute;left:50%;bottom:0;width:30px;height:3px;margin-left:-15px;border-radius:2px;background:var(--name)}
 .star-body{position:absolute;left:50%;bottom:0;width:var(--big);margin-left:calc(var(--big) / -2);transform-origin:50% 100%;transition:transform .5s var(--spring)}
 .star-name{position:absolute;left:50%;bottom:calc(7px - .25em);max-width:100%;transform:translateX(-50%);font-size:var(--fs-2xs);font-weight:400;color:var(--muted);display:none}
 [data-peek] .star-name{max-width:150px}
 .is-wide .star-name,.dock:not(.is-slim) [data-peek] .star-name,.is-crew [data-selected="true"] .star-name{display:block}
-.dock:not(.is-crew) [data-selected="true"] .star-name{display:none}
+:is(.dock:not(.is-crew),.is-packed) [data-selected="true"] .star-name{display:none}
 :is([data-peek],.is-crew [data-selected="true"]) .star-name{font-weight:600;color:var(--name)}
 .star button[data-state="offline"] .star-body{opacity:.72}
 .is-aloft .star-badge{opacity:0}
-.is-night :is(.star-name,.pick b,.pick small,.group-chip,.work-chip){color:var(--night-ink)}
+.is-night :is(.star-name,.pick b,.pick small){color:var(--night-ink)}
 .is-live :is(.pick,.star,.star-body,.star-badge){transition-duration:.16s;transition-timing-function:ease-out}
 .star-badge{--dot:radial-gradient(circle,var(--label) 1.7px,transparent 2.2px);position:absolute;left:50%;bottom:0;width:26px;height:16px;border-radius:9px 9px 9px 3px;background-color:var(--fill);background-image:var(--dot),var(--dot),var(--dot);background-size:6px 6px;background-repeat:no-repeat;background-position:4px 5px,10px 5px,16px 5px;opacity:0;transition:transform .5s var(--spring),opacity .15s}
 [data-busy] .star-badge{opacity:1;animation:chatter 1.2s infinite}
@@ -40,24 +42,7 @@ html[data-ornaments="off"] .dock-path{display:none}
 .is-slim [data-busy] .star-badge{animation-name:chatter-slim}
 .is-slim :is([data-state="error"],[data-state="confused"]) .star-badge{width:14px;height:14px;margin-left:-7px;border-radius:50%;background-size:2px 5px,2px 2px;background-position:50% 3px,50% 9px}
 @keyframes chatter-slim{0%,75%,to{background-position:2px 4px,8px 4px,14px 4px}15%{background-position:2px 1px,8px 4px,14px 4px}35%{background-position:2px 4px,8px 1px,14px 4px}55%{background-position:2px 4px,8px 4px,14px 1px}}
-.group-chips,.work-chips{display:none}
-.group-chip,.work-chip{display:flex;align-items:center;gap:8px;max-width:100%;height:33px;padding:0 13px 0 7px;border-radius:12px;color:var(--name);font-size:var(--fs-sm);transition:color .2s}
-.work-chip{gap:9px;padding:0 12px 0 13px}
-:is(.group-chip,.work-chip):hover{background:color-mix(in oklab,var(--name) 11%,transparent)}
-.group-chip[aria-current]{background:color-mix(in oklab,var(--name) 15%,transparent);font-weight:600}
-.group-chip>span:last-child,.work-chip>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.work-chip[data-live="true"]{font-weight:600}
-.work-chip>small{flex:none;font-size:var(--fs-xs);font-weight:400;opacity:.82}
-.group-chip[data-coordinating="true"]>span:last-child:after{content:"…"}
-@media(min-width:1181px) and (min-height:601px){
-.sky-start,.sky-end{align-self:start;padding-top:5px}
-.group-chips,.work-chips{display:grid;grid-template-columns:minmax(0,1fr);width:min(270px,100%)}
-.group-chips{justify-items:start}
-.work-chips{justify-items:end}
-#work-count{display:none}
-body[data-active-page="chat"] .sky:has(.group-chip) .dock-path{--from:232px}
-body[data-active-page="chat"] .sky:has(.work-chip) .dock-path{--to:252px}
-}
+@media(min-width:1181px) and (min-height:601px){.sky-start,.sky-end{align-self:start;padding-top:5px}}
 @media(max-width:760px){
 :root{--dock:98px;--fade:-90px}
 .dock{grid-column:1/-1;grid-row:2}

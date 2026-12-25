@@ -83,7 +83,7 @@ BROWSER_SCRIPT = r"""
     const overviewSection = view.querySelector('#usage-overview');
     const sheetBox = document.querySelector('#thyca-page-host').getBoundingClientRect(), scrollBox = scroller.getBoundingClientRect();
     const box = el => { const rect = el.getBoundingClientRect(); return { left: rect.left, right: rect.right, top: rect.top, width: rect.width, height: rect.height }; };
-    const range = view.querySelector('.usage-range'), presets = view.querySelector('.range-presets'), overviewBox = box(overviewSection);
+    const range = view.querySelector('#usage-controls'), presets = view.querySelector('.range-presets'), overviewBox = box(overviewSection);
     const rangeChips = [...presets.children].map(box);
     return {
       viewport: innerWidth,
@@ -102,12 +102,13 @@ BROWSER_SCRIPT = r"""
       activePanel: activePanel?.id || null,
       costBotToggleHidden: view.querySelector('#cost-chart-mode').hidden,
       noAnalysisDrawer: !view.querySelector('#analysis-details') && !view.querySelector('#rows-bot') && !view.querySelector('#card-bot-cost'),
+      oldChromeAbsent: !view.querySelector('.usage-range') && !view.querySelector('#range-note') && !view.querySelector('#usage-scope'),
       headerControlsHidden: !range.getClientRects().length,
       rangeControlsVisible: rangeChips.length === 3 && rangeChips.every(chip => chip.width >= 44 && chip.height >= 40)
         && !view.querySelector('#range-custom-toggle') && !view.querySelector('#stat-grid'),
       filterBarRows: new Set([view.querySelector('#usage-view-tabs'), presets].map(el => Math.round(box(el).top))).size,
       rangeActionsFit: rangeChips.every(chip => chip.left >= overviewBox.left - 1 && chip.right <= overviewBox.right + 1),
-      rangeActionLayout: { overview: overviewBox, tabs: box(view.querySelector('#usage-view-tabs')), note: box(view.querySelector('#range-note')), presets: box(presets) },
+      rangeActionLayout: { overview: overviewBox, tabs: box(view.querySelector('#usage-view-tabs')), presets: box(presets) },
       detailVisible: show(view, '#turn-detail-view'),
       statValues: [
         view.querySelector('#usage-chart-total').textContent.trim(),
@@ -167,14 +168,14 @@ BROWSER_SCRIPT = r"""
       view.querySelector('#cost-chart-total').textContent.trim(),
     ];
     const total = payloads.stats.totals || {};
-    const costText = value => '$' + Number(value || 0).toFixed(value >= 1 ? 2 : value >= 0.01 ? 4 : 6);
+    const costText = value => { const n = Number(value); if (!n || value == null) return '$0'; if (n > 0 && n < 0.0001) return '< $0.0001'; return '$' + n.toFixed(n >= 1 ? 2 : 4); };
     if (statValues[0] !== Number(total.total_tokens || 0).toLocaleString('vi-VN') ||
         statValues[1] !== costText(total.cost_usd)) throw new Error('overview tab totals disagree with the exact stats API response: ' + JSON.stringify({ statValues, total }));
     const groupButton = [...view.querySelectorAll('#trace-conversations button[data-conv]')]
       .find(button => button.dataset.conv === 'group:' + groupId && button.dataset.turn === '0');
     // A group turn's API title is its group id, so the row reads as the
     // shared group label instead of the raw id.
-    const expectedTitle = groupTurn.title === groupId ? 'Hội thoại chung' : groupTurn.title;
+    const expectedTitle = groupTurn.title === groupId ? 'Nhóm chưa đặt tên' : groupTurn.title;
     if (!groupButton || !groupButton.textContent.includes(expectedTitle) ||
         !groupButton.textContent.includes(groupTurn.model) || !groupButton.textContent.includes(costText(groupTurn.cost_usd))) {
       throw new Error('canonical turn row disagrees with the exact list API response');
@@ -255,9 +256,12 @@ BROWSER_SCRIPT = r"""
     view.querySelector('#detail-back').click();
     await wait(() => detail.hidden && ThycaRouter.currentRoute().hash === '' && new URLSearchParams(ThycaRouter.currentRoute().search).get('bot') === 'coder', 'return to scoped Trace');
     if (document.querySelectorAll('#dock li').length !== 2 || document.querySelector('#dock [data-bot-id="coder"]').getAttribute('aria-current') !== 'true') throw new Error('the bar does not mark the filtered bot');
-    if (view.querySelector('#usage-scope button').textContent.trim().indexOf('Coder') < 0) throw new Error('the page does not name the filtered bot');
-    view.querySelector('#usage-scope button').click();
-    await wait(() => !new URLSearchParams(ThycaRouter.currentRoute().search).has('bot') && new URLSearchParams(ThycaRouter.currentRoute().search).get('view') === 'trace', 'scope chip clears bot');
+    if (view.querySelector('#usage-scope')) throw new Error('the page repeats the chosen bot in #usage-scope');
+    if (view.querySelector('#usage-controls').hidden || !view.querySelector('#usage-controls').textContent.includes('Token')) throw new Error('usage controls missing from overview: ' + JSON.stringify({ hidden: view.querySelector('#usage-controls')?.hidden, text: view.querySelector('#usage-controls')?.textContent }));
+    const dockBot = document.querySelector('#dock button[data-bot-id="coder"]');
+    if (!dockBot) throw new Error('bar bot button missing');
+    dockBot.click();
+    await wait(() => !new URLSearchParams(ThycaRouter.currentRoute().search).has('bot') && new URLSearchParams(ThycaRouter.currentRoute().search).get('view') === 'trace', 'bar bot click clears scope');
     if (document.querySelector('#dock [aria-current="true"]')) throw new Error('the bar still marks a bot after the filter was cleared');
     if (window.__sourceApiCalls.some(entry => entry.method !== 'GET')) throw new Error('read-only Usage E2E made a non-GET API call');
     if (document.querySelectorAll('iframe').length) throw new Error('SPA introduced an iframe');
@@ -416,7 +420,7 @@ def test_source_usage_detail_and_overview_are_canonical_read_only(tmp_path: Path
     assert result["scopedBot"] == "coder" and result["scopedSessions"] == 2
     assert result["scopedTraceDetail"] is True and result["scopedCostHidden"] is True
     assert result["requestsStackedByModel"] is True
-    assert result["overview"].get("noAnalysisDrawer") is True
+    assert result["overview"].get("noAnalysisDrawer") is True and result["overview"].get("oldChromeAbsent") is True
     assert all(call["method"] == "GET" for call in result["apiCalls"])
     assert artifact.exists()
 

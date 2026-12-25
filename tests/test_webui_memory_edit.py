@@ -28,8 +28,8 @@ Object.assign(globalThis, {
   save: () => ({ ok: true }),
   calls: { gets: [], posts: [], toasts: [], confirms: 0, routes: [] },
   scope: () => ({
-    scope: memState.scope, highlighted: ThycaRouter.highlighted, url: ctx.route.search,
-    chip: $('#memory-scope').textContent, clears: $('#memory-scope button')?.getAttribute('aria-label') ?? null,
+    scope: memState.scope, highlighted: ThycaRouter.highlighted,
+    highlightedBot: ThycaRouter.highlightedBot(), url: ctx.route.search,
   }),
   press: act => { $(`#memory-leaves [data-act="${act}"]`).click(); return tick(); },
   tab: filter => $(`#memory-stats [data-stat-filter="${filter}"]`).click(),
@@ -156,9 +156,13 @@ seen.toggled = scope();
 __controller.loadConversation('s9', 'researcher');
 await tick();
 seen.fromSession = scope();
-$('#memory-scope button').click();
+renderTeam();
+$('#team-bot-list .bot-card[data-bot-id="researcher"] .bot-select').click();
+const clearDispatch = ThycaRouter.dispatched.at(-1);
+__controller.selectBot(clearDispatch[1]);
 await tick();
 seen.cleared = scope();
+seen.clearDispatch = clearDispatch;
 return { ...seen, gets: calls.gets };
 """),
 
@@ -283,7 +287,8 @@ def test_stats_load_renders_tiles_leaves_and_global_scope(stats: dict) -> None:
     assert "Thói quen" in stats["leaves"]
     assert "· viết" not in stats["leaves"]
     assert stats["count"] == "1 lá"
-    assert stats["scope"] == {"scope": "", "highlighted": "", "url": "", "chip": "Cả đội", "clears": None}
+    assert 'id="memory-scope"' not in stats["page"]
+    assert stats["scope"] == {"scope": "", "highlighted": "", "highlightedBot": "", "url": ""}
     page = stats["page"]
     for dropped in ('id="memory-bot"', 'id="memory-use"', 'id="memory-reload"'):
         assert dropped not in page, dropped
@@ -304,12 +309,10 @@ def test_scope_echo_mismatch_rejected(scope: dict) -> None:
     assert scope["mismatch"]["leaves"] == ""
 
 
-def test_matching_scope_echo_names_the_bot_in_the_scope_button(scope: dict) -> None:
-    """A matching echo renders the scoped journal and the button beside the
-    title names the bot and takes the filter off."""
+def test_matching_scope_echo_highlights_the_bot(scope: dict) -> None:
+    """A matching echo renders the scoped journal and highlights that bot."""
     assert scope["scope"] == {
-        "scope": "coder", "highlighted": "coder", "url": "?bot=coder",
-        "chip": "Coder", "clears": "Bỏ lọc Coder, xem cả đội",
+        "scope": "coder", "highlighted": "coder", "highlightedBot": "coder", "url": "?bot=coder",
     }
     assert "không khớp" not in scope["status"]
     assert scope["count"] == "1 lá"
@@ -371,29 +374,26 @@ def test_update_failure_toasts_and_keeps_dialog_open(actions: dict) -> None:
 def test_scope_comes_from_cat_clicks_and_url(routing: dict) -> None:
     """Bot scope lives in the shared cats, not in a toolbar <select>:
     selectBot() toggles the filter + rewrites ?bot=, a session routes through
-    loadConversation(), and the button beside the title clears it. Each step
+    loadConversation(), and clicking the highlighted bot clears it. Each step
     keeps the highlighted cat in sync."""
-    team = {"scope": "", "highlighted": "", "url": "", "chip": "Cả đội", "clears": None}
+    team = {"scope": "", "highlighted": "", "highlightedBot": "", "url": ""}
     assert routing["scoped"] == {
-        "scope": "coder", "highlighted": "coder", "url": "?bot=coder",
-        "chip": "Coder", "clears": "Bỏ lọc Coder, xem cả đội",
+        "scope": "coder", "highlighted": "coder", "highlightedBot": "coder", "url": "?bot=coder",
     }
     assert routing["toggled"] == team
     assert routing["fromSession"] == {
-        "scope": "researcher", "highlighted": "researcher", "url": "?bot=researcher",
-        "chip": "Researcher", "clears": "Bỏ lọc Researcher, xem cả đội",
+        "scope": "researcher", "highlighted": "researcher", "highlightedBot": "researcher", "url": "?bot=researcher",
     }
+    assert routing["clearDispatch"] == ["selectBot", ""]
     assert routing["cleared"] == team
     assert routing["gets"].count("/api/memory/stats?bot_id=coder") == 1
     assert "/api/memory/stats?bot_id=researcher" in routing["gets"]
 
 
 def test_bot_deep_link_scopes_the_journal(deeplink: dict) -> None:
-    """?bot=<id> opens the journal already scoped: the highlighted cat and
-    the scope button both name the bot."""
+    """?bot=<id> opens the journal already scoped and highlights the cat."""
     assert deeplink["scope"] == {
-        "scope": "researcher", "highlighted": "researcher", "url": "?bot=researcher",
-        "chip": "Researcher", "clears": "Bỏ lọc Researcher, xem cả đội",
+        "scope": "researcher", "highlighted": "researcher", "highlightedBot": "researcher", "url": "?bot=researcher",
     }
     assert deeplink["gets"] == ["/api/memory/stats?bot_id=researcher"]
 
@@ -401,7 +401,7 @@ def test_bot_deep_link_scopes_the_journal(deeplink: dict) -> None:
 def test_stale_bot_deep_link_clears_after_boot(deeplink_stale: dict) -> None:
     """A ?bot=<id> naming a bot missing from the roster clears itself once
     the roster answers: the URL loses the param, the scope is the whole team."""
-    assert deeplink_stale["scope"] == {"scope": "", "highlighted": "", "url": "", "chip": "Cả đội", "clears": None}
+    assert deeplink_stale["scope"] == {"scope": "", "highlighted": "", "highlightedBot": "", "url": ""}
     assert deeplink_stale["routes"] == [{"search": ""}]
 
 

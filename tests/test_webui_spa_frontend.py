@@ -488,7 +488,7 @@ def test_root_spa_retains_all_workspaces_and_restores_history(
         contentWidth: inner.clientWidth, contentScrollWidth: inner.scrollWidth, overflows,
         menu: [menuRect.left, menuRect.right], nav: [navRect.left, navRect.right], activeLink: [linkRect.left, linkRect.right], activePage: activeLink.dataset.pageLink,
         route: ThycaRouter.currentRoute(), returnTo: history.state?.thycaReturn,
-        overviewVisible: !view.querySelector('#usage-overview').hidden, headerControlsHidden: !view.querySelector('.usage-range').getClientRects().length,
+        overviewVisible: !view.querySelector('#usage-overview').hidden, headerControlsHidden: !view.querySelector('#usage-controls').getClientRects().length,
         detailVisible: !view.querySelector('#turn-detail-view').hidden,
         statValues: [view.querySelector('#usage-chart-total').textContent.trim(), view.querySelector('#cost-chart-total').textContent.trim()],
         turnText: view.querySelector('#trace-conversations').textContent, detailText: view.querySelector('#detail-body').textContent,
@@ -724,8 +724,7 @@ def test_root_spa_retains_all_workspaces_and_restores_history(
         document.querySelector('#bot-coder .bot-select').click();
         await wait(() => new URLSearchParams(ThycaRouter.currentRoute().search).get('bot') === 'coder');
         if (onBar.getAttribute('aria-current') !== 'true') throw new Error(`${page} filter is not marked on the bar`);
-        if (page === 'dashboard') document.querySelector('#usage-scope button').click();
-        else onBar.click();
+        onBar.click();
         await wait(() => !new URLSearchParams(ThycaRouter.currentRoute().search).has('bot'));
         if (document.querySelectorAll('#team-bot-list .bot-card[data-selected="true"]').length) throw new Error(`${page} filter clear kept a selected bot`);
       }
@@ -825,7 +824,7 @@ def test_root_spa_retains_all_workspaces_and_restores_history(
     await wait(() => document.getElementById('file-USER.md')?.textContent.includes('Edited from SPA test'), 'canonical USER.md content refreshed');
     if (document.activeElement !== document.querySelector('[data-edit="USER.md"]')) throw new Error('canonical inline editor did not restore focus');
     await ThycaRouter.navigate('profile', { search: '?bot=coder' });
-    await wait(() => ThycaRouter.currentRoute().search === '?bot=coder' && !!document.querySelector('#bot-effective')?.textContent.includes('model-b'));
+    await wait(() => ThycaRouter.currentRoute().search === '?bot=coder' && !document.querySelector('#bot-effective') && !document.querySelector('#bot-provider-preview') && document.querySelector('#bot-model')?.value === 'model-b');
     await wait(() => document.querySelector('#bot-model')?.value === 'model-b');
     const stableApiBefore = (await fetch(window.__spaControlBase + '/state').then(response => response.json())).apiCounts;
     for (let cycle = 0; cycle < 2; cycle++) {

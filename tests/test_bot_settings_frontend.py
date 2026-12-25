@@ -186,7 +186,7 @@ def test_choosing_a_bot_shows_its_dossier_and_settings(node) -> None:
             noFooterShared: !tplHtml.includes('profile-shared'),
             cleanSaveDisabled: $('#save-bot-settings').disabled,
             cleanCancelHidden: $('#cancel-bot-settings').hidden,
-            effectiveHiddenOnExplicit: $('#bot-effective').hidden,
+            previewLineGone: !$('#bot-effective') && !$('#bot-provider-preview'),
         }};
     """, via="profile")
     assert out["replaced"] and out["replaced"][-1] == "/"
@@ -202,7 +202,7 @@ def test_choosing_a_bot_shows_its_dossier_and_settings(node) -> None:
     assert out["noFooterShared"] is True
     assert out["cleanSaveDisabled"] is True
     assert out["cleanCancelHidden"] is True
-    assert out["effectiveHiddenOnExplicit"] is True
+    assert out["previewLineGone"] is True
 
 
 def test_profile_deep_links_and_ghost(node) -> None:
@@ -357,7 +357,7 @@ def test_profile_bot_dossier_top_bar_navigates_shared_without_settings_button(no
         return {{ columns, form, actions, settingsButton, sharedOk, tabAfter: state.tab, actionsAfter: $$('#profile-actions button').length }};
     """, via="profile")
     assert out == {
-        "columns": 2, "form": True, "actions": ["Hồ sơ chung", "Biểu cảm"], "settingsButton": None,
+        "columns": 2, "form": True, "actions": ["Hồ sơ chung"], "settingsButton": None,
         "sharedOk": True, "tabAfter": "", "actionsAfter": 0,
     }
 
@@ -448,7 +448,8 @@ def test_profile_bot_settings_forms_are_isolated(node) -> None:
     """, via="profile")
     assert '<option value="m1" selected>' in out["coderFields"]
     assert '<option value="custom" selected>' in out["coderFields"]
-    assert "card-provider" in out["coderFields"]
+    assert '<option value>low (mặc định)</option>' in out["coderFields"]
+    assert "card-provider" not in out["coderFields"]
     assert '<option value="default" selected>' in out["thycaFields"]
     assert '<option value="m1" selected>' not in out["thycaFields"]
 
@@ -476,7 +477,8 @@ def test_profile_bot_save_posts_settings_only(node) -> None:
         $('#bot-model').onchange();
         const dirtyEnabled = !$('#save-bot-settings').disabled;
         const dirtyCancelVisible = !$('#cancel-bot-settings').hidden;
-        const effectiveShownOnDefault = !$('#bot-effective').hidden;
+        const defaultThinkingLabel = $('#bot-thinking option[value=""]').textContent;
+        const previewLineGone = !$('#bot-effective') && !$('#bot-provider-preview');
         $('#cancel-bot-settings').onclick();
         const afterCancelModel = $('#bot-model').value;
         const afterCancelDisabled = $('#save-bot-settings').disabled;
@@ -492,7 +494,7 @@ def test_profile_bot_save_posts_settings_only(node) -> None:
             savedEvents,
             liveModel: getBot('coder').model,
             hint: $('#bot-settings-hint').textContent,
-            cleanDisabled, dirtyEnabled, dirtyCancelVisible, effectiveShownOnDefault,
+            cleanDisabled, dirtyEnabled, dirtyCancelVisible, defaultThinkingLabel, previewLineGone,
             afterCancelModel, afterCancelDisabled,
             disabledAfterSave: $('#save-bot-settings').disabled,
             cancelHiddenAfterSave: $('#cancel-bot-settings').hidden,
@@ -504,33 +506,57 @@ def test_profile_bot_save_posts_settings_only(node) -> None:
     }]
     assert out["configPosts"] == []
     assert out["cleanDisabled"] is True and out["dirtyEnabled"] is True and out["dirtyCancelVisible"] is True
-    assert out["effectiveShownOnDefault"] is True
+    assert out["defaultThinkingLabel"] == "high (mặc định)"
+    assert out["previewLineGone"] is True
     assert out["afterCancelModel"] == "m1" and out["afterCancelDisabled"] is True
     assert out["hint"] == "Đã lưu." and out["disabledAfterSave"] is True and out["cancelHiddenAfterSave"] is True
     assert out["liveModel"] == {"id": "default", "thinking": "low"}
     assert out["savedEvents"] and out["savedEvents"][0]["botId"] == "coder"
 
 
-def test_profile_bot_provider_preview_and_default_routing(node) -> None:
-    """Changing #bot-model updates #bot-provider-preview (draft vs saved) and
-    #bot-thinking choices; default inheritance routes via defaultModel's provider."""
+def test_profile_default_labels_follow_model_and_default_thinking(node) -> None:
+    """H1: no preview line; #bot-model first option and #bot-thinking empty option
+    show the inherited model and thinking level as (mặc định), following the model chosen."""
     out = _run(node, f"""
-        const SETTINGS = {_SETTINGS};
+        const SETTINGS = {{
+            '/api/bots/thyca/settings': {{ bot_id: 'thyca', model: {{ id: 'default', thinking: null }},
+                effective: {{ model: 'm2', provider: 'default', thinking: 'high' }} }},
+            '/api/bots/coder/settings': {{ bot_id: 'coder', model: {{ id: 'default', thinking: null }},
+                effective: {{ model: 'm2', provider: 'default', thinking: 'high' }} }},
+        }};
         {_mock_fetch(_ROSTER, _CONFIG)}
-        globalThis.location.search = '?bot=thyca';
+        globalThis.location.search = '?bot=coder';
         globalThis.location.pathname = '/ui/profile/index.html';
         await tick(); await boot(); await tick(30);
-        const before = $('#bot-provider-preview').textContent;
+        const modelOpts = () => [...$('#bot-model').children].map(o => ({{ value: o.value, text: o.textContent, selected: o.selected }}));
+        const thinkingLabel = () => $('#bot-thinking option[value=""]').textContent;
+        const initialModelLabel = modelOpts()[0].text;
+        const initialThinkingLabel = thinkingLabel();
         $('#bot-model').value = 'm1';
         $('#bot-model').onchange();
-        await tick();
-        const after = $('#bot-provider-preview').textContent;
+        const m1ThinkingLabel = thinkingLabel();
         const effortOpts = [...$('#bot-thinking').children].map(o => o.value);
-        return {{ before, after, effortOpts }};
+        $('#bot-thinking').value = '';
+        $('#bot-thinking').onchange();
+        const saveEnabled = !$('#save-bot-settings').disabled;
+        await submitBotSettings();
+        await tick(30);
+        return {{
+            initialModelLabel, initialThinkingLabel, m1ThinkingLabel, effortOpts, saveEnabled,
+            posted: window.__posted || [],
+            noPreview: !$('#bot-provider-preview') && !$('#bot-effective'),
+        }};
     """, via="profile")
-    assert "default" in out["before"] and "chưa lưu" not in out["before"]
-    assert "card-provider" in out["after"] and "chưa lưu" in out["after"]
+    assert out["initialModelLabel"] == "m2 (mặc định)"
+    assert out["initialThinkingLabel"] == "high (mặc định)"
+    assert out["m1ThinkingLabel"] == "low (mặc định)"
     assert out["effortOpts"] == ["", "low", "custom"]
+    assert out["saveEnabled"] is True
+    assert out["posted"][-1] == {
+        "url": "/api/bots/coder/settings",
+        "body": {"model": {"id": "m1", "thinking": None}},
+    }
+    assert out["noPreview"] is True
 
     out2 = _run(node, """
         const SETTINGS = {};
@@ -539,12 +565,11 @@ def test_profile_bot_provider_preview_and_default_routing(node) -> None:
         globalThis.location.pathname = '/ui/profile/index.html';
         await tick(); await boot(); await tick(30);
         return {{ fields: $('#bot-settings-fields').innerHTML,
-                 preview: $('#bot-provider-preview').textContent }};
+                 modelLabel: $('#bot-model option[value="default"]').textContent }};
     """.format(_SETTINGS, _mock_fetch(_ROSTER, _CONFIG.replace(
-        "defaultModel: 'm2'", "defaultModel: 'm1'"))), via="profile")
-    assert "Theo mặc định chung (m1)" in out2["fields"]
-    assert "card-provider" in out2["preview"] and " (dự kiến" not in out2["preview"]
-
+        "defaultModel: 'm2'", "defaultModel: ''"))), via="profile")
+    assert out2["modelLabel"] == "Mặc định"
+    assert "Theo mặc định chung" not in out2["fields"]
 
 def test_profile_bot_unknown_model_and_xss_safe_label(node) -> None:
     """A saved model missing from catalog stays selected with an honest notice
@@ -564,7 +589,8 @@ def test_profile_bot_unknown_model_and_xss_safe_label(node) -> None:
         return {{
             fields, injected: $$('#bot-settings-fields img').length,
             saveDisabled: $('#save-bot-settings').disabled,
-            preview: $('#bot-provider-preview').textContent,
+            firstModelOption: $('#bot-model option[value="default"]').textContent,
+            previewGone: !$('#bot-provider-preview') && !$('#bot-effective'),
         }};
     """, via="profile")
     assert '<option value="retired-model" selected>' in out["fields"]
@@ -573,7 +599,8 @@ def test_profile_bot_unknown_model_and_xss_safe_label(node) -> None:
     assert out["injected"] == 0
     assert "&lt;img src=x onerror=1&gt;" in out["fields"]
     assert out["saveDisabled"] is True
-    assert out["preview"] == "Provider: — (model không còn trong danh mục)"
+    assert out["firstModelOption"] == "<img src=x onerror=1> (mặc định)"
+    assert out["previewGone"] is True
 
 
 def test_profile_bot_advanced_limits_default_collapsed_validation_and_reset(node) -> None:
@@ -810,8 +837,8 @@ def test_profile_inherited_thinking_hint_clear_and_open_sections_reset(node) -> 
         await tick(); await boot(); await tick(30);
         $('#bot-thinking').value = '';
         $('#bot-thinking').onchange();
-        const inheritedEff = $('#bot-effective').textContent;
-        const inheritedHidden = $('#bot-effective').hidden;
+        const inheritedThinkingLabel = $('#bot-thinking option[value=""]').textContent;
+        const previewLineGone = !$('#bot-effective') && !$('#bot-provider-preview');
         await submitBotSettings();
         const saveFailHint = $('#bot-settings-hint').textContent;
         const saveRetryEnabled = !$('#save-bot-settings').disabled;
@@ -837,16 +864,156 @@ def test_profile_inherited_thinking_hint_clear_and_open_sections_reset(node) -> 
         await submitEdit({{ preventDefault() {{}} }});
         const openAfterFullSave = state.openSections.size;
         return {{
-            inheritedEff, inheritedHidden, saveFailHint, saveRetryEnabled,
+            inheritedThinkingLabel, previewLineGone, saveFailHint, saveRetryEnabled,
             hintAfterNextEdit, errHint, hintAfterRevert,
             openAfterShared, openAfterFullSave,
         }};
     """, via="profile")
-    assert out["inheritedHidden"] is False
-    assert out["inheritedEff"] == "Đang dùng: m1 · low"
+    assert out["inheritedThinkingLabel"] == "low (mặc định)"
+    assert out["previewLineGone"] is True
     assert "Không lưu được:" in out["saveFailHint"] and "server busy" in out["saveFailHint"]
     assert out["saveRetryEnabled"] is True
     assert out["hintAfterNextEdit"] == "Chưa lưu"
     assert "32000" in out["errHint"]
     assert out["hintAfterRevert"] == ""
     assert out["openAfterShared"] == 0 and out["openAfterFullSave"] == 0
+
+
+def test_profile_expression_click_plays_face_on_big_character(node) -> None:
+    """H3: clicking an expression tile plays that expression on the big portrait cat."""
+    out = _run(node, f"""
+        const SETTINGS = {_SETTINGS};
+        {_mock_fetch(_ROSTER, _CONFIG)}
+        globalThis.location.search = '?bot=coder';
+        globalThis.location.pathname = '/ui/profile/index.html';
+        await tick(); await boot(); await tick(30);
+        const portrait = () => document.querySelector('.profile-portrait planet-cat');
+        const beforeExpression = portrait().dataset.expression;
+        const beforeStill = portrait().dataset.still;
+        const tile = document.querySelector('#profile-faces [data-face="love"]');
+        tile.click();
+        await tick();
+        const playing = {{
+            expression: portrait().dataset.expression,
+            pressed: tile.getAttribute('aria-pressed'),
+            tiles: document.querySelectorAll('#profile-faces .expression-tile').length,
+            faces: $$('#profile-faces .expression-tile').map(t => t.dataset.face),
+            studioInsideCard: Boolean(tile.closest('.profile-faces')?.querySelector('#open-studio')),
+        }};
+        tile.click();
+        await tick();
+        const afterSecondClick = {{
+            pressed: tile.getAttribute('aria-pressed'),
+            expression: portrait().dataset.expression,
+        }};
+        return {{ beforeExpression, beforeStill, playing, afterSecondClick }};
+    """, via="profile")
+    assert out["beforeStill"] == "false"
+    assert out["playing"]["tiles"] == len(
+        ["idle", "waiting", "thinking", "writing", "working", "done", "error", "offline",
+         "mention", "confused", "group", "love", "cold", "scared", "angry", "dizzy", "yawn"]
+    )
+    assert "love" in out["playing"]["faces"]
+    assert out["playing"]["expression"] == "love"
+    assert out["playing"]["pressed"] == "true"
+    assert out["playing"]["studioInsideCard"] is True
+    assert out["afterSecondClick"] == {"pressed": "false", "expression": out["beforeExpression"]}
+
+
+def test_profile_access_fold_has_no_forms_and_delete_revoke_ask_server(node) -> None:
+    """H2: #bot-access lists keys, shares and MCP without add/edit forms or secret fields;
+    delete and revoke confirm and call the server APIs."""
+    out = _run(node, f"""
+        const SETTINGS = {_SETTINGS};
+        const calls = [];
+        let keys = {{
+            owned: [{{ key_id: 'own_key', label: 'Own', handle: '{{{{key:own_key}}}}', targets: ['tool:web_fetch'], grants: [{{ grantee_bot_id: 'thyca', targets: ['tool:web_fetch'] }}] }}],
+            shared: [{{ key_id: 'shared_key', owner_bot_id: 'thyca', label: 'Shared', handle: '{{{{key:thyca/shared_key}}}}', targets: ['tool:web_fetch'] }}],
+        }};
+        let mcp = {{ mcpServers: {{ 'mcp-one': {{ command: 'python3', args: ['-m', 'fake'] }} }}, statuses: {{}} }};
+        installFetch((url, opts = {{}}) => {{
+            calls.push([String(url), opts.method || 'GET', opts.body || null]);
+            if (url === '/api/bots') return {{ bots: {_ROSTER} }};
+            if (url === '/api/conversations') return {{ conversations: [] }};
+            if (url === '/api/config/status') return {{ ready: true, version: 'x' }};
+            if (url === '/api/config') return {_CONFIG};
+            if (url === '/api/memory/stats') return {{ files: [{{ name: 'USER.md', content: 'u' }}] }};
+            if (url.endsWith('/settings')) return SETTINGS[url];
+            if (url === '/api/bots/coder/keys' && !opts.method) return keys;
+            if (url === '/api/bots/coder/mcp' && !opts.method) return mcp;
+            if (url === '/api/bots/coder/keys/own_key/grants/thyca' && opts.method === 'DELETE') {{
+                keys.owned[0].grants = [];
+                return {{ ok: true }};
+            }}
+            if (url === '/api/bots/coder/keys/own_key' && opts.method === 'DELETE') {{
+                keys.owned = [];
+                return {{ ok: true }};
+            }}
+            if (url === '/api/bots/coder/mcp' && opts.method === 'POST') {{
+                mcp = {{ mcpServers: JSON.parse(opts.body).mcpServers, statuses: {{}} }};
+                return mcp;
+            }}
+            return {{}};
+        }});
+        globalThis.location.search = '?bot=coder';
+        globalThis.location.pathname = '/ui/profile/index.html';
+        await tick(); await boot(); await tick(30);
+        const panel = $('#bot-access');
+        panel.open = true;
+        const initial = {{
+            present: Boolean(panel),
+            hidden: panel.hidden,
+            count: $('#bot-access-count').textContent,
+            text: $('#bot-access-body').textContent,
+            secretInputs: $$('#profile-root input[type="password"], #bot-access input, #bot-access textarea, #bot-access select').length,
+            addForms: Boolean($('#bot-add-key-form') || $('#bot-add-mcp-form') || $('[data-bot-share-form]') || $('#bot-key-val')),
+            sharedHasDelete: Boolean($('#bot-access [data-delete-key="shared_key"]')),
+            openStudioInTopBar: Boolean($('#profile-actions #open-studio')),
+        }};
+        const confirmMessages = [];
+        globalThis.confirm = msg => {{ confirmMessages.push(msg); return false; }};
+        $('#bot-access [data-delete-key="own_key"]').click();
+        await tick(20);
+        const afterDeclineDelete = {{
+            stillListed: $('#bot-access-body').textContent.includes('own_key'),
+            serverWrites: calls.filter(c => c[1] !== 'GET').length,
+        }};
+        globalThis.confirm = msg => {{ confirmMessages.push(msg); return true; }};
+        $('#bot-access [data-revoke-grant]').click();
+        await tick(30);
+        const afterRevoke = {{
+            revokeBtnGone: !$('#bot-access [data-revoke-grant]'),
+            count: $('#bot-access-count').textContent,
+        }};
+        $('#bot-access [data-delete-key="own_key"]').click();
+        await tick(30);
+        $('#bot-access [data-delete-mcp="mcp-one"]').click();
+        await tick(30);
+        const afterDeletes = {{
+            text: $('#bot-access-body').textContent,
+            count: $('#bot-access-count').textContent,
+            panelHidden: $('#bot-access').hidden,
+        }};
+        return {{
+            initial, confirmMessages, afterDeclineDelete, afterRevoke, afterDeletes,
+            writes: calls.filter(c => c[1] !== 'GET'),
+        }};
+    """, via="profile")
+    assert out["initial"]["present"] is True and out["initial"]["hidden"] is False
+    assert out["initial"]["count"] == "2 khóa · 1 MCP"
+    assert "own_key" in out["initial"]["text"] and "shared_key" in out["initial"]["text"]
+    assert "mcp-one" in out["initial"]["text"]
+    assert out["initial"]["secretInputs"] == 0 and out["initial"]["addForms"] is False
+    assert out["initial"]["sharedHasDelete"] is False
+    assert out["initial"]["openStudioInTopBar"] is False
+    assert out["afterDeclineDelete"] == {"stillListed": True, "serverWrites": 0}
+    assert len(out["confirmMessages"]) == 2 and "own_key" in out["confirmMessages"][0]
+    assert out["afterRevoke"] == {"revokeBtnGone": True, "count": "2 khóa · 1 MCP"}
+    assert "shared_key" in out["afterDeletes"]["text"] and "own_key" not in out["afterDeletes"]["text"]
+    assert "mcp-one" not in out["afterDeletes"]["text"]
+    assert out["afterDeletes"]["count"] == "1 khóa" and out["afterDeletes"]["panelHidden"] is False
+    assert out["writes"] == [
+        ["/api/bots/coder/keys/own_key/grants/thyca", "DELETE", None],
+        ["/api/bots/coder/keys/own_key", "DELETE", None],
+        ["/api/bots/coder/mcp", "POST", "{\"mcpServers\":{}}"],
+    ]

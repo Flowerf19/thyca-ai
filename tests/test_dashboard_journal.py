@@ -98,7 +98,8 @@ def test_page_markup_covers_every_region() -> None:
     js_src = DASH_JS.read_text(encoding="utf-8")
     src = js_src + "\n" + (WEBUI / "chat" / "index.html").read_text(encoding="utf-8")
     for needle in (
-        'id="range-note"',
+        'id="usage-controls"',
+        'data-usage-view="usage"', 'data-usage-view="cost"', 'data-usage-view="trace"',
         'data-preset="1"', 'data-preset="7"', 'data-preset="30"',
         'id="usage-chart-mode"', 'value="tokens:parts"', 'value="tokens:model"',
         'value="tokens:bot"', 'value="requests:model"', 'value="requests:bot"',
@@ -125,6 +126,8 @@ def test_page_markup_covers_every_region() -> None:
         'id="rows-model-cost"', 'id="chart-hour"',
         'id="usage-metric-toggle"', 'id="usage-group-toggle"', 'id="cost-group-toggle"',
         'usage-overview-scope',
+        'id="range-note"', 'class="usage-range"', 'id="usage-scope"',
+        'legend-swatch',
     ):
         assert removed not in src, removed
     assert re.search(
@@ -156,7 +159,7 @@ def test_boot_fetches_stats_and_first_page_for_last_7_days(node: str) -> None:
         "const calls = [...asked];\n"
         "setUsageGroup('bot');\n"
         "return { calls, from: rangeFrom, to: rangeTo,"
-        " note: $('#range-note').textContent,"
+        " rangeNote: $('#range-note') !== null, hasControls: !!$('#usage-controls'),"
         " botLegend: $('#usage-chart-legend').innerHTML };",
         setup="team = [{ id: 'coder', name: 'Coder' }];\n"
         f"answer = url => (url.includes('stats') ? {json.dumps(stats)} : {{ traces: [], total: 0 }});",
@@ -170,7 +173,7 @@ def test_boot_fetches_stats_and_first_page_for_last_7_days(node: str) -> None:
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", out["from"])
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", out["to"])
     assert out["from"] <= out["to"]
-    assert out["note"].startswith("Kỳ ")
+    assert out["rangeNote"] is False and out["hasControls"] is True
     assert 'data-bot-id="coder"' in out["botLegend"] and ">Coder</span>" in out["botLegend"]
     assert "Chưa gắn bot" not in out["botLegend"]
 
@@ -351,7 +354,7 @@ def test_trace_row_avoids_duplicate_dm_name_and_hides_zero_tools(node: str) -> N
     assert 'class="tl-turn-title"' not in zero_html
     assert "<b>march7th</b>" in zero_html and "Chat riêng" in zero_html
     assert "1 lần gọi" in zero_html and "tool" not in zero_html
-    assert "2 lần gọi · 1 tool" in tool_html
+    assert "2 lần gọi · 1 công cụ" in tool_html
 
 
 def test_status_chip_maps_the_four_statuses(node: str) -> None:
@@ -481,8 +484,8 @@ def test_formatters_vi_vn_and_edges(node: str) -> None:
         "  relTime('nope')] }",
     )
     assert out["ints"] == ["1.200.000", "70.607.522", "0", "—", "—"]
-    assert out["cost"] == ["$0.0123", "$0.001234", "$0.000000", "$0.5000",
-                            "$12.35", "$2.00", "$0.000001",
+    assert out["cost"] == ["$0.0123", "$0.0012", "$0", "$0.5000",
+                            "$12.35", "$2.00", "< $0.0001",
                             "—", "—", "—", "—"]
     assert out["share"] == ["25%", "7,5%", "0%"]
     assert out["durs"] == ["999 ms", "1 giây", "1,5 giây",

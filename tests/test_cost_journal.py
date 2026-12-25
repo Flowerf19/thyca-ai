@@ -72,25 +72,34 @@ def test_tab_headers_carry_own_token_cost_and_trace_totals(node: str) -> None:
     assert 'id="usage-output-total">15</strong>' in out["legend"]
     assert out["costTotal"] == "$0.0300"
     assert out["costCoverageHidden"] is True and out["costCoverage"] == ""
-    assert out["traceSummary"] == "4 lượt · ~1,2 giây"
+    assert out["traceSummary"] == "4 lượt · khoảng 1,2 giây mỗi lượt"
     assert "3,4 giây" in out["traceTitle"]
 
 
 def test_cost_card_without_any_priced_turn(node: str) -> None:
     """cost_usd == null means no turn recorded a price: the Cost tab header
-    shows an em dash + explicit 'Chưa có giá', never $0."""
+    shows an em dash + explicit 'Chưa có giá', never $0, and the empty period
+    offers a button to enter model prices."""
     out = _eval_dash(
         node,
-        "renderStats({ totals: { requests: 3, cost_usd: null,"
-        " latency_ms_p50: null, latency_ms_p90: null } });\n"
+        "statsData = { totals: { requests: 3, cost_usd: null, turns: 3 }, by_model: [], by_day: [{ day: '2026-09-20', requests: 3, cost_usd: null }] };\n"
+        "setCostGroup('model'); renderStats(statsData);\n"
+        "const html = $('#chart-cost').innerHTML;\n"
+        "const btn = $('#chart-cost [data-open-prices]');\n"
+        "btn?.click();\n"
         "return {"
         " total: $('#cost-chart-total').textContent,"
         " coverage: $('#cost-coverage').textContent,"
-        " hidden: $('#cost-coverage').hidden };",
+        " hidden: $('#cost-coverage').hidden,"
+        " hasNote: html.includes('Kỳ này chưa có chi phí.'),"
+        " hasButton: !!btn,"
+        " navigated: routes.at(-1) || null };",
     )
     assert out["total"] == "—"
     assert out["coverage"] == "Chưa có giá" and out["hidden"] is False
     assert "$0" not in out["total"]
+    assert out["hasNote"] and out["hasButton"]
+    assert out["navigated"] and out["navigated"]["page"] == "provider"
 
 
 def test_multi_model_turn_tokens_split_not_double_counted(node: str) -> None:

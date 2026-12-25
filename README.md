@@ -13,12 +13,12 @@ https://github.com/user-attachments/assets/091a6c1b-6d43-46ff-a8f1-ea4e18052258
 ## What you can do
 
 - **Chat with a Solar System team (up to 9 bots + Thyca).** Thyca is the Sun and up to 9 child bots take the 9 planets (`mercury`..`pluto`): light 2.5D cat characters with rings, moons, moods, and little scenes they play when idle. The whole team stands on one bar on top of every page. Click a bot to talk to it, or `@mention` it in the composer: it grows, the others look at it, and the page wears its colour. Bots that talk to each other look at each other, and the exchange modal shows the 3 most recent messages.
-- **Talk to several bots at once.** In a group conversation the members stand out on the bar and whoever speaks is the biggest; a bot is in one place at a time. Groups can be named, pinned, and opened from the same team panel as bots.
-- **See what a bot has on its plate.** Opposite the team button, the `Việc` button lists the open tasks of the bot you are talking to, its schedule with the next run, and what it finished lately.
+- **Talk to several bots at once.** In a group conversation the members stand out on the bar and whoever speaks is the biggest; a bot is in one place at a time. Every group has a name and stays until you delete it; on a computer the groups stand beside the chat, and the team panel shows them next to the bots.
+- **See what a bot has on its plate.** Beside the chat stand the open tasks of the bot you are talking to, its schedule with the next run, and what it finished lately. Mark a task done, drop it, or open it again yourself. On a phone the `Việc` button opens the same list.
 - **Encrypted Vault, Key Box & 1-click per-bot MCP.** Secrets live in an encrypted local SQLite vault (`secrets.db`) unlocked at startup. Bots request keys via DM Key Box cards, share use-only grants, and attach isolated per-bot MCP servers via 1-click `mcp_approval` DM cards (`propose_mcp`, `list_mcp`) that automatically bundle missing key shares.
-- **Give each bot its own model, limits & planet.** Choose a per-bot model, reasoning level, advanced runtime limits (`loopMax`, `hotTailKB`, `contextTokens`, `softTimeoutS`), keys/MCP servers, and change its planet, ring, and moons in Planet Studio from Profile.
+- **Give each bot its own model, limits & planet.** Choose a per-bot model, reasoning level, advanced runtime limits (`loopMax`, `hotTailKB`, `contextTokens`, `softTimeoutS`), review or remove the keys and MCP servers it holds, try its expressions, and change its planet, ring, and moons in Planet Studio from Profile.
 - **Let Thyca remember.** Bots write memories when asked (`memory_note`, `memory_task`) or during context compaction to a daily journal you can browse, search, and filter on the Journal screen.
-- **Multi-provider & full trace visibility.** Connect OpenAI Chat/Responses, Anthropic Messages, or Google Gemini on the Provider screen, and inspect token usage, cost, latency, and per-turn tool traces on the Usage screen.
+- **Multi-provider & full trace visibility.** Connect OpenAI Chat/Responses, Anthropic Messages, or Google Gemini on the Provider screen, and inspect token usage, cost, latency, and per-turn tool traces on the full-width Usage screen.
 
 ## Quick start
 

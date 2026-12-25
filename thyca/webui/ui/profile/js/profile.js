@@ -51,7 +51,8 @@ let botLimitDefs = BOT_LIMIT_DEFS.map(item => ({ ...item }));
 let botCatalogSeq = 0;
 let botCatalogDirty = false;
 const botCfg = { bot: '', settings: null, seq: 0, loading: false, savingFor: null, error: '' };
-const botVault = { bot: '', keys: null, mcp: null, seq: 0, loading: false, error: '', openKeys: false, openMcp: false, shareTargetKey: '' };
+const FACE_MS = 5000;
+const botVault = { bot: '', keys: null, mcp: null, seq: 0, loading: false, error: '', open: false };
 let botLoadedCfg = null;
 const botDrafts = new Map();
 
@@ -126,7 +127,7 @@ function botModelIds() {
 
 function botModelLabel(id) {
   const def = botCatalog?.defaultModel || '';
-  return id === 'default' ? `Theo mặc định chung${def ? ' (' + def + ')' : ''}` : id;
+  return id === 'default' ? (def ? `${def} (mặc định)` : 'Mặc định') : id;
 }
 
 function botEffortChoices(modelId) {
@@ -252,29 +253,9 @@ function botInheritedThinking(modelId, effective) {
   return '';
 }
 
-function paintBotProviderPreview() {
-  const sel = $('#bot-model'), thinkSel = $('#bot-thinking'), preview = $('#bot-provider-preview'), effEl = $('#bot-effective');
-  if (!sel || !preview || !botCatalog) return;
-  const selVal = sel.value || 'default';
-  const thinkVal = thinkSel ? thinkSel.value : '';
-  if (effEl) {
-    const eff = botCfg.settings?.effective || {};
-    const inherited = selVal === 'default' || !thinkVal;
-    const effModel = selVal === 'default' ? (botCatalog.defaultModel || eff.model || '') : selVal;
-    const effThinking = thinkVal || botInheritedThinking(selVal, eff);
-    const text = effModel ? `Đang dùng: ${effModel}${effThinking ? ` · ${effThinking}` : ''}` : '';
-    effEl.hidden = !inherited || !text || !botModelKnown(selVal);
-    effEl.textContent = text;
-  }
-  if (!botModelKnown(selVal)) {
-    preview.textContent = 'Provider: — (model không còn trong danh mục)';
-    return;
-  }
-  const draftPid = botDraftProviderId(selVal);
-  const savedPid = botCfg.settings?.effective?.provider || '';
-  preview.textContent = draftPid
-    ? (draftPid === savedPid ? `Provider: ${draftPid}` : `Provider: ${draftPid} (dự kiến — chưa lưu)`)
-    : 'Provider: —';
+function botThinkingLabel(modelId, effective) {
+  const inherited = botInheritedThinking(modelId, effective);
+  return inherited ? `${inherited} (mặc định)` : 'Mặc định';
 }
 
 function syncBotLimitsChrome() {
@@ -294,16 +275,6 @@ function botFieldsHtml(modelId, thinking, effective, limitValues, advOpen) {
   const known = botModelKnown(modelId);
   const list = known ? ids : [...ids, modelId];
   const choices = botEffortChoices(modelId === 'default' ? def : modelId);
-  const effModel = modelId === 'default' ? (def || (effective && effective.model) || '') : modelId;
-  const effThinking = thinking || botInheritedThinking(modelId, effective);
-  const showEffective = known && (modelId === 'default' || !thinking) && Boolean(effModel);
-  const effectiveText = effModel ? `Đang dùng: ${effModel}${effThinking ? ` · ${effThinking}` : ''}` : '';
-  const initProvider = known
-    ? (botDraftProviderId(modelId) || (effective && effective.provider) || '')
-    : '';
-  const initProviderLine = !known
-    ? 'Provider: — (model không còn trong danh mục)'
-    : (initProvider ? `Provider: ${initProvider}` : 'Provider: —');
   const custom = hasCustomBotLimits(limitValues);
   const limitsHtml = botLimitDefs.map(item => {
     const val = limitValues?.[item.key] ?? '';
@@ -314,12 +285,8 @@ function botFieldsHtml(modelId, thinking, effective, limitValues, advOpen) {
     <label class="field" for="bot-model"><span>Model</span>
      <select id="bot-model">${list.map(id => `<option value="${escapeHTML(id)}"${id === modelId ? ' selected' : ''}>${escapeHTML(botModelLabel(id) + (!known && id === modelId ? ' (không còn trong danh mục)' : ''))}</option>`).join('')}</select></label>
     <label class="field" for="bot-thinking"><span>Mức suy luận</span>
-     <select id="bot-thinking"><option value="">Theo model/provider</option>${choices.map(c => `<option value="${escapeHTML(c)}"${String(thinking) === String(c) ? ' selected' : ''}>${escapeHTML(c)}</option>`).join('')}</select></label>
+     <select id="bot-thinking"><option value="">${escapeHTML(botThinkingLabel(modelId, effective))}</option>${choices.map(c => `<option value="${escapeHTML(c)}"${String(thinking) === String(c) ? ' selected' : ''}>${escapeHTML(c)}</option>`).join('')}</select></label>
    <p class="field-hint" id="bot-model-notice"${known ? ' hidden' : ''}>${known ? '' : 'Model đã lưu không còn trong danh mục — chọn model khác rồi lưu.'}</p>
-   <div class="bot-model-meta">
-    <span id="bot-provider-preview">${escapeHTML(initProviderLine)}</span>
-    <span id="bot-effective"${showEffective ? '' : ' hidden'}>${escapeHTML(effectiveText)}</span>
-   </div>
    <details class="fold" id="bot-advanced"${advOpen ? ' open' : ''}>
     <summary>${icon('chevron')}<span class="fold-title">Nâng cao</span><span class="tag" id="bot-limits-badge" data-custom="${custom}">${custom ? 'Tự cấu hình' : 'Mặc định'}</span></summary>
     <div class="fold-body">
@@ -351,16 +318,14 @@ function bindBotSettingsControls() {
     const keep = next.value;
     const list = botEffortChoices(modelSel.value === 'default' ? def : modelSel.value);
     next.replaceChildren(
-      Object.assign(document.createElement('option'), { value: '', textContent: 'Theo model/provider' }),
+      Object.assign(document.createElement('option'), { value: '', textContent: botThinkingLabel(modelSel.value, botCfg.settings?.effective) }),
       ...list.map(c => Object.assign(document.createElement('option'), { value: c, textContent: c })),
     );
     next.value = list.includes(keep) ? keep : '';
-    paintBotProviderPreview();
     updateBotSave({ clearError: true });
   };
   if (thinkSel) {
     thinkSel.onchange = () => {
-      paintBotProviderPreview();
       updateBotSave({ clearError: true });
     };
   }
@@ -380,7 +345,6 @@ function bindBotSettingsControls() {
     };
   }
   syncBotLimitsChrome();
-  paintBotProviderPreview();
   updateBotSave();
 }
 
@@ -867,10 +831,6 @@ function botFacts(b) {
   ].filter(Boolean);
 }
 
-function parseProfileTargets(raw) {
-  return String(raw || '').split(/[\s,]+/).map(s => s.trim()).filter(Boolean);
-}
-
 function mcpStatusLabel(st) {
   if (!st) return { text: 'Chưa khởi động', cls: '' };
   if (st.live) return { text: `Đang chạy (${st.toolCount || 0} tool)`, cls: 'is-ok' };
@@ -879,127 +839,45 @@ function mcpStatusLabel(st) {
   return { text: st.status || 'Lỗi', cls: 'is-danger' };
 }
 
-function renderBotKeysBody(botId) {
-  const host = $('#bot-keys-body');
-  const countEl = $('#bot-keys-count');
-  if (!host) return;
-  const data = botVault.bot === botId ? botVault.keys : null;
-  if (!data) {
-    if (countEl) countEl.textContent = '';
-    host.innerHTML = botVault.error
-      ? `<p class="page-muted">${escapeHTML(botVault.error)}</p>`
-      : '<p class="page-muted">Đang tải danh sách chìa khóa…</p>';
-    return;
-  }
-  const owned = Array.isArray(data.owned) ? data.owned : [];
-  const shared = Array.isArray(data.shared) ? data.shared : [];
-  if (countEl) countEl.textContent = `${owned.length} sở hữu · ${shared.length} được chia sẻ`;
-  const peerBots = bots.filter(item => item.id !== botId);
-  const ownedHtml = owned.length
-    ? owned.map(item => {
-        const grants = Array.isArray(item.grants) ? item.grants : [];
-        const grantsHtml = grants.length
-          ? `<ul class="bot-grant-list">${grants.map(g => `<li><span>Chia sẻ cho <strong>${escapeHTML(g.grantee_bot_id)}</strong> · <code>${escapeHTML((g.targets || []).join(', '))}</code></span><button type="button" class="quiet-button" data-revoke-grant data-key-id="${escapeHTML(item.key_id)}" data-grantee-id="${escapeHTML(g.grantee_bot_id)}">Thu hồi</button></li>`).join('')}</ul>`
-          : '';
-        const shareFormHtml = botVault.shareTargetKey === item.key_id
-          ? `<form class="profile-form" data-bot-share-form data-key-id="${escapeHTML(item.key_id)}" novalidate>
-              <label class="field"><span>Chia sẻ cho bot</span><select data-share-grantee>${peerBots.map(p => `<option value="${escapeHTML(p.id)}">${escapeHTML(p.name)} (${escapeHTML(p.id)})</option>`).join('')}</select></label>
-              <label class="field"><span>Phạm vi (targets)</span><input type="text" data-share-targets value="${escapeHTML((item.targets || []).join(', '))}"></label>
-              <label class="field"><span>Thời hạn</span><select data-share-ttl><option value="">Theo khóa gốc</option><option value="3600">1 giờ</option><option value="28800">8 giờ</option><option value="86400">24 giờ</option><option value="604800">7 ngày</option></select></label>
-              <div class="inline-row"><button type="submit" class="primary-action">Cấp quyền dùng</button><button type="button" class="quiet-button" data-cancel-share>Hủy</button></div>
-            </form>`
-          : '';
-        return `<article class="bot-key-row">
-          <div class="bot-key-top">
-            <div class="inline-row"><strong>${escapeHTML(item.label || item.key_id)}</strong><code>${escapeHTML(item.handle)}</code><span class="tag">${item.storage === 'ram' ? 'Chỉ RAM' : 'Két mã hóa'}</span>${item.expires_at ? `<span class="tag">Hết hạn: ${escapeHTML(item.expires_at.slice(0, 16).replace('T', ' '))}</span>` : ''}</div>
-            <div class="inline-row">${peerBots.length ? `<button type="button" class="quiet-button" data-open-share="${escapeHTML(item.key_id)}">Chia sẻ</button>` : ''}<button type="button" class="quiet-button is-danger" data-delete-key="${escapeHTML(item.key_id)}">Xóa</button></div>
-          </div>
-          <div class="inline-row">${(item.targets || []).map(t => `<span class="tag">${escapeHTML(t)}</span>`).join('')}</div>
-          ${grantsHtml}
-          ${shareFormHtml}
-        </article>`;
-      }).join('')
-    : '<p class="page-muted">Bot này chưa sở hữu chìa khóa nào.</p>';
-  const sharedHtml = shared.length
-    ? shared.map(item => `<article class="bot-key-row">
-        <div class="bot-key-top">
-          <div class="inline-row"><strong>${escapeHTML(item.label || item.key_id)}</strong><code>${escapeHTML(item.handle)}</code><span class="tag">Chủ sở hữu: ${escapeHTML(item.owner_bot_id)}</span><span class="tag">Chỉ được dùng</span></div>
-        </div>
-        <div class="inline-row">${(item.targets || []).map(t => `<span class="tag">${escapeHTML(t)}</span>`).join('')}</div>
-      </article>`).join('')
-    : '<p class="page-muted">Chưa có chìa khóa nào được chia sẻ cho bot này.</p>';
-  host.innerHTML = `
-    <div class="bot-keyring"><p class="page-muted">Sở hữu (Owner)</p>${ownedHtml}</div>
-    <div class="bot-keyring"><p class="page-muted">Được chia sẻ (Shared — chỉ được dùng)</p>${sharedHtml}</div>
-    <details class="fold bot-add-box" id="bot-add-key-box">
-      <summary>${icon('chevron')}<span class="fold-title">Thêm hoặc cập nhật chìa khóa</span></summary>
-      <form class="fold-body profile-form" id="bot-add-key-form" novalidate>
-        <div class="bot-inline-grid">
-          <label class="field"><span>Mã khóa (key_id)</span><input id="bot-key-id" type="text" autocomplete="off" placeholder="discord_token" required></label>
-          <label class="field"><span>Tên hiển thị</span><input id="bot-key-label" type="text" autocomplete="off" placeholder="Discord Bot Token"></label>
-        </div>
-        <label class="field"><span>Giá trị bí mật</span><div class="secret-field"><input id="bot-key-val" type="password" autocomplete="new-password" placeholder="Dán mã bí mật…" required><button type="button" id="bot-key-val-toggle">Hiện</button></div></label>
-        <label class="field"><span>Phạm vi được phép (targets)</span><input id="bot-key-targets" type="text" autocomplete="off" placeholder="mcp:discord, tool:web_fetch" required></label>
-        <div class="bot-inline-grid">
-          <label class="field"><span>Nơi lưu</span><select id="bot-key-storage"><option value="vault">Két mã hóa</option><option value="ram">Chỉ RAM tạm thời</option></select></label>
-          <label class="field"><span>Thời hạn (TTL)</span><select id="bot-key-ttl"><option value="">Không giới hạn</option><option value="900">15 phút</option><option value="3600">1 giờ</option><option value="28800">8 giờ</option><option value="86400">24 giờ</option><option value="604800">7 ngày</option></select></label>
-        </div>
-        <p class="page-status" id="bot-key-form-status" role="status" hidden></p>
-        <div class="inline-row"><button type="submit" class="primary-action" id="bot-key-save-btn">Lưu chìa khóa</button></div>
-      </form>
-    </details>`;
+const tagRow = targets => `<div class="inline-row">${(targets || []).map(t => `<span class="tag">${escapeHTML(t)}</span>`).join('')}</div>`;
+function ownedKeyRow(item) {
+  const keyId = escapeHTML(item.key_id), grants = (item.grants || []).map(g => `<li><span>Chia sẻ cho <strong>${escapeHTML(g.grantee_bot_id)}</strong> · <code>${escapeHTML((g.targets || []).join(', '))}</code></span><button type="button" class="quiet-button" data-revoke-grant data-key-id="${keyId}" data-grantee-id="${escapeHTML(g.grantee_bot_id)}">Thu hồi</button></li>`).join('');
+  return `<article class="bot-key-row">
+    <div class="bot-key-top">
+      <div class="inline-row"><strong>${escapeHTML(item.label || item.key_id)}</strong><code>${escapeHTML(item.handle)}</code><span class="tag">${item.storage === 'ram' ? 'Chỉ RAM' : 'Két mã hóa'}</span>${item.expires_at ? `<span class="tag">Hết hạn: ${escapeHTML(item.expires_at.slice(0, 16).replace('T', ' '))}</span>` : ''}</div>
+      <button type="button" class="quiet-button is-danger" data-delete-key="${keyId}">Xóa</button>
+    </div>
+    ${tagRow(item.targets)}
+    ${grants ? `<ul class="bot-grant-list">${grants}</ul>` : ''}
+  </article>`;
 }
-
-function renderBotMcpBody(botId) {
-  const host = $('#bot-mcp-body');
-  const countEl = $('#bot-mcp-count');
-  if (!host) return;
-  const data = botVault.bot === botId ? botVault.mcp : null;
-  if (!data) {
-    if (countEl) countEl.textContent = '';
-    host.innerHTML = botVault.error
-      ? `<p class="page-muted">${escapeHTML(botVault.error)}</p>`
-      : '<p class="page-muted">Đang tải cấu hình MCP riêng…</p>';
-    return;
-  }
-  const servers = data.mcpServers && typeof data.mcpServers === 'object' ? data.mcpServers : {};
-  const statuses = data.statuses && typeof data.statuses === 'object' ? data.statuses : {};
-  const names = Object.keys(servers);
-  if (countEl) countEl.textContent = `${names.length} máy chủ`;
-  const rowsHtml = names.length
-    ? names.map(name => {
-        const cfg = servers[name] || {};
-        const st = mcpStatusLabel(statuses[name]);
-        const envEntries = Object.entries(cfg.env || {});
-        const envHtml = envEntries.length
-          ? `<div class="bot-mcp-env">${envEntries.map(([k, v]) => `<code>${escapeHTML(k)}=${escapeHTML(v || '(ẩn)')}</code>`).join(' ')}</div>`
-          : '';
-        return `<article class="bot-key-row">
-          <div class="bot-key-top">
-            <div class="inline-row"><strong>${escapeHTML(name)}</strong><span class="tag ${st.cls}">${escapeHTML(st.text)}</span></div>
-            <div class="inline-row"><button type="button" class="quiet-button is-danger" data-delete-mcp="${escapeHTML(name)}">Xóa</button></div>
-          </div>
-          <div class="bot-mcp-cmd"><code>${escapeHTML([cfg.command, ...(cfg.args || [])].filter(Boolean).join(' '))}</code></div>
-          ${envHtml}
-        </article>`;
-      }).join('')
-    : '<p class="page-muted">Bot này chưa cấu hình MCP riêng.</p>';
-  host.innerHTML = `
-    ${rowsHtml}
-    <details class="fold bot-add-box" id="bot-add-mcp-box">
-      <summary>${icon('chevron')}<span class="fold-title">Thêm hoặc sửa MCP riêng</span></summary>
-      <form class="fold-body profile-form" id="bot-add-mcp-form" novalidate>
-        <div class="bot-inline-grid">
-          <label class="field"><span>Tên MCP</span><input id="bot-mcp-name" type="text" autocomplete="off" placeholder="discord" required></label>
-          <label class="field"><span>Lệnh chạy (command)</span><input id="bot-mcp-cmd" type="text" autocomplete="off" placeholder="uvx hoặc python3" required></label>
-        </div>
-        <label class="field"><span>Tham số (args — mỗi đối số cách nhau dấu cách hoặc mảng JSON)</span><input id="bot-mcp-args" type="text" autocomplete="off" placeholder="-m thyca_discord_mcp"></label>
-        <label class="field"><span>Biến môi trường (JSON object, hỗ trợ {{key:...}})</span><textarea id="bot-mcp-env" rows="3" spellcheck="false" placeholder='{"DISCORD_TOKEN": "{{key:discord_token}}"}'></textarea></label>
-        <label class="field" id="bot-mcp-pass-field" hidden><span>Mật khẩu két</span><input id="bot-mcp-pass" type="password" autocomplete="off" maxlength="200" placeholder="Nhập mật khẩu két"></label>
-        <p class="page-status" id="bot-mcp-form-status" role="status" hidden></p>
-        <div class="inline-row"><button type="submit" class="primary-action" id="bot-mcp-save-btn">Lưu MCP</button></div>
-      </form>
-    </details>`;
+function sharedKeyRow(item) {
+  return `<article class="bot-key-row">
+    <div class="inline-row"><strong>${escapeHTML(item.label || item.key_id)}</strong><code>${escapeHTML(item.handle)}</code><span class="tag">Của ${escapeHTML(item.owner_bot_id)}</span><span class="tag">Chỉ được dùng</span></div>
+    ${tagRow(item.targets)}
+  </article>`;
+}
+function mcpRow(name, cfg, status) {
+  const st = mcpStatusLabel(status), env = Object.entries(cfg.env || {}).map(([k, v]) => `<code>${escapeHTML(k)}=${escapeHTML(v || '(ẩn)')}</code>`).join(' ');
+  return `<article class="bot-key-row">
+    <div class="bot-key-top">
+      <div class="inline-row"><strong>${escapeHTML(name)}</strong><span class="tag ${st.cls}">${escapeHTML(st.text)}</span></div>
+      <button type="button" class="quiet-button is-danger" data-delete-mcp="${escapeHTML(name)}">Xóa</button>
+    </div>
+    <div class="bot-mcp-cmd"><code>${escapeHTML([cfg.command, ...(cfg.args || [])].filter(Boolean).join(' '))}</code></div>
+    ${env ? `<div class="bot-mcp-env">${env}</div>` : ''}
+  </article>`;
+}
+/** The bot asks for keys and proposes MCP servers in its own chat. The profile only shows what it holds, to look at or take back, so a bot with nothing shows nothing. */
+function renderBotAccess() {
+  const panel = $('#bot-access'), { keys, mcp, error } = botVault;
+  if (!panel) return;
+  const owned = keys?.owned || [], shared = keys?.shared || [], servers = Object.entries(mcp?.mcpServers || {});
+  const part = (title, rows) => (rows.length ? `<section class="bot-keyring"><p class="page-muted">${title}</p>${rows.join('')}</section>` : '');
+  const count = [[owned.length + shared.length, 'khóa'], [servers.length, 'MCP']].filter(([n]) => n).map(([n, what]) => `${n} ${what}`).join(' · ');
+  panel.hidden = !count && !error;
+  $('#bot-access-count').textContent = count;
+  $('#bot-access-body').innerHTML = `${error ? `<p class="page-muted">${escapeHTML(error)}</p>` : ''}${part('Khóa của bot', owned.map(ownedKeyRow))}${part('Khóa được chia sẻ', shared.map(sharedKeyRow))}${part('MCP riêng', servers.map(([name, cfg]) => mcpRow(name, cfg || {}, mcp.statuses?.[name])))}`;
 }
 
 async function loadBotSecurity(botId) {
@@ -1015,11 +893,29 @@ async function loadBotSecurity(botId) {
   botVault.loading = false;
   botVault.keys = keysRes.status === 'fulfilled' ? keysRes.value : null;
   botVault.mcp = mcpRes.status === 'fulfilled' ? mcpRes.value : null;
-  if (keysRes.status === 'rejected' && mcpRes.status === 'rejected') {
-    botVault.error = keysRes.reason?.message || 'Không tải được dữ liệu bảo mật của bot.';
-  }
-  renderBotKeysBody(botId);
-  renderBotMcpBody(botId);
+  const failed = [keysRes, mcpRes].find(res => res.status === 'rejected');
+  if (failed) botVault.error = `Không tải được đủ khóa và MCP: ${failed.reason?.message || 'máy chủ bận'}`;
+  renderBotAccess();
+}
+
+const faceTiles = b => [...primaryStates, ...extraStates].map(s => [s, states[s][0], states[s][2]])
+  .concat(MOODS.map(id => [id, EXPRESSIONS.LIST[id].label, MOOD_NOTES[id]]))
+  .map(([id, title, note]) => tileMarkup(b, `data-face="${id}"`, id, title, note)).join('');
+let faceTimer = 0;
+/** Lets the bot's cat wear one face for a moment, on its portrait and on the tile, then gives it back its real one. */
+function tryFace(tile) {
+  const b = getBot(state.tab), portrait = $('.profile-portrait planet-cat'), again = tile.getAttribute('aria-pressed') === 'true';
+  clearTimeout(faceTimer);
+  const rest = () => {
+    $$('#profile-faces [aria-pressed="true"]').forEach(old => { old.setAttribute('aria-pressed', 'false'); $('planet-cat', old).dataset.still = 'true'; });
+    if (portrait) syncAvatar(portrait, b);
+  };
+  rest();
+  if (again || !portrait) return;
+  tile.setAttribute('aria-pressed', 'true');
+  $('planet-cat', tile).dataset.still = 'false';
+  syncAvatar(portrait, b, { expression: tile.dataset.face });
+  faceTimer = setTimeout(rest, FACE_MS);
 }
 
 function renderBotDossier(b) {
@@ -1052,22 +948,14 @@ function renderBotDossier(b) {
           ? `<article class="markdown-body profile-content">${contentHtml(b.persona)}</article>`
           : '<p class="empty-note"><strong>Chưa có persona.</strong>Bot này chưa có mô tả tính cách.</p>'}
         </section>
-          <details class="fold profile-panel" id="bot-keys-panel" data-bot-panel="keys"${botVault.openKeys ? ' open' : ''}>
-            <summary>
-              ${icon('chevron')}
-              <h3 class="fold-title">Chìa khóa</h3>
-              <span class="fold-note" id="bot-keys-count"></span>
-            </summary>
-            <div class="fold-body" id="bot-keys-body"><p class="page-muted">Đang tải danh sách chìa khóa…</p></div>
-          </details>
-          <details class="fold profile-panel" id="bot-mcp-panel" data-bot-panel="mcp"${botVault.openMcp ? ' open' : ''}>
-            <summary>
-              ${icon('chevron')}
-              <h3 class="fold-title">MCP riêng</h3>
-              <span class="fold-note" id="bot-mcp-count"></span>
-            </summary>
-            <div class="fold-body" id="bot-mcp-body"><p class="page-muted">Đang tải cấu hình MCP riêng…</p></div>
-          </details>
+        <section class="paper-card profile-faces" aria-label="Biểu cảm">
+          <div class="profile-doc-head"><h2>Biểu cảm</h2><button class="quiet-button" type="button" id="open-studio">${icon('spark')}Đổi hành tinh, xem cảnh diễn</button></div>
+          <div class="expression-grid" id="profile-faces">${faceTiles(b)}</div>
+        </section>
+        <details class="fold profile-panel" id="bot-access"${botVault.open ? ' open' : ''} hidden>
+          <summary>${icon('chevron')}<h3 class="fold-title">Khóa và MCP</h3><span class="fold-note" id="bot-access-count"></span></summary>
+          <div class="fold-body" id="bot-access-body"></div>
+        </details>
       </div>
     </div>`;
   if (!botCatalog) void loadBotCatalog();
@@ -1087,7 +975,7 @@ function renderUnknownBot(id) {
 
 function renderHead(b) {
   el.title.textContent = b ? `Hồ sơ của ${b.name}` : state.tab ? 'Không tìm thấy bot' : 'Hồ sơ chung';
-  el.actions.innerHTML = `${state.tab ? `<button class="quiet-button profile-back-shared" type="button" data-action="show-shared">${icon('arrow')}Hồ sơ chung</button>` : ''}${b ? `<button class="quiet-button" type="button" id="open-studio">${icon('spark')}Biểu cảm</button>` : ''}`;
+  el.actions.innerHTML = `${state.tab ? `<button class="quiet-button profile-back-shared" type="button" data-action="show-shared">${icon('arrow')}Hồ sơ chung</button>` : ''}`;
 }
 function renderContent() {
   const b = getBot(state.tab);
@@ -1350,8 +1238,7 @@ window.addEventListener('thyca:config-saved', () => {
 el.root.addEventListener('toggle', e => {
   const details = e.target;
   if (!details || details.tagName !== 'DETAILS' || !details.classList?.contains('fold')) return;
-  if (details.dataset?.botPanel === 'keys') { botVault.openKeys = details.open; return; }
-  if (details.dataset?.botPanel === 'mcp') { botVault.openMcp = details.open; return; }
+  if (details.id === 'bot-access') { botVault.open = details.open; return; }
   const idx = Number(details.dataset?.sectionIndex);
   if (!Number.isInteger(idx)) return;
   if (details.open) state.openSections.add(idx);
@@ -1370,27 +1257,9 @@ el.root.addEventListener('click', async e => {
   if (editBtn) { openEdit(editBtn.dataset.edit, editBtn); return; }
   const actionBtn = e.target.closest('[data-action]');
   if (actionBtn?.dataset.action === 'show-shared') { showShared(); return; }
-  const valToggle = e.target.closest('#bot-key-val-toggle');
-  if (valToggle) {
-    const inp = $('#bot-key-val');
-    if (inp) {
-      const show = inp.type === 'password';
-      inp.type = show ? 'text' : 'password';
-      valToggle.textContent = show ? 'Ẩn' : 'Hiện';
-    }
-    return;
-  }
-  const openShareBtn = e.target.closest('[data-open-share]');
-  if (openShareBtn && state.tab) {
-    botVault.shareTargetKey = botVault.shareTargetKey === openShareBtn.dataset.openShare ? '' : openShareBtn.dataset.openShare;
-    renderBotKeysBody(state.tab);
-    return;
-  }
-  if (e.target.closest('[data-cancel-share]') && state.tab) {
-    botVault.shareTargetKey = '';
-    renderBotKeysBody(state.tab);
-    return;
-  }
+  if (e.target.closest('#open-studio')) { openExpressionStudio(state.tab); return; }
+  const face = e.target.closest('#profile-faces .expression-tile');
+  if (face) { tryFace(face); return; }
   const revokeBtn = e.target.closest('[data-revoke-grant]');
   if (revokeBtn && state.tab) {
     const keyId = revokeBtn.dataset.keyId;
@@ -1440,107 +1309,7 @@ el.root.addEventListener('click', async e => {
 });
 el.actions.addEventListener('click', e => {
   if (e.target.closest('[data-action="show-shared"]')) showShared();
-  else if (e.target.closest('#open-studio')) openExpressionStudio(state.tab);
 });
-el.root.addEventListener('submit', async e => {
-  const addKeyForm = e.target.closest('#bot-add-key-form');
-  if (addKeyForm && state.tab) {
-    e.preventDefault();
-    const idEl = $('#bot-key-id'), labelEl = $('#bot-key-label'), valEl = $('#bot-key-val');
-    const targetsEl = $('#bot-key-targets'), storageEl = $('#bot-key-storage'), ttlEl = $('#bot-key-ttl');
-    const stEl = $('#bot-key-form-status'), btn = $('#bot-key-save-btn');
-    const value = valEl ? valEl.value : '';
-    if (valEl) { valEl.value = ''; valEl.type = 'password'; }
-    const keyId = (idEl?.value || '').trim();
-    const targets = parseProfileTargets(targetsEl?.value || '');
-    if (!keyId || !value || !targets.length) {
-      setStatus(stEl, 'Cần nhập đủ mã khóa, giá trị bí mật và ít nhất một target.', 's-error');
-      return;
-    }
-    const ttlSeconds = ttlEl?.value ? Number(ttlEl.value) : null;
-    if (btn) btn.disabled = true;
-    setStatus(stEl, 'Đang mã hóa và lưu…');
-    try {
-      await postJson(`/api/bots/${encodeURIComponent(state.tab)}/keys`, {
-        key_id: keyId,
-        label: (labelEl?.value || '').trim() || keyId,
-        value,
-        targets,
-        storage: storageEl ? storageEl.value : 'vault',
-        ttl_mode: ttlSeconds ? 'fixed' : 'persistent',
-        ttl_seconds: ttlSeconds,
-      });
-      toast(`Đã lưu chìa khóa {{key:${keyId}}}`);
-      await loadBotSecurity(state.tab);
-    } catch (err) {
-      setStatus(stEl, err?.message || 'Lưu chìa khóa thất bại.', 's-error');
-    } finally {
-      if (btn) btn.disabled = false;
-    }
-    return;
-  }
-  const shareForm = e.target.closest('[data-bot-share-form]');
-  if (shareForm && state.tab) {
-    e.preventDefault();
-    const keyId = shareForm.dataset.keyId;
-    const grantee = shareForm.querySelector('[data-share-grantee]')?.value || '';
-    const targets = parseProfileTargets(shareForm.querySelector('[data-share-targets]')?.value || '');
-    const ttlVal = shareForm.querySelector('[data-share-ttl]')?.value || '';
-    const ttlSeconds = ttlVal ? Number(ttlVal) : null;
-    if (!grantee || !targets.length) { toast('Chọn bot nhận và ít nhất một target.'); return; }
-    try {
-      await postJson(`/api/bots/${encodeURIComponent(state.tab)}/keys/${encodeURIComponent(keyId)}/grants`, {
-        grantee_bot_id: grantee,
-        targets,
-        ttl_seconds: ttlSeconds,
-      });
-      botVault.shareTargetKey = '';
-      toast(`Đã chia sẻ ${keyId} cho ${grantee}.`);
-      await loadBotSecurity(state.tab);
-    } catch (err) {
-      toast(err?.message || 'Chia sẻ thất bại.');
-    }
-    return;
-  }
-  const mcpForm = e.target.closest('#bot-add-mcp-form');
-  if (mcpForm && state.tab) {
-    e.preventDefault();
-    const name = ($('#bot-mcp-name')?.value || '').trim();
-    const command = ($('#bot-mcp-cmd')?.value || '').trim();
-    const argsRaw = ($('#bot-mcp-args')?.value || '').trim();
-    const envRaw = ($('#bot-mcp-env')?.value || '').trim();
-    const stEl = $('#bot-mcp-form-status'), btn = $('#bot-mcp-save-btn');
-    if (!name || !command) { setStatus(stEl, 'Cần nhập tên MCP và lệnh chạy.', 's-error'); return; }
-    let args = [];
-    if (argsRaw) {
-      if (argsRaw.startsWith('[')) {
-        try { args = JSON.parse(argsRaw); } catch { setStatus(stEl, 'Tham số JSON không hợp lệ.', 's-error'); return; }
-      } else {
-        args = argsRaw.split(/\s+/).filter(Boolean);
-      }
-    }
-    let env = {};
-    if (envRaw) {
-      try { env = JSON.parse(envRaw); } catch { setStatus(stEl, 'Biến môi trường phải là JSON object hợp lệ.', 's-error'); return; }
-    }
-    const next = { ...(botVault.mcp?.mcpServers || {}), [name]: { command, args, env } };
-    if (btn) btn.disabled = true;
-    setStatus(stEl, 'Đang lưu cấu hình MCP…');
-    try {
-      const passphrase = $('#bot-mcp-pass')?.value || '';
-      await postJson(`/api/bots/${encodeURIComponent(state.tab)}/mcp`, { mcpServers: next, ...(passphrase && { passphrase }) });
-      toast(`Đã lưu MCP riêng “${name}”.`);
-      await loadBotSecurity(state.tab);
-      scheduleRosterSync();
-    } catch (err) {
-      setStatus(stEl, err?.message || 'Lưu MCP thất bại.', 's-error');
-      if (err?.data?.code === 'command_needs_passphrase') { $('#bot-mcp-pass-field').hidden = false; $('#bot-mcp-pass').focus(); }
-    } finally {
-      if (btn) btn.disabled = false;
-    }
-  }
-});
-
 function applyRoute(nextTab = state.tab, hash = decodeHash()) {
   if (nextTab && getBot(nextTab)) return showTab(nextTab);
   if (nextTab) {

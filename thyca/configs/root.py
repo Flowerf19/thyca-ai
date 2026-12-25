@@ -61,10 +61,15 @@ class Config:
         return payload
 
     def effective_pricing(self) -> dict[str, PricingCfg]:
-        """Pricing overlay for cost tracing: user models win over pricing."""
+        """Pricing overlay for cost tracing: user models win over pricing.
+
+        A model saved without prices is unpriced, not free: it adds nothing here.
+        """
         merged = dict(self.pricing)
         for name, model in self.models.items():
-            merged[name] = PricingCfg(input=model.input, cache=model.cache, output=model.output)
+            price = PricingCfg(input=model.input, cache=model.cache, output=model.output)
+            if price != PricingCfg():
+                merged[name] = price
         return merged
 
     def provider_id_for(self, model_id: str) -> str:

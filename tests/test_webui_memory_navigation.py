@@ -74,14 +74,15 @@ def test_scope_navigation_flows_through_the_cats_and_url() -> None:
     assert 'id="memory-bot"' not in js and 'id="memory-bot"' not in tpl
     assert 'id="memory-use"' not in js and 'id="memory-use"' not in tpl
     assert 'id="memory-reload"' not in js and 'id="memory-reload"' not in tpl
-    for marker in ('id="memory-stats"', 'id="memory-kind"', 'id="memory-search"', 'id="memory-scope"'):
+    for marker in ('id="memory-stats"', 'id="memory-kind"', 'id="memory-search"'):
         assert marker in tpl, marker
+    assert 'id="memory-scope"' not in tpl and "memory-scope" not in js and "fillScope" not in js
     assert "document.querySelector('#tpl-memories').innerHTML" in js
     assert "function selectBot(id)" in js
     assert "'?bot=' + encodeURIComponent" in js
     assert "ctx.updateRoute({ search: q })" in js
     assert "new URLSearchParams(ctx.route.search)" in js
     assert "/api/memory/stats?bot_id=${encodeURIComponent(scope)}" in js
-    assert "fillScope($('#memory-scope'), memState.scope)" in js
+    assert "ctx.highlightBot(memState.scope)" in js
     team = (UI / "share" / "team.js").read_text(encoding="utf-8")
     assert "ThycaRouter.dispatch('selectBot', id)" in team

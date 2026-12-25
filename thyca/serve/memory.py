@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from thyca.memories.archived import ArchiveError
 from thyca.memories.facade import MemoryFacade
+from thyca.memories.heading import TASK_STATUSES
 
 
 def memory_endpoint(facade: MemoryFacade, kind: str, payload: dict) -> tuple[int, dict]:
@@ -46,9 +47,18 @@ def memory_endpoint(facade: MemoryFacade, kind: str, payload: dict) -> tuple[int
         topic = payload.get("topic")
         summary = payload.get("summary")
         content = payload.get("content")
-        if topic is None and summary is None:
+        status = payload.get("status")
+        if topic is None and summary is None and status is None:
             return 400, {"error": "nothing to update"}
-        facade.update(sid, topic=topic, summary=summary, content=content)
+        if status is not None:
+            if status not in TASK_STATUSES:
+                return 400, {"error": "invalid status"}
+            meta = facade.entry_meta(sid)
+            if meta is None:
+                return 404, {"error": "memory not found"}
+            if meta.task is None:
+                return 400, {"error": "not a task"}
+        facade.update(sid, topic=topic, summary=summary, content=content, status=status)
         return 200, {"ok": True}
     except ValueError as exc:
         return 400, {"error": str(exc)}

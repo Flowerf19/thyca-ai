@@ -90,6 +90,7 @@ def _is_closed(item: WorkItem) -> bool:
 def _work_row(item: WorkItem) -> dict:
     saved = item.memory_row or {}
     return {
+        "memory_id": item.latest_memory_id,
         "title": item.title or "",
         "summary": saved.get("summary", ""),
         "status": item.status,

@@ -202,6 +202,8 @@ class ConversationManager:
         (``dm_bot``) are kept the same way: a DM is created lazily and
         stays blank until its first turn, but it is the bot's one main
         window — pruning it would silently mint a second DM later.
+        A group of two or more bots was made by the user and stays until
+        the user deletes it.
         """
         with self._lock:
             removed: list[str] = []
@@ -212,7 +214,7 @@ class ConversationManager:
                     continue
                 if keep and conversation.conversation_id in keep:
                     continue
-                if conversation.dm_bot:
+                if conversation.dm_bot or len(conversation.bots) >= 2:
                     continue
                 if not is_blank(conversation):
                     continue

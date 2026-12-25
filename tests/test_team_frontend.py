@@ -338,15 +338,15 @@ def test_refresh_conversations_partitions_groups_and_rows(node: str) -> None:
             coderLabels: bots[1].conversations.map(s => s[1]),
         };
     """)
-    assert out["groups"] == [["group-11111111111111111111111111111111", "Hội thoại chung", ["thyca", "coder"], "2 người bạn · 5 lượt"]]
-    assert set(out["coderLabels"]) == {"Hội thoại chung", "coder"}
+    assert out["groups"] == [["group-11111111111111111111111111111111", "Nhóm chưa đặt tên", ["thyca", "coder"], "2 người bạn · 5 lượt"]]
+    assert set(out["coderLabels"]) == {"Nhóm chưa đặt tên", "coder"}
     assert set(out["thyca"]) == {"group:group-11111111111111111111111111111111"}
     assert set(out["coder"]) == {"group:group-11111111111111111111111111111111", "dm:coder"}
 
 
 def test_conversation_row_day_labels_and_turn_count(node: str) -> None:
     """conversationRow -> [typed key, identity label, day + ' · N lượt']; days are
-    Hôm nay / Hôm qua / d-m / ''. A group shows 'Hội thoại chung', a DM its
+    Hôm nay / Hôm qua / d-m / ''. A group shows 'Nhóm chưa đặt tên', a DM its
     bot name (falling back to the bot id), even when empty."""
     out = _run(node, """
         const mk = (daysAgo, extra) => {
@@ -360,8 +360,8 @@ def test_conversation_row_day_labels_and_turn_count(node: str) -> None:
             missing: conversationRow({ kind: 'dm', bot_id: 'x' }),
         };
     """)
-    assert out["today"] == ["group:group-11111111111111111111111111111111", "Hội thoại chung", "Hôm nay · 3 lượt"]
-    assert out["yesterday"][0] == "group:group-11111111111111111111111111111111" and out["yesterday"][1] == "Hội thoại chung"
+    assert out["today"] == ["group:group-11111111111111111111111111111111", "Nhóm chưa đặt tên", "Hôm nay · 3 lượt"]
+    assert out["yesterday"][0] == "group:group-11111111111111111111111111111111" and out["yesterday"][1] == "Nhóm chưa đặt tên"
     assert out["yesterday"][2].startswith("Hôm qua")
     assert out["old"][2] == "" or re.match(r"\d+/\d+", out["old"][2])
     assert out["missing"] == ["dm:x", "x", ""]
@@ -671,23 +671,23 @@ def test_card_markup_anatomy(node: str) -> None:
 
 def test_render_team_and_group_rows_markup(node: str) -> None:
     """renderTeam fills the team panel with one card per bot in roster order and
-    a group card with its members, and puts the group beside the dock as a chip."""
+    a group card with its members, and puts the group in the left side column as a chip."""
     out = _run(node, r"""
         bots.length = 0;
         bots.push(...roster([{ id: 'thyca', name: 'Thyca' }, { id: 'coder', name: 'Coder' }]));
         renderTeam();
-        const team = $$('#team-bot-list .bot-card').map(el => el.dataset.botId || el.dataset.group), noChip = $('#group-chips').innerHTML;
+        const team = $$('#team-bot-list .bot-card').map(el => el.dataset.botId || el.dataset.group), noChip = [$$('#group-chips p').length, Boolean($('#group-chips p')?.textContent.trim()), $$('#group-chips .group-chip').length];
         groups.push({ id: 'g1', title: 'Nhóm A', bots: ['thyca', 'coder'], subtitle: '2 người bạn · 4 lượt' });
         renderTeam();
         const group = $('.group-card'), chip = $('.group-chip');
         return {
             team, noChip, all: $$('#team-bot-list .bot-card').map(el => el.dataset.botId || el.dataset.group),
             group: { ...group.attrs, lineup: $('.group-lineup', group).dataset.groupStage, members: $$('.group-slot', group).map(x => x.dataset.memberId), words: ['.bot-name', '.bot-role', '.group-meta'].map(s => $(s, group).textContent), open: $('.bot-select', group).dataset.action },
-            chip: { id: chip.dataset.groupId, label: chip.getAttribute('aria-label'), words: chip.lastElementChild.textContent, cluster: { ...$('.group-cluster', chip).dataset, count: $('.group-cluster', chip).dataset.count, shown: $('.group-cluster', chip).dataset.shown }, cats: $$('planet-cat', chip).map(x => x.dataset.botAvatar) },
+            chip: { id: chip.dataset.groupId, label: chip.getAttribute('aria-label'), words: [...chip.children].find(el => el.tag === 'span' && !el.classList.contains('group-cluster'))?.textContent, cluster: { ...$('.group-cluster', chip).dataset, count: $('.group-cluster', chip).dataset.count, shown: $('.group-cluster', chip).dataset.shown }, cats: $$('planet-cat', chip).map(x => x.dataset.botAvatar) },
             dock: __dock.last.team.map(x => x.id),
         };
     """)
-    assert out["team"] == ["thyca", "coder"] and out["noChip"] == ""
+    assert out["team"] == ["thyca", "coder"] and out["noChip"] == [1, True, 0]
     assert out["all"] == ["thyca", "coder", "g1"]
     group, chip = out["group"], out["chip"]
     assert group["class"] == "bot-card group-card chat-only" and group["data-group"] == "g1"
@@ -1267,9 +1267,9 @@ def test_shared_picker_opens_prefilled_group_dialog(node: str) -> None:
 
 
 def test_group_form_submit_creates_and_opens_group(node: str) -> None:
-    """The group form requires >=2 members; it POSTs the picked bots and a name
-    only when one was typed, refreshes conversations, opens the new group and
-    confirms via toast."""
+    """The group form requires >=2 members and a non-blank name; it POSTs the
+    picked bots with the trimmed title, refreshes conversations, opens the new
+    group and confirms via toast. A blank name is refused."""
     out = _run(node, r"""
         bots.length = 0;
         bots.push(...roster([{ id: 'a' }, { id: 'b' }, { id: 'c' }]));
@@ -1277,35 +1277,37 @@ def test_group_form_submit_creates_and_opens_group(node: str) -> None:
         globalThis.loadConversation = async (key, bot) => opened.push([key, bot]);
         const calls = installFetch((url, opts) => {
             if (url === '/api/groups' && opts.method === 'POST') return { group_id: id, kind: 'group' };
-            if (url === '/api/conversations') return { conversations: [{ group_id: id, kind: 'group', bots: ['a', 'b'] }] };
+            if (url === '/api/conversations') return { conversations: [{ group_id: id, kind: 'group', title: 'Dọn trang', bots: ['a', 'b'] }] };
             return {};
         });
         const posted = () => calls.filter(([url]) => url === '/api/groups').map(([, options]) => JSON.parse(options.body));
         const form = $('#group-form'), box = who => $(`#group-options input[value="${who}"]`), send = () => Promise.all(form.requestSubmit().results);
-        openTeam();
-        $('#team-shared-create').click();
+        $('#group-new').click();
         box('b').click(); box('c').click();
+        $('#group-name').value = 'Dọn trang';
         await send();
         const tooFew = { toast: $('#toast').textContent, posted: posted().length, open: $('#group-dialog').open };
         box('b').click();
+        $('#group-name').value = '   ';
         await send();
-        const first = { opened: [...opened], dialogs: $$('dialog[open]').length, toast: $('#toast').textContent, groups: groups.map(g => g.id), card: Boolean($(`[data-group="${id}"]`)) };
-        $('#team-shared-create').click();
-        const again = $$('#group-options input').map(el => el.checked);
+        const blank = { toast: $('#toast').textContent, posted: posted().length, open: $('#group-dialog').open, focus: document.activeElement.id };
         $('#group-name').value = '  Dọn trang  ';
         await send();
-        return { tooFew, first, again, posted: posted(), named: $('#group-name').value };
+        const named = { opened: [...opened], dialogs: $$('dialog[open]').length, toast: $('#toast').textContent, groups: groups.map(g => g.id), card: Boolean($(`[data-group="${id}"]`)), required: $('#group-name').getAttribute('required') !== null };
+        $('#group-new').click();
+        const again = $$('#group-options input').map(el => el.checked);
+        return { tooFew, blank, named, again, posted: posted(), resetName: $('#group-name').value };
     """)
     key = "group:group-11111111111111111111111111111111"
     assert "ít nhất hai bot" in out["tooFew"]["toast"]
     assert out["tooFew"]["posted"] == 0 and out["tooFew"]["open"] is True
-    assert out["first"] == {
-        "opened": [[key, "a"]], "dialogs": 0, "toast": "Đã tạo hội thoại chung.",
-        "groups": ["group-11111111111111111111111111111111"], "card": True,
+    assert out["blank"] == {"toast": "Đặt tên cho nhóm trước đã.", "posted": 0, "open": True, "focus": "group-name"}
+    assert out["named"] == {
+        "opened": [[key, "a"]], "dialogs": 0, "toast": "Đã tạo nhóm Dọn trang.",
+        "groups": ["group-11111111111111111111111111111111"], "card": True, "required": True,
     }
-    assert out["again"] == [True, True, True] and out["named"] == ""
-    assert out["posted"] == [{"bots": ["a", "b"]}, {"bots": ["a", "b", "c"], "title": "Dọn trang"}]
-
+    assert out["again"] == [True, True, True] and out["resetName"] == ""
+    assert out["posted"] == [{"bots": ["a", "b"], "title": "Dọn trang"}]
 
 def test_open_info_renders_identity_and_conversation_index(node: str) -> None:
     """openInfo fills the drawer with who the bot is, its facts/tools/context
@@ -1422,15 +1424,15 @@ def test_drawer_buttons_route_and_leave_the_panel(node: str) -> None:
 
 
 def test_shell_markup_top_bar_menu_and_dialogs(node: str) -> None:
-    """The page has one bar on top: the team button and group chips, who is on
-    stage, the dock, the work of the open bot and the menu button. The menu
-    holds the pages, the vault, the two switches and the version. Nothing of the
-    old side wings is left."""
+    """The page has one bar on top (team, now, dock, work button and menu), two
+    side columns beside the sheet for groups and work, and the menu holds the
+    pages, the vault, the two switches and the version."""
     out = _run(node, r"""
         const attrs = (selector, ...names) => names.map(name => $(selector).getAttribute(name));
         return {
             bar: $('header.sky').children.map(el => el.id || el.className), start: $('.sky-start').children.map(el => el.id), end: $$('.sky-tools>*,.sky-end>[id]').map(el => el.id),
             work: [...attrs('#work-open', 'type', 'aria-haspopup'), $('#work-open').hidden],
+            side: [$('#group-side').contains($('#group-chips')), $('#group-side').contains($('#group-latest')), $('#group-side').contains($('#group-new')), $('#work-side').contains($('#work-side-body'))],
             team: attrs('#team-open', 'type', 'aria-haspopup'), menu: attrs('#menu-open', 'type', 'popovertarget', 'aria-label'), dock: attrs('#dock', 'aria-label'),
             links: $$('#page-links a').map(el => [el.dataset.pageLink, el.textContent, el.getAttribute('href')]), pages: SHELL_PAGES.map(p => p[0]),
             rows: $$('#menu .menu-row').map(el => [el.id, el.getAttribute('role'), el.textContent.trim()]), popover: $('#menu').hasAttribute('popover'),
@@ -1440,8 +1442,8 @@ def test_shell_markup_top_bar_menu_and_dialogs(node: str) -> None:
             live: [attrs('#announcer', 'aria-live'), attrs('#toast', 'role')],
         };
     """)
-    assert out["bar"] == ["sky-start", "now", "dock", "sky-end"] and out["start"] == ["team-open", "group-chips"]
-    assert out["end"] == ["work-open", "menu-open", "work-chips"] and out["work"] == ["button", "dialog", True]
+    assert out["bar"] == ["sky-start", "now", "dock", "sky-end"] and out["start"] == ["team-open"]
+    assert out["end"] == ["work-open", "menu-open"] and out["work"] == ["button", "dialog", True] and out["side"] == [True] * 4
     assert out["team"] == ["button", "dialog"] and out["menu"] == ["button", "menu", "Mở điều hướng"]
     assert out["dock"] == ["Bot trong đội"] and out["host"] == "main"
     assert out["pages"] == ["chat", "memories", "profile", "provider", "dashboard"]
@@ -1459,9 +1461,8 @@ def test_shell_markup_top_bar_menu_and_dialogs(node: str) -> None:
     assert out["live"] == [["polite"], ["status"]]
     html = INDEX_HTML.read_text(encoding="utf-8")
     for gone in ("chat-sidebar", "nav-sidebar", "sidebar-toggle", "nav-toggle", "rail-avatar-list", "mobile-overlay",
-                 "wing-footer", "run-demo", "settings-dialog", "prototype-badge", "splitter"):
+                 "wing-footer", "run-demo", "settings-dialog", "prototype-badge", "splitter", "work-chips"):
         assert gone not in html, gone
-
 
 def test_boot_shell_fills_the_shared_dom(node: str) -> None:
     """bootShell loads the roster once and shows it in the panel, on the dock,
@@ -1903,7 +1904,7 @@ def test_load_conversation_renders_and_drops_stale_answers(node: str) -> None:
         return { staleKept, group, followed, requests: calls.filter(c => c[0].startsWith('/api/')).map(c => c[0]) };
     """)
     assert out["staleKept"] is True
-    assert out["group"] == {"title": "Hội thoại chung", "eyebrow": "Hội thoại chung"}
+    assert out["group"] == {"title": "Nhóm chưa đặt tên", "eyebrow": "Nhóm chưa đặt tên"}
     assert out["followed"] == ["group:" + "group-" + "2" * 32]
 
 
@@ -2291,7 +2292,7 @@ def test_memory_leaf_rendering_and_day_groups(node: str) -> None:
 
 def test_dashboard_cost_rows_and_bot_fallbacks(node: str) -> None:
     """fmtCost tiers + honest '—'; bot legends sort by metric desc, paint the
-    swatch in the bot's planet colour (neutral #a08f68 when unknown)
+    legend bar in the bot's planet colour (neutral #a08f68 when unknown)
     and keep unrostered bots informational."""
     out = _run(node, r"""
         bots.length = 0;
@@ -2311,7 +2312,7 @@ def test_dashboard_cost_rows_and_bot_fallbacks(node: str) -> None:
         return {
             usageLegend,
             costLegend,
-            swatches: $$('#usage-chart-legend .legend-item').map(el => [el.dataset.botId ?? null, $('[style*="background"]', el).getAttribute('style'), $$('planet-cat', el).map(cat => cat.dataset.botAvatar)]),
+            swatches: $$('#usage-chart-legend .legend-item').map(el => [el.dataset.botId ?? null, $('.legend-bar i', el).getAttribute('style').match(/background:([^;]+)/)?.[1] ?? null, $$('.legend-swatch', el).length, $$('planet-cat', el).map(cat => cat.dataset.botAvatar)]),
             order: [usageLegend.indexOf('Coder'), usageLegend.indexOf('Chưa gắn bot'), usageLegend.indexOf('ghost')],
             fmt: [fmtCost(null), fmtCost(0.00042), fmtCost(0.5), fmtCost(3.14159), fmtInt('x'), fmtDur(1500)],
             share: [share(7, 10), share(1, 300), share(700, 810), share(100, 810), share(10, 810)],
@@ -2322,15 +2323,15 @@ def test_dashboard_cost_rows_and_bot_fallbacks(node: str) -> None:
     cost = out["costLegend"]
     assert 0 <= out["order"][0] < out["order"][1] < out["order"][2]
     assert out["swatches"] == [
-        ["coder", "background:#4a9874", ["coder"]],
-        [None, "background:#a08f68", []],
-        [None, "background:#a08f68", []],
+        ["coder", "#4a9874", 0, ["coder"]],
+        [None, "#a08f68", 0, []],
+        [None, "#a08f68", 0, []],
     ]
     assert "86%" in usage and "12%" in usage and "1,2%" in usage
-    assert "$0.5000" in cost and "$0.000420" in cost and "<strong>—</strong>" in cost
+    assert "$0.5000" in cost and "$0.0004" in cost and "<strong>—</strong>" in cost
     assert 'class="legend-item legend-bot-btn" data-action="select-bot" data-bot-id="coder"' in usage
     assert 'data-bot-id="unknown"' not in usage
-    assert out["fmt"] == ["—", "$0.000420", "$0.5000", "$3.14", "—", "1,5 giây"]
+    assert out["fmt"] == ["—", "$0.0004", "$0.5000", "$3.14", "—", "1,5 giây"]
     assert out["share"][0] == "70%" and out["share"][1].startswith("0")
     assert out["share"][2:] == ["86%", "12%", "1,2%"]
     assert out["names"] == ["Chưa gắn bot", "ghost", "Coder"]
@@ -2352,11 +2353,11 @@ def test_usage_turn_renderer_preserves_trace_labels_and_turn_intent(node: str) -
           row: turnRowHtml({ kind: 'dm', bot_id: 'thyca', turn_index: 2, title: 'T', status: 'completed', started_at: new Date().toISOString() }),
         };
     """, via="dashboard")
-    assert '<span class="tag s-ok">Thành công</span>' in out["detail"]
+    assert '<span class="tag s-ok">Hoàn tất</span>' in out["detail"]
     assert "Giao việc" in out["detail"] and "Dừng — hết ngữ cảnh" in out["detail"]
     assert out["route"] == {"kind": "dm", "bot_id": "thyca", "turn": 3}
     assert 'data-conv="dm:thyca"' in out["row"] and 'data-turn="2"' in out["row"]
-    assert 'class="tl-turn"' in out["row"] and ">#2<" in out["row"]
+    assert 'class="tl-turn"' in out["row"] and ">#2<" not in out["row"]
 
 
 def test_base_css_tokens_hidden_rule_and_shell_grid() -> None:
@@ -2372,9 +2373,9 @@ def test_base_css_tokens_hidden_rule_and_shell_grid() -> None:
         assert token in light, token
     assert "[hidden]{display:none!important}" in css
     assert ".app{" in css and "grid-template-rows:auto minmax(0,1fr)" in css.split(".app{", 1)[1].split("}", 1)[0]
-    assert "grid-template-columns:minmax(96px,1fr) minmax(0,820px) minmax(96px,1fr)" in css.split(".sky{", 1)[1].split("}", 1)[0]
+    assert "grid-template-columns:minmax(96px,1fr) minmax(0,1180px) minmax(96px,1fr)" in css.split(".sky{", 1)[1].split("}", 1)[0]
     assert ".sheet{" in css and ".workspace{" in css
-    assert ":focus-visible{outline:2.5px solid var(--name)" in css
+    assert ":focus-visible{outline:2px solid var(--edge);outline-offset:1px}" in css
     assert ".motion-paused *" in css
     assert css.count("prefers-reduced-motion") == 1
     assert "animation:none!important" in css
@@ -2490,7 +2491,7 @@ def test_index_html_scripts_defs_and_static_markup() -> None:
     assert used <= set(ids), used - set(ids)
     for gone in ("dropHl", "wax", "splitter", "wordmark", "page-menu-toggle", "composer-model", "thinking-effort", "open-settings", "settings-dialog", "studio-open"):
         assert gone not in html, gone
-    for did in ("app", "night", "dawn", "team-open", "group-chips", "now", "dock", "work-open", "work-count", "work-chips", "menu-open", "menu", "page-links",
+    for did in ("app", "night", "dawn", "team-open", "group-chips", "now", "dock", "work-open", "work-count", "menu-open", "menu", "page-links",
                 "vault-open-btn", "theme-toggle", "menu-shows", "thyca-page-host", "chat-workspace",
                 "chat-title", "conversation-eyebrow", "group-status", "group-pin", "group-about",
                 "conversation-scroll", "message-list", "hello", "hello-body", "hello-name", "hello-state",
@@ -2498,6 +2499,7 @@ def test_index_html_scripts_defs_and_static_markup() -> None:
                 "send-message", "stop-button", "mention-popup", "attach-file", "file-input", "file-chip", "remove-file",
                 "toast", "announcer", "team-dialog", "team-bot-list", "team-shared-create", "live-list-dialog",
                 "work-dialog", "work-title", "work-sub", "work-body",
+                "group-side", "group-latest", "group-new", "work-side", "work-side-title", "work-side-body",
                 "bot-drawer", "bot-drawer-body", "group-dialog", "group-form", "group-options", "expressions-dialog",
                 "exchange-modal", "vault-unlock-gate", "vault-dialog"):
         assert did in ids, did
@@ -2517,7 +2519,7 @@ def test_index_html_scripts_defs_and_static_markup() -> None:
     assert {(CHAT_DIR / src).resolve() for src in scripts} == {f.resolve() for f in UI.rglob("*.js") if "avatars/planets" in f.as_posix()} | {
         (CHAT_DIR / src).resolve() for src in scripts if not src.startswith(planets)}, "every planet file is loaded"
     sheets = re.findall(r'<link rel="stylesheet" href="([^"]+)"', html)
-    assert sheets == ["../share/fonts.css", "../share/base.css", "../share/dock.css", "../share/team.css", "../share/avatars/avatars.css",
+    assert sheets == ["../share/fonts.css", "../share/base.css", "../share/dock.css", "../share/team.css", "../share/side.css", "../share/avatars/avatars.css",
                       "../share/avatars/studio.css", "../share/markdown.css", "chatcss/chat.css", "../share/router.css"]
 
 
@@ -2783,8 +2785,8 @@ def test_group_card_has_pin_and_info_actions(node: str) -> None:
 
 
 def test_group_chips_follow_the_panel_order(node: str) -> None:
-    """Beside the dock there is room for three groups, in the panel's order.
-    The open group is always one of them and is marked."""
+    """Every group gets a chip in the left side column in the team panel's
+    order, with no limit; the open group is marked."""
     out = _run(node, r"""
         bots.length = 0;
         bots.push(...roster([{ id: 'sys', name: 'Sys', system: true }, { id: 'a', name: 'Alpha' }, { id: 'b', name: 'Beta' }]));
@@ -2799,13 +2801,12 @@ def test_group_chips_follow_the_panel_order(node: str) -> None:
         setGroupActivity(null);
         currentConversation = groupKey('g4');
         updateCards();
-        return { recent, live, open: chips(), chatOnly: $('#group-chips').classList.contains('chat-only') };
+        return { recent, live, open: chips(), inSide: $('#group-chips').closest('#group-side') !== null, chatOnly: $('#group-side').classList.contains('chat-only') };
     """)
-    assert out["recent"] == ["g1", "g2", "g3"]
-    assert out["live"] == ["g3", "g1", "g2"]
-    assert out["open"] == ["g1", "g2", "g4*"]
-    assert out["chatOnly"] is True
-
+    assert out["recent"] == ["g1", "g2", "g3", "g4"]
+    assert out["live"] == ["g3", "g1", "g2", "g4"]
+    assert out["open"] == ["g1", "g2", "g3", "g4*"]
+    assert out["inSide"] is True and out["chatOnly"] is True
 
 def test_card_status_line_follows_the_state(node: str) -> None:
     """A bot card has one size in every state. Its last line says what the bot
@@ -2887,7 +2888,7 @@ def test_version_stamp_and_page_links(node: str) -> None:
     router = ROUTER_JS.read_text(encoding="utf-8")
     lock = router.split("function setNavigationLock", 1)[1].split("\n  }\n", 1)[0]
     for chrome in ("$('#team-open').disabled = locked", "$('#menu-open').disabled = locked", "$('#work-open').disabled = locked",
-                   "$('#group-chips').inert = locked", "$('#work-chips').inert = locked", "$('#dock').inert = locked"):
+                   "$('#group-side').inert = locked", "$('#work-side').inert = locked", "$('#dock').inert = locked"):
         assert chrome in lock, chrome
     assert "link.dataset.pageLink === 'provider'" in lock and "setup-disabled" in lock
     out = _run(node, """
@@ -3042,9 +3043,9 @@ def test_provider_external_sync_preserves_new_discovery_and_empty_model(node: st
 
 
 def test_memories_on_route_updates_the_scope_immediately(node: str) -> None:
-    """onRoute() names whose journal is open right away, when scoping to a bot
-    or back to the whole team, without waiting for /api/memory/stats. The chip
-    beside the title clears the filter."""
+    """onRoute() highlights whose journal is open right away, when scoping to a
+    bot or back to the whole team, without waiting for /api/memory/stats.
+    Clicking the highlighted bot clears the filter."""
     out = _run(node, r"""
         let resolveStats = null;
         installFetch((url) => {
@@ -3056,19 +3057,21 @@ def test_memories_on_route_updates_the_scope_immediately(node: str) -> None:
         await tick(20);
         bots.length = 0;
         bots.push(...roster([{ id: 'thyca', name: 'Thyca', system: true }, { id: 'coder', name: 'Coder' }]));
-        const read = () => { const chip = $('#memory-scope').firstElementChild; return [chip.tag, chip.textContent, chip.getAttribute('aria-label'), ThycaRouter.highlighted, $('#memory-title').textContent]; };
+        renderTeam();
+        ThycaRouter.dispatch = (action, id) => { if (action === 'selectBot') __controller.selectBot(id); };
+        const read = () => [memState.scope, ThycaRouter.highlighted, ThycaRouter.highlightedBot(), $('#memory-title').textContent, $('#memory-scope')];
         __controller.onRoute({ search: '?bot=coder', hash: '' });
         const scoped = read();
-        $('#memory-scope button').click();
-        const byChip = read();
+        $('#team-bot-list .bot-card[data-bot-id="coder"] .bot-select').click();
+        const byBot = read();
         __controller.onRoute({ search: '?bot=coder', hash: '' });
         __controller.onRoute({ search: '', hash: '' });
         const cleared = read();
         if (resolveStats) resolveStats();
-        return { scoped, byChip, cleared };
+        return { scoped, byBot, cleared };
     """, via="memories")
-    assert out["scoped"] == ["button", "Coder", "Bỏ lọc Coder, xem cả đội", "coder", "Nhật ký"]
-    assert out["byChip"] == out["cleared"] == ["span", "Cả đội", None, "", "Nhật ký"]
+    assert out["scoped"] == ["coder", "coder", "coder", "Nhật ký", None]
+    assert out["byBot"] == out["cleared"] == ["", "", "", "Nhật ký", None]
 
 
 def test_every_page_has_a_heading_and_its_actions(node: str) -> None:
@@ -3094,7 +3097,11 @@ def test_every_page_has_a_heading_and_its_actions(node: str) -> None:
     assert 'id="profile-actions"' in page["profile"].split("</header>", 1)[0] and '<div id="profile-root"></div>' in page["profile"]
     footer = page["provider"].split('<div class="editor-footer">', 1)[1].split("</div>", 1)[0]
     assert 'id="save-status"' in footer and 'id="save-use"' in footer
-    assert 'id="range-note"' in page["dashboard"].split('<div class="usage-range">', 1)[1].split("</div>", 1)[0]
+    dash_head = page["dashboard"].split('<header class="page-head">', 1)[1].split("</header>", 1)[0]
+    assert 'id="usage-controls"' in dash_head and 'id="range-note"' not in page["dashboard"] and "usage-range" not in page["dashboard"]
+    controls = dash_head.split('id="usage-controls"', 1)[1]
+    for label in ("Token", "Chi phí", "Trace", "1 ngày", "7 ngày", "30 ngày"):
+        assert f">{label}</button>" in controls, label
     out = _run(node, _CHAT_SEED + """
         const read = () => ({ kind: $('#chat-workspace').dataset.kind, title: $('#group-status').textContent, pin: $('#group-pin').getAttribute('aria-label') });
         syncStage();
@@ -3164,27 +3171,24 @@ def test_group_title_is_shown_and_escaped(node: str) -> None:
             titles: groups.map(g => g.title),
             coderLabels: bots[1].conversations.map(s => s[1]),
             cards: $$('.group-card .bot-name').map(el => el.textContent),
-            chips: $$('.group-chip').map(el => el.lastElementChild.textContent),
+            chips: $$('.group-chip').map(chip => [...chip.children].find(el => el.tag === 'span' && !el.classList.contains('group-cluster'))?.textContent),
             bold: $$('#team-bot-list b,#group-chips b').filter(el => !el.classList.contains('bot-name')).length,
             html: groupRowHtml(groups.find(g => g.title.includes('tuan'))),
         };
     """)
-    assert out["titles"] == ["Ke hoach <b>tuan</b>", "Hội thoại chung"]
+    assert out["titles"] == ["Ke hoach <b>tuan</b>", "Nhóm chưa đặt tên"]
     assert "Ke hoach <b>tuan</b>" in out["coderLabels"]
     assert sorted(out["cards"]) == sorted(out["chips"]) == sorted(out["titles"])
     assert "Ke hoach &lt;b&gt;tuan&lt;/b&gt;" in out["html"]
     assert "<b>tuan</b>" not in out["html"] and out["bold"] == 0
 
-
-def test_group_dialog_has_optional_name_input() -> None:
-    """The create-group dialog offers a short optional name with a hint; that it
-    is only sent when typed is tested with the form itself."""
+def test_group_dialog_has_required_name_input() -> None:
+    """The create-group dialog offers a short required name with a hint."""
     html = INDEX_HTML.read_text(encoding="utf-8")
     form = html.split('id="group-form"', 1)[1].split("</form>", 1)[0]
     field = form.split('id="group-name"', 1)[1].split(">", 1)[0]
-    assert 'maxlength="80"' in field and "required" not in field
+    assert 'maxlength="80"' in field and "required" in field
     assert "3–5 từ" in form
-
 
 def test_every_planet_and_scene_is_offered(node: str) -> None:
     """All 10 planets, every scene and every look the page can ask for exist in
@@ -3396,7 +3400,7 @@ def test_update_card_moves_and_redraws_nothing_without_need(node: str) -> None:
         updateCards();
         groups[0].title = 'Tên mới';
         updateCards();
-        const focus = [document.activeElement.className, document.activeElement.lastElementChild.textContent, document.activeElement !== chip];
+        const focus = [document.activeElement.className, [...document.activeElement.children].find(el => el.tag === 'span' && !el.classList.contains('group-cluster'))?.textContent, document.activeElement !== chip];
         return { quiet, focus, moves, order: list.children.map(el => el.dataset.botId || el.dataset.group), cats: cats.every(cat => cat.isConnected) };
     """)
     assert out["quiet"] == {"moves": 0, "lineup": True, "chip": True, "cats": True}

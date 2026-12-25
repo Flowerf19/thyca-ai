@@ -68,6 +68,7 @@ function saying(b, group, mood) {
 function syncGroupHead(group) {
   $('#chat-workspace').dataset.kind = group ? 'group' : 'dm';
   if (!group) return;
+  setText($('#chat-title'), group.title);
   $('#group-status').textContent = `${group.subtitle} · ${groupStatusLabel(group)}`;
   $('#group-pin').setAttribute('aria-pressed', String(Boolean(group.favorite)));
   $('#group-pin').setAttribute('aria-label', groupPinLabel(group));

@@ -59,9 +59,14 @@ class PromptManager:
         if hot.recalled:
             parts.append(_section("recalled", hot.recalled))
         parts.append(_section("rules", self.rules_section()))
-        if hot.context_budget:
-            parts.append(_section("context_budget", hot.context_budget))
         return "\n".join(parts)
+
+    def budget_section(self, hot: ActiveSnapshot) -> str:
+        """The per-turn budget signal. Its numbers change every turn, so it
+        travels at the end of the user message, never in the system prompt."""
+        if not hot.context_budget:
+            return ""
+        return _section("context_budget", hot.context_budget)
 
     def rules_section(self) -> str:
         text = (_PROMPTS_DIR / "rules.md").read_text(encoding="utf-8").rstrip("\n")

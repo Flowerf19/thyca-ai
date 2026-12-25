@@ -38,6 +38,9 @@ Không ghi nhật ký kỹ thuật (tên code, số test, trạng thái phát h�
 - Việc cập nhật hồ sơ chung không còn hiện thành tin nhắn lạ trong chat của bạn với Thyca.
 - Hạn chót và giờ nhắc của từng việc hiện ngay trong mục "Việc"; việc gần hạn đứng đầu.
 - Sửa lỗi cuộc trò chuyện rất dài thỉnh thoảng trả về "context limit reached" thay vì câu trả lời.
+- Bot đọc nhiều file lớn cùng lúc không còn bỏ dở với "context limit reached".
+- Kết quả công cụ quá dài giờ vẫn đọc lại được phần bị cắt, thay vì mất luôn.
+- Trò chuyện tiếp nhanh và đỡ tốn hơn: model dùng lại được phần đã đọc ở các tin trước.
 - Các động tác vuốt ve và bộ dấu hiệu thiên văn cũ đã bỏ; 14 cảnh diễn mới thay cho chúng.
 
 ## 0.88.0.dev2 — Development

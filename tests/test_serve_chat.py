@@ -1190,7 +1190,7 @@ def test_create_list_get_and_turn(tmp_path: Path) -> None:
             ("user", "ping"),
             ("assistant", "pong"),
         ]
-        assert llm.requests[0][-1].content == "ping"
+        assert llm.requests[0][-1].content.split("\n<context_budget>\n")[0] == "ping"
         assert len(llm.requests) == 1
     finally:
         _stop(httpd, thread)
@@ -2741,7 +2741,7 @@ def test_retry_last_user_turn(tmp_path: Path) -> None:
         ]
         assert [item.content for item in users] == ["hello"]
         assert assistants[-1].content == "second"
-        think_users = [item.content for item in llm.requests[-1] if item.role == "user"]
+        think_users = [item.content.split("\n<context_budget>\n")[0] for item in llm.requests[-1] if item.role == "user"]
         assert think_users == ["hello"]
 
         empty = _json(httpd, "/api/groups", method="POST",
@@ -2831,7 +2831,7 @@ def test_cancel_then_retry_keeps_one_user(tmp_path: Path) -> None:
         assert [item.content for item in users] == ["hold"]
         assert assistants[-1].content == "retried"
         user_turns = [
-            [item.content for item in req if item.role == "user"]
+            [item.content.split("\n<context_budget>\n")[0] for item in req if item.role == "user"]
             for req in llm.requests
         ]
         assert user_turns.count(["hold"]) == 2
@@ -3151,7 +3151,7 @@ def test_4000_emoji_turn_accepted_end_to_end(tmp_path: Path) -> None:
             httpd, "/api/bots/thyca/dm/turn", method="POST", data=body
         )
         assert turned["reply"] == "pong"
-        assert llm.requests[0][-1].content == text
+        assert llm.requests[0][-1].content.split("\n<context_budget>\n")[0] == text
     finally:
         _stop(httpd, thread)
         app.shutdown()

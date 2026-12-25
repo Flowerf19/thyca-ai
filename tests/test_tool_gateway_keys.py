@@ -232,3 +232,31 @@ def test_gateway_preserves_raw_handles_when_spec_opts_out(tmp_path: Path) -> Non
         assert res_locked.content == "kept={{key:thyca/wild_key}}"
     finally:
         reset_bot_id(tok)
+
+
+def test_gateway_scrubs_the_kept_text_of_a_clipped_result(tmp_path: Path) -> None:
+    gateway, vault, _ = _make_gateway(tmp_path)
+    vault.put_bot_key(
+        "march7th",
+        "discord_token",
+        "disc-live-secret-999",
+        targets=["mcp:discord"],
+    )
+    call = ToolCall(
+        id="c1",
+        name="discord__guild_info",
+        arguments={"token": "{{key:discord_token}}" * 3000},
+    )
+
+    async def run() -> str:
+        result = await gateway.submit(call)
+        assert result.exec_ref == "exec1"
+        return gateway.executions["exec1"].entry.content
+
+    tok = bind_bot_id("march7th")
+    try:
+        kept = asyncio.run(run())
+    finally:
+        reset_bot_id(tok)
+    assert "disc-live-secret-999" not in kept
+    assert "[REDACTED:key:discord_token]" in kept

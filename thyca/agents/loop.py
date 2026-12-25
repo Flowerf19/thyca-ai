@@ -92,7 +92,8 @@ class AgentLoop:
     def _hot_tokens(self, hot: object) -> int:
         if not isinstance(hot, ActiveSnapshot):
             return 0
-        return _chars_to_tokens(self._prompts.build(hot))
+        return _chars_to_tokens(
+            self._prompts.build(hot) + self._prompts.budget_section(hot))
 
     def _tools_tokens(self) -> int:
         if not self._tools:
@@ -201,6 +202,7 @@ class AgentLoop:
             self._observe.user(stage, persisted_message=persisted)
         else:
             self._assemble.assemble(stage, user_msg, append_user=False)
+        self._assemble.attach_budget(stage)
         emit_event(event_sink, TurnEvent(type="turn.accepted", bot_id=stage.bot_id))
         run_start = len(stage.messages)
 
@@ -271,6 +273,7 @@ class AgentLoop:
                 )
                 stage.messages = list(self._conversations.current.messages)
                 self._assemble.assemble(stage, "", append_user=False)
+                self._assemble.attach_budget(stage)
                 run_start = max(0, len(stage.messages) - (1 + len(stage.results)))
             stage.llm_estimate_tokens = None
             if stage.round == self._loop_max:

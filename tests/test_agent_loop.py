@@ -643,9 +643,11 @@ def test_loop_injects_context_budget_signal(tmp_path: Path) -> None:
     )
     system = llm.requests[0][0]
     assert system.role == "system"
-    assert "<context_budget>" in (system.content or "")
-    assert "state=roomy" in (system.content or "")
-    assert "checkpoint=recorded" in (system.content or "")
+    assert "<context_budget>" not in (system.content or "")
+    user = llm.requests[0][-1]
+    assert "<context_budget>" in (user.content or "")
+    assert "state=roomy" in (user.content or "")
+    assert "checkpoint=recorded" in (user.content or "")
 
 
 def test_loop_context_budget_warns_before_backstop(tmp_path: Path) -> None:
@@ -670,10 +672,10 @@ def test_loop_context_budget_warns_before_backstop(tmp_path: Path) -> None:
         )
         == "ok"
     )
-    system_text = llm.requests[0][0].content or ""
-    assert "checkpoint=none" in system_text
-    assert "state=prepare" in system_text or "state=mandatory" in system_text
-    assert "Checkpoint" in system_text
+    signal = llm.requests[0][-1].content or ""
+    assert "checkpoint=none" in signal
+    assert "state=prepare" in signal or "state=mandatory" in signal
+    assert "Checkpoint" in signal
 
 
 def test_loop_checkpoint_tool_call_is_seen_next_turn(tmp_path: Path) -> None:
@@ -725,8 +727,8 @@ def test_loop_checkpoint_tool_call_is_seen_next_turn(tmp_path: Path) -> None:
     assert checkpoint["task_id"].startswith("task-")
     assert "Done A; next B" in facade.get(memory_id=checkpoint["memory_id"])
     assert asyncio.run(loop.run("continue", hot=hot)) == "continued"
-    next_system = llm.requests[2][0].content or ""
-    assert "checkpoint=recorded" in next_system
+    next_signal = llm.requests[2][-1].content or ""
+    assert "checkpoint=recorded" in next_signal
 
 
 def test_loop_context_budget_marks_old_checkpoint_stale(tmp_path: Path) -> None:
@@ -775,9 +777,9 @@ def test_loop_context_budget_marks_old_checkpoint_stale(tmp_path: Path) -> None:
         )
         == "ok"
     )
-    system_text = llm.requests[0][0].content or ""
-    assert "checkpoint=stale" in system_text
-    assert "Refresh the checkpoint" in system_text
+    signal = llm.requests[0][-1].content or ""
+    assert "checkpoint=stale" in signal
+    assert "Refresh the checkpoint" in signal
 
 
 def test_loop_context_budget_respects_unavailable_memory_tools(tmp_path: Path) -> None:
@@ -800,9 +802,9 @@ def test_loop_context_budget_respects_unavailable_memory_tools(tmp_path: Path) -
         )
         == "ok"
     )
-    system_text = llm.requests[0][0].content or ""
-    assert "Memory write tools are unavailable" in system_text
-    assert "call memory_task" not in system_text
+    signal = llm.requests[0][-1].content or ""
+    assert "Memory write tools are unavailable" in signal
+    assert "call memory_task" not in signal
 
 
 def test_a_turn_at_the_edge_of_the_context_is_shortened_not_refused(tmp_path: Path) -> None:

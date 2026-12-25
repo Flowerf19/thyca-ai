@@ -224,8 +224,7 @@ class ToolGateway:
                         raw = task.result()
                         if isinstance(raw, Detached):
                             return self._retain_detached(call, execution, raw)
-                        self._drop(execution)
-                        return self._resolve(call, raw, execution.scrub_map)
+                        return self._settle_inline(call, execution, raw)
                 execution.exposed = True
                 entry.exposed = True
                 self._evict_settled()
@@ -244,8 +243,7 @@ class ToolGateway:
             raw = task.result()
             if isinstance(raw, Detached):
                 return self._retain_detached(call, execution, raw)
-            self._drop(execution)
-            return self._resolve(call, raw, execution.scrub_map)
+            return self._settle_inline(call, execution, raw)
         finally:
             reset_execution(token)
 
@@ -262,20 +260,46 @@ class ToolGateway:
         msg = scrub_secrets(raw.message, execution.scrub_map)
         return _result(call, self._cap(msg, execution.id), is_error=False, exec_ref=execution.id)
 
-    def _resolve(
-        self, call: ToolCall, raw: object, scrub_map: dict[str, str] | None = None
+    def _settle_inline(
+        self, call: ToolCall, execution: Execution, raw: object
     ) -> ToolResult:
+        """Result of a handler that finished inside the soft window. A clipped
+        one keeps its full text under its exec id; any other is dropped."""
         if isinstance(raw, ToolResult):
-            exec_ref = raw.exec_ref if raw.exec_ref in self._executions else None
-            content = scrub_secrets(raw.content, scrub_map or {})
-            return _result(
-                call, self._cap(content, None),
-                is_error=raw.is_error, exec_ref=exec_ref,
-            )
-        if not isinstance(raw, str):
+            content = scrub_secrets(raw.content, execution.scrub_map)
+            is_error = raw.is_error
+            if raw.exec_ref is not None:
+                self._drop(execution)
+                exec_ref = raw.exec_ref if raw.exec_ref in self._executions else None
+                return _result(call, content, is_error=is_error, exec_ref=exec_ref)
+        elif isinstance(raw, str):
+            content = scrub_secrets(raw, execution.scrub_map)
+            is_error = False
+        else:
+            self._drop(execution)
             return _result(call, "handler must return str or ToolResult", is_error=True)
-        content = scrub_secrets(raw, scrub_map or {})
-        return _result(call, self._cap(content, None), is_error=False)
+        if len(content.encode("utf-8")) <= self._result_cap:
+            self._drop(execution)
+            return _result(call, content, is_error=is_error)
+        self._retain_clipped(execution, content, is_error=is_error)
+        return _result(
+            call, self._cap(content, execution.id),
+            is_error=is_error, exec_ref=execution.id,
+        )
+
+    def _retain_clipped(
+        self, execution: Execution, content: str, *, is_error: bool
+    ) -> None:
+        """SECURITY: ``content`` must already be scrubbed; it is stored as is."""
+        if execution.proc is not None and self._background is not None:
+            self._background.drop(execution.proc.id)
+            execution.proc = None
+        execution.kind = TASK
+        execution.entry = self._tasks.keep(execution.id, content, is_error=is_error)
+        execution.exposed = True
+        execution.scrub_map = {}
+        execution.finish(error=is_error)
+        self._evict_settled()
 
     def _settle_task(self, execution: Execution, task: asyncio.Task) -> None:
         entry = execution.entry
@@ -345,8 +369,8 @@ class ToolGateway:
             del self._locks[key]
             overflow -= 1
 
-    def _cap(self, content: str, eid: str | None) -> str:
-        more = f'read more: tool_read id="{eid}"' if eid else None
+    def _cap(self, content: str, eid: str) -> str:
+        more = f'read more: tool_read id="{eid}" offset/limit'
         return cap_reply(content, self._result_cap, more=more)
 
 
@@ -380,7 +404,9 @@ def tool_read_spec(gateway: ToolGateway | None) -> ToolSpec:
             "background:true ('started: exec<N>'). Each read returns only new "
             "output since the last check; offset/limit page the retained output "
             "by lines. Positional paging never moves the temporal delta cursor: "
-            "a later plain read may repeat already-paged bytes. wait: seconds to wait "
+            "a later plain read may repeat already-paged bytes. A result that was "
+            "clipped for length is kept under the exec id in its marker. "
+            "wait: seconds to wait "
             "for completion before replying (0..60, default 0)."
         ),
         parameters={

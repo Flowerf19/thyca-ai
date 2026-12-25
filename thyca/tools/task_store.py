@@ -27,7 +27,7 @@ class _TrackedTask:
 
     __slots__ = ("content", "done", "exposed", "id", "is_error", "overflow", "task")
 
-    def __init__(self, tid: str, task: asyncio.Task) -> None:
+    def __init__(self, tid: str, task: asyncio.Task | None) -> None:
         self.id = tid
         self.task = task
         self.done = asyncio.Event()
@@ -55,6 +55,15 @@ class TaskStore:
         task.add_done_callback(lambda t, entry=entry: self._settle(entry, t))
         return entry
 
+    def keep(self, tid: str, text: str, *, is_error: bool) -> _TrackedTask:
+        """Retain the text of an already finished call for later reads."""
+        entry = _TrackedTask(tid, None)
+        self._store(entry, text, is_error)
+        entry.exposed = True
+        entry.done.set()
+        self._tasks[tid] = entry
+        return entry
+
     def known_ids(self) -> list[str]:
         return list(self._tasks)
 
@@ -77,12 +86,18 @@ class TaskStore:
             else:
                 text = "handler must return str or ToolResult"
                 entry.is_error = True
-        kept = head_bytes(text.encode("utf-8"), RETAINED_MAX_BYTES)
-        entry.content = kept.decode("utf-8")
-        entry.overflow = len(text.encode("utf-8")) - len(kept)
+        self._store(entry, text, entry.is_error)
         entry.done.set()
-        if not entry.exposed:
-            self._tasks.pop(entry.id, None)
+        if not entry.exposed and self._tasks.get(entry.id) is entry:
+            self._tasks.pop(entry.id)
+
+    @staticmethod
+    def _store(entry: _TrackedTask, text: str, is_error: bool) -> None:
+        raw = text.encode("utf-8")
+        kept = head_bytes(raw, RETAINED_MAX_BYTES)
+        entry.content = kept.decode("utf-8")
+        entry.overflow = len(raw) - len(kept)
+        entry.is_error = is_error
 
     async def read(
         self,
@@ -119,5 +134,6 @@ class TaskStore:
         entry = self._tasks.get(tid)
         if entry is None:
             raise unknown_id("task", tid, self.known_ids())
-        entry.task.cancel()
+        if entry.task is not None:
+            entry.task.cancel()
         await await_done(entry.done, _KILL_WAIT_S)

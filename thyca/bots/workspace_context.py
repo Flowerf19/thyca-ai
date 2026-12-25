@@ -44,11 +44,10 @@ def overhead_tokens(
     schemas before the hot snapshot exists)."""
 
 
-    hot_tokens = (
-        _chars_to_tokens(PromptManager(thyca_dir).build(hot))
-        if hot is not None
-        else 0
-    )
+    hot_tokens = 0
+    if hot is not None:
+        prompts = PromptManager(thyca_dir)
+        hot_tokens = _chars_to_tokens(prompts.build(hot) + prompts.budget_section(hot))
     tools_tokens = (
         _chars_to_tokens(_json.dumps(tool_schemas or [], ensure_ascii=False))
         if tool_schemas is not None else 0

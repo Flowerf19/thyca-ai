@@ -321,7 +321,7 @@ async def test_huge_output_caps_head_tail_with_marker() -> None:
     assert head == "A" * 8192
     assert tail == "A" * (24576 - 4) + "TAIL"
     assert marker.startswith("[... clipped 7236 bytes")
-    assert "full output was not retained" in marker
+    assert 'read more: tool_read id="exec1" offset/limit' in marker
 
 
 @pytest.mark.asyncio

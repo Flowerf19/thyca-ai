@@ -94,7 +94,7 @@ async def test_output_capped_head_tail_with_marker(tmp_path: Path) -> None:
     ahead, marker, tail = rest.split("\n", 2)
     assert ahead == "A" * 8184
     assert marker.startswith("[... clipped 7245 bytes")
-    assert "full output was not retained" in marker
+    assert 'read more: tool_read id="exec1" offset/limit' in marker
     assert tail.endswith("TAIL\n")
     assert len(("exit: 0\n" + ahead + tail).encode("utf-8")) == 32_768
 

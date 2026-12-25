@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 from thyca.conversations.runtime.wire import is_sidecar_message
 from thyca.core.protocol import Message
 from thyca.llms.prompt_manager import PromptManager
@@ -39,3 +41,20 @@ class Assemble:
         if append_user:
             messages.append(Message(role="user", content=user_msg))
         stage.messages = messages
+
+    def attach_budget(self, stage: Stage) -> None:
+        """Put the budget signal on the last user message of the wire copy.
+
+        INVARIANT: call only after that message was persisted: the signal is
+        never part of the saved conversation."""
+        if not isinstance(stage.hot, ActiveSnapshot):
+            return
+        section = self._prompts.budget_section(stage.hot)
+        if not section:
+            return
+        for index in range(len(stage.messages) - 1, -1, -1):
+            message = stage.messages[index]
+            if message.role == "user":
+                stage.messages[index] = replace(
+                    message, content=f"{message.content}\n{section}")
+                return

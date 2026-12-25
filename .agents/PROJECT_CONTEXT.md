@@ -113,6 +113,9 @@ Mục tiêu của file này là mô tả trạng thái thật tại HEAD. Mã ng
 - Dòng thói quen: `thyca/memories/habit_sharing.py` là chỗ duy nhất gỡ, đánh dấu riêng (`<!-- private -->` trong `USER.md` của bot, `"about_user":false` ở mục ngày) hay mở lại; `profile_merge.json` ghi dòng nào của hồ sơ chung đến từ đâu (`links`).
 - Những gì bộ nhớ hứa với người dùng (thời hạn, việc có hạn, nhắc giờ, hồ sơ chung, quên) nằm ở `.agents/decisions/2026-12-25-memory-rules.md`; `tests/test_memory_rules.py` kiểm tra từng luật qua app thật. Đổi luật thì đổi bảng đó trước, có lời của user.
 - Lượt sắp chạm giới hạn ngữ cảnh: mọi chỗ hỏi "còn vừa không" (`thyca/agents/loop.py`, `thyca/bots/runtime.py`) phải tính cả đoạn `<context_budget>` (`WorkspaceContextBuilder.with_context_budget`), nếu không lượt bị từ chối thay vì được rút gọn.
+- `<context_budget>` không nằm trong system prompt: số của nó đổi mỗi lượt, nên nó đứng cuối tin user hiện tại, chỉ trong bản gửi model (`Assemble.attach_budget`, sau khi tin đã được lưu). Nhờ vậy provider dùng lại được cache của phần trước.
+- Guard giữa lượt (`thyca/agents/shrink.py`) rút kết quả cũ trước. Chỉ khi vẫn quá 95% nó mới rút cả 3 vòng cuối, vòng cũ trước, trong một vòng thì chia đều, mỗi kết quả giữ ít nhất 500 ký tự đầu.
+- Kết quả bị cắt vì quá 32KB được giữ nguyên văn (tối đa 1MB, đã che secret) dưới id `exec<N>` để đọc lại bằng `tool_read`; `read` nhận `offset`/`limit` theo dòng.
 - Markdown của bộ nhớ vẫn là nguồn sự thật của bộ nhớ. SQLite của bộ nhớ chỉ là mục lục suy ra (derived index).
 
 ## Việc còn mở (nói rõ, không giấu)

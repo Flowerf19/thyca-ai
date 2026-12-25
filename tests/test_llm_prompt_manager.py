@@ -61,11 +61,13 @@ def test_build_is_deterministic() -> None:
     assert manager.build(hot) == manager.build(hot)
 
 
-def test_context_budget_renders_after_rules_only_when_present() -> None:
+def test_context_budget_is_its_own_section_outside_the_system_prompt() -> None:
     manager = PromptManager()
-    text = manager.build(_hot(context_budget="used=83% state=prepare"))
-    assert text.endswith("<context_budget>\nused=83% state=prepare\n</context_budget>")
-    assert "<context_budget>" not in manager.build(_hot())
+    hot = _hot(context_budget="used=83% state=prepare")
+    assert manager.budget_section(hot) == "<context_budget>\nused=83% state=prepare\n</context_budget>"
+    assert manager.build(hot) == manager.build(_hot())
+    assert "<context_budget>" not in manager.build(hot)
+    assert manager.budget_section(_hot()) == ""
 
 
 @pytest.mark.parametrize("name", ["soul", "identity", "user"])

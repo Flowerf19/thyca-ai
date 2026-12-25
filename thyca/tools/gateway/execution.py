@@ -102,12 +102,12 @@ class Execution:
 
 
 def cap_reply(
-    text: str, cap: int = REPLY_CAP_BYTES, *, more: str | None, unstored: int = 0
+    text: str, cap: int = REPLY_CAP_BYTES, *, more: str, unstored: int = 0
 ) -> str:
     """Cap one reply at `cap` bytes as head+tail; clipped replies carry a
     marker with the hidden byte count. `more` names how to read on (a tracked
-    exec id) or None when nothing is retained (fast path). `unstored` counts
-    bytes past retention that were never kept (folded into the marker)."""
+    exec id). `unstored` counts bytes past retention that were never kept
+    (folded into the marker)."""
     raw = text.encode("utf-8")
     if len(raw) <= cap and not unstored:
         return text
@@ -117,23 +117,25 @@ def cap_reply(
     marker = f"\n[... clipped {hidden} bytes"
     if unstored:
         marker += f" (includes {unstored} past retention, not stored)"
-    marker += f"; {more}]" if more else "; full output was not retained]"
+    marker += f"; {more}]"
     return head.decode("utf-8") + marker + "\n" + tail.decode("utf-8")
 
 
-def page_lines(text: str, offset: int, limit: int, *, unstored: int = 0) -> str:
+def page_lines(
+    text: str, offset: int, limit: int, *, unstored: int = 0, kept: str = " retained"
+) -> str:
     """Render retained lines [offset, offset+limit); past-end offsets report
     the gap honestly instead of inventing output."""
     lines = text.splitlines()
     if offset >= len(lines):
-        gap = f"(gap: line offset {offset} is past the {len(lines)} retained lines"
+        gap = f"(gap: line offset {offset} is past the {len(lines)}{kept} lines"
         if unstored:
             gap += f"; {unstored} bytes past retention were not stored"
         return gap + ")"
     page = lines[offset : offset + limit]
     out = "\n".join(page)
     if offset + limit < len(lines) or unstored:
-        out += f"\n[page: lines {offset + 1}-{offset + len(page)} of {len(lines)} retained"
+        out += f"\n[page: lines {offset + 1}-{offset + len(page)} of {len(lines)}{kept}"
         if unstored:
             out += f"; {unstored} bytes past retention were not stored"
         out += "]"

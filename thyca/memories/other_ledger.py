@@ -65,7 +65,7 @@ def _journal_entries(raw_lines: list[str]) -> list[tuple[str, str, str]]:
     return entries
 
 
-def _polarity_conflict(inc_raw: str, cand_raw: str) -> bool:
+def polarity_conflict(inc_raw: str, cand_raw: str) -> bool:
     """True when raw forms disagree on a polarity token (accent folding can hide this)."""
     inc_acc = set(_ACCENT_WORD_RE.findall(inc_raw.casefold()))
     cand_acc = set(_ACCENT_WORD_RE.findall(cand_raw.casefold()))
@@ -76,7 +76,7 @@ def _entries_match(inc_raw: str, inc_norm: str, cand_raw: str, cand_norm: str) -
     """True when incoming entry duplicates candidate without clobbering updates/reversals."""
     if not inc_norm or not cand_norm:
         return False
-    if _polarity_conflict(inc_raw, cand_raw):
+    if polarity_conflict(inc_raw, cand_raw):
         return False
     if inc_norm == cand_norm:
         return True
@@ -112,7 +112,7 @@ def _is_other_duplicate(
     inc_content_norm = norm_words(incoming_content_raw) if incoming_content_raw else ""
     for first_raw, cand_content_raw, full_raw in _journal_entries(raw_lines):
         full_norm = norm_words(full_raw)
-        if incoming_norm == full_norm and not _polarity_conflict(incoming_raw, full_raw):
+        if incoming_norm == full_norm and not polarity_conflict(incoming_raw, full_raw):
             return True
         if inc_content_norm:
             if cand_content_raw:
@@ -144,6 +144,11 @@ def _is_other_duplicate(
     return False
 
 
+def _can_carry_mark(meta: HeadingMeta, body: list[str]) -> bool:
+    """False for an unmarked entry with several facts: the mark would cover all of them."""
+    return meta.about_user or len(_journal_entries(body)) == 1
+
+
 def append_other_journal(
     facade,
     topic: str,
@@ -154,9 +159,14 @@ def append_other_journal(
     bots: list[str] | tuple[str, ...] | None = None,
     chat: str | None = None,
     proj: str | None = None,
+    about_user: bool = False,
     now: datetime | None = None,
 ) -> str | None:
-    """Append a non-task/non-habit fact to today's topic-scoped block or skip dupes."""
+    """Append a non-task/non-habit fact to today's topic-scoped block or skip dupes.
+
+    A fact for the shared profile (``about_user``) gets an entry of its own, so
+    that the mark covers nothing else and forgetting it takes nothing else away.
+    """
     validate_entry_fields(topic, summary, content, importance)
     normalized_proj = _absolute_proj(proj)
     clean_chat = chat.strip() if isinstance(chat, str) and chat.strip() else None
@@ -199,12 +209,19 @@ def append_other_journal(
                 raw_body_lines,
                 incoming_content_raw=incoming_content_raw,
             ):
-                if importance > meta.importance and facade._may_mutate(sid, now):
-                    facade.writer.reinforce(sid, importance=importance, now=now)
+                if about_user and not _can_carry_mark(meta, raw_body_lines):
+                    continue
+                if facade._may_mutate(sid, now):
+                    if importance > meta.importance:
+                        facade.writer.reinforce(sid, importance=importance, now=now)
+                    if about_user and not meta.about_user:
+                        facade.writer.update_memory(sid, about_user=True)
                     facade._refresh_index(now)
                 return sid
             if (
-                meta.proj == normalized_proj
+                not about_user
+                and not meta.about_user
+                and meta.proj == normalized_proj
                 and journal_target is None
                 and norm_words(meta.title) == topic_norm
                 and facade._may_mutate(sid, now)
@@ -229,18 +246,22 @@ def append_other_journal(
                 matched_cross_day = any(
                     (
                         incoming_norm == norm_words(full_raw)
-                        and not _polarity_conflict(incoming_raw, full_raw)
+                        and not polarity_conflict(incoming_raw, full_raw)
                     )
                     or (
                         not content_lines
                         and incoming_norm == norm_words(first_raw)
-                        and not _polarity_conflict(incoming_raw, first_raw)
+                        and not polarity_conflict(incoming_raw, first_raw)
                     )
                     for first_raw, _cand_content_raw, full_raw in _journal_entries(existing_lines)
                 )
                 if not matched_cross_day:
                     continue
+                if about_user and not _can_carry_mark(existing_meta, existing_lines):
+                    continue
                 if facade._may_mutate(sid, now):
+                    if about_user and not existing_meta.about_user:
+                        facade.writer.update_memory(sid, about_user=True)
                     facade.writer.reinforce(
                         sid,
                         importance=max(existing_meta.importance, importance),
@@ -270,4 +291,5 @@ def append_other_journal(
             proj=proj,
             chat=chat,
             bots=bots,
+            about_user=about_user,
         )

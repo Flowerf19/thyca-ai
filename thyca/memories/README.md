@@ -72,6 +72,15 @@ Thẻ việc có thể mang `due` (`YYYY-MM-DD` hoặc `YYYY-MM-DDTHH:MM`), `rem
 - Nhắc trong lúc trò chuyện (`task_mentions.py`): trong chat riêng với người dùng, việc gần hạn chưa ai nhắc hôm nay có thêm chữ `mention today`. Bot trả lời xong thì ghi `said` là hôm nay, nên cả đội chỉ nhắc một lần mỗi ngày, kể cả sau khi mở lại. Lượt lỗi thì nhường cho lượt sau. Không nhắc trong nhóm, lượt chạy theo lịch và khi bot làm việc cho bot khác.
 - Lời nhắc theo giờ (`app/background_jobs/reminders.py`): mỗi lượt của bộ hẹn giờ, việc mở có `remind_at` đã tới được gửi chung trong một tin của Thyca, ở chat riêng của người dùng với Thyca. Model lỗi hoặc im quá 60 giây thì gửi câu cố định có tên việc. Trễ từ 5 phút thì thêm giờ đã hẹn. Chat đang bận thì chờ lượt sau. Gửi xong mới xóa `remind_at` trong file ngày; tin đã gửi mang mã `việc@giờ`, nên dừng giữa chừng cũng không gửi lại.
 
+## Điều bền vững về người dùng
+
+Ghi chú có `about_user` trong tiêu đề (tên, ngôn ngữ, sức khỏe, gia đình, nhà ở, công việc) được đưa vào hồ sơ chung: khối tự động `## Profile` của `USER.md`. Ghi chú này luôn đứng riêng một mục, không gộp với ghi chú không đánh dấu.
+
+- Sau mỗi lượt dọn, `app/background_jobs/profile_merge.py` gom ghi chú có dấu của mọi bot, dòng tự động trong `bots/*/USER.md` và thói quen người dùng tự nói. Không có gì mới hoặc đổi thì không gọi model. Cuộc gọi nằm ngoài mọi cuộc trò chuyện, không để lại dòng nào trong chat.
+- Model chỉ đề nghị. `memories/user_facts.py` quyết định: một dòng cũ chỉ bị bỏ khi câu trả lời nêu một điều mới không cũ hơn dòng đó, hoặc khi dòng mới nói đủ mọi chữ của nó. Còn lại giữ nguyên từng chữ. Dòng mới phải nêu nguồn.
+- `prof` trong tiêu đề giữ mã của các dòng hồ sơ sinh ra từ ghi chú. Quên ghi chú, hoặc bỏ dấu (`about_user=false`), thì các dòng đó rời khối tự động trước, rồi ghi chú mới bị xóa. Chữ người dùng tự viết ngoài khối không bị đụng. Ghi chú hết hạn thì dòng hồ sơ vẫn ở lại.
+- Đã gộp những gì thì ghi ở `bots/thyca/workspace/profile_merge.json`. Mất file này chỉ tốn thêm một lần gọi model.
+
 ## Một leaf xuyên ba lớp
 
 ```md

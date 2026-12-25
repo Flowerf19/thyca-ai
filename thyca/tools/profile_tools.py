@@ -1,9 +1,9 @@
-"""Thyca-only profile tool (``profile_update``): write side of the
-shared-profile aggregation.
+"""Thyca-only profile tool (``profile_update``): rewrite the auto block of
+the shared profile in a talk with the user.
 
-The scheduled aggregation turn decides the full desired line set and
-calls this tool; the safe file mechanics live in
-:mod:`thyca.memories.profile`. Child bots are refused at the handler (and
+Thyca decides the full desired line set and calls this tool; the safe file
+mechanics live in :mod:`thyca.memories.profile`. The merge of new facts
+(:mod:`thyca.app.background_jobs.profile_merge`) does not use it. Child bots are refused at the handler (and
 the name is not baseline, so their cards do not carry it either).
 """
 from __future__ import annotations

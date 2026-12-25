@@ -345,15 +345,13 @@ def _sim_idle_sweep_group_flush_leaks_dm_tasks_and_habits(root: Path) -> EdgeCas
             current_cfg=lambda: cfg,
             construction_cfg=cfg,
             submit=loop.run_until_complete,
-            scheduled_turn=lambda _bot, _prompt: {"reply": "ok"},
             bot_dm=lambda _bot: {},
             post_bot_dm_message=lambda *_args, **_kwargs: {},
             injected_connect=stub,
             facade=facade,
         )
         svc = BackgroundJobsService(deps)
-        svc._profile_last_run = 10**12
-        svc._profile_signatures = {}
+        svc.aggregate_team_profiles = lambda: {"ran": False}
         svc.sweep_idle_conversations(idle_s=900)
     finally:
         loop.close()
@@ -810,15 +808,13 @@ def _sim_idle_sweep_compacts_after_silent_extractor_failure(root: Path) -> EdgeC
             current_cfg=lambda: cfg,
             construction_cfg=cfg,
             submit=loop.run_until_complete,
-            scheduled_turn=lambda _bot, _prompt: {"reply": "ok"},
             bot_dm=lambda _bot: {},
             post_bot_dm_message=lambda *_args, **_kwargs: {},
             injected_connect=failing_stub,
             facade=facade,
         )
         svc = BackgroundJobsService(deps)
-        svc._profile_last_run = 10**12
-        svc._profile_signatures = {}
+        svc.aggregate_team_profiles = lambda: {"ran": False}
         report1 = svc.sweep_idle_conversations(idle_s=900)
         report2 = svc.sweep_idle_conversations(idle_s=900)
     finally:

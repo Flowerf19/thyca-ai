@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from dataclasses import replace
 from pathlib import Path
 
@@ -273,11 +274,21 @@ def test_no_flush_when_agent_checkpointed_segment(tmp_path: Path) -> None:
         app.shutdown()
 
 
-def test_aggregate_team_profiles_runs_thyca_turn_and_strips_legacy(
-    tmp_path: Path, monkeypatch
+class _MergeLLM(_CaptureLLM):
+    """Says of every new fact that present line 1 tells it already."""
+
+    async def chat(self, messages, tools=None):
+        reply = await super().chat(messages, tools)
+        facts = re.findall(r"^(N\d+) ", messages[-1].content or "", re.MULTILINE)
+        same = [{"fact": fact, "line": "L1"} for fact in facts]
+        return replace(reply, content=json.dumps({"same": same}))
+
+
+def test_aggregate_team_profiles_asks_once_outside_the_chat_and_strips_legacy(
+    tmp_path: Path,
 ) -> None:
 
-    llm = _CaptureLLM()
+    llm = _MergeLLM()
     app = _chat(tmp_path, llm)
     try:
         app._bots.create(BotCard(bot_id="coder", name="coder", role="Coder",
@@ -296,16 +307,11 @@ def test_aggregate_team_profiles_runs_thyca_turn_and_strips_legacy(
             f"{LEGACY_END}\n",
             encoding="utf-8",
         )
-        calls = []
-        monkeypatch.setattr(
-            app._background_jobs._deps, "scheduled_turn",
-            lambda bot_id, text: (calls.append((bot_id, text)), {"id": "dm"})[1],
-        )
         result = app.aggregate_team_profiles()
         assert result["ran"] is True
-        assert len(calls) == 1
-        assert calls[0][0] == "thyca"
-        prompt = calls[0][1]
+        assert len(llm.prompts) == 1
+        assert app._conversations.store.list_paths() == []
+        prompt = llm.prompts[0]
         assert "coder fact" in prompt
         assert "Writes code." in prompt
         text = shared.read_text(encoding="utf-8")
@@ -315,11 +321,9 @@ def test_aggregate_team_profiles_runs_thyca_turn_and_strips_legacy(
         app.shutdown()
 
 
-def test_aggregate_team_profiles_skips_within_window(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_aggregate_team_profiles_skips_when_nothing_is_new(tmp_path: Path) -> None:
 
-    llm = _CaptureLLM()
+    llm = _MergeLLM()
     app = _chat(tmp_path, llm)
     try:
         app._bots.create(BotCard(bot_id="coder", name="coder", role="Coder",
@@ -331,14 +335,13 @@ def test_aggregate_team_profiles_skips_within_window(
             f"- coder fact\n{PROFILE_AUTO_END}\n",
             encoding="utf-8",
         )
-        calls = []
-        monkeypatch.setattr(
-            app._background_jobs._deps, "scheduled_turn",
-            lambda bot_id, text: (calls.append((bot_id, text)), {"id": "dm"})[1],
+        (tmp_path / "USER.md").write_text(
+            f"# User\n## Profile\n{PROFILE_AUTO_START}\n- coder fact\n{PROFILE_AUTO_END}\n",
+            encoding="utf-8",
         )
         assert app.aggregate_team_profiles()["ran"] is True
         assert app.aggregate_team_profiles()["ran"] is False
-        assert len(calls) == 1
+        assert len(llm.prompts) == 1
     finally:
         app.shutdown()
 
@@ -353,7 +356,7 @@ def test_aggregate_team_profiles_skips_without_input(tmp_path: Path) -> None:
 
 
 def test_thyca_explicit_habit_reaches_user_direct_and_idle_sweep_promotes_bot_habits(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path,
 ) -> None:
     llm = _CaptureLLM()
     app = _chat(tmp_path, llm)
@@ -389,22 +392,15 @@ def test_thyca_explicit_habit_reaches_user_direct_and_idle_sweep_promotes_bot_ha
         finally:
             reset_bot_id(tok2)
 
-        direct = app._background_jobs._user_direct_profile_observations()
-        assert any(r["habit"] == "tra loi ngan gon thang vao van de" for r in direct)
-
-        calls = []
-        monkeypatch.setattr(
-            app._background_jobs._deps,
-            "scheduled_turn",
-            lambda bot_id, text: (calls.append((bot_id, text)), {"id": "dm"})[1],
-        )
         app.sweep_idle_conversations(idle_s=900)
         m7_user = app._bots.bot_dir("march7th") / "USER.md"
         assert m7_user.is_file()
         assert "ban tin 4 dong van ban thuan" in m7_user.read_text(encoding="utf-8")
-        assert len(calls) == 1
-        assert "tra loi ngan gon thang vao van de" in calls[0][1]
-        assert "ban tin 4 dong van ban thuan" in calls[0][1]
+        assert len(llm.prompts) == 1
+        assert "tra loi ngan gon thang vao van de" in llm.prompts[0]
+        assert "stated by the user): tra loi ngan gon thang vao van de" in llm.prompts[0]
+        assert "ban tin 4 dong van ban thuan" in llm.prompts[0]
+        assert "own notes of bot march7th): ban tin 4 dong van ban thuan" in llm.prompts[0]
     finally:
         app.shutdown()
 

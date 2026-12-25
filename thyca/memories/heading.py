@@ -56,6 +56,8 @@ class HeadingMeta:
     due: str | None = None
     remind_at: str | None = None
     said: str | None = None
+    about_user: bool = False
+    prof: tuple[str, ...] = ()
 
 
 def utc_now(now: datetime | None = None) -> datetime:
@@ -237,6 +239,10 @@ def render_heading(meta: HeadingMeta) -> str:
         value = getattr(meta, key)
         if value is not None:
             payload[key] = value
+    if meta.about_user:
+        payload["about_user"] = True
+    if meta.prof:
+        payload["prof"] = list(meta.prof)
     if meta.habit is not None:
         payload["habit"] = meta.habit
     if meta.habit_explicit:
@@ -313,6 +319,9 @@ def _from_json(blob: str) -> dict[str, Any]:
         return value if isinstance(value, str) and valid(value) else None
 
     kind = text("kind", TASK_KINDS.__contains__)
+    prof = data.get("prof")
+    if not isinstance(prof, list):
+        prof = []
     return {
         "entry_id": text("id", ENTRY_ID_RE.fullmatch),
         "importance": _coerce_imp(data.get("imp")),
@@ -327,6 +336,10 @@ def _from_json(blob: str) -> dict[str, Any]:
         "due": text("due", lambda value: is_day(value) or is_minute(value)),
         "remind_at": text("remind_at", is_minute),
         "said": text("said", is_day),
+        "about_user": data.get("about_user") is True,
+        "prof": tuple(
+            key for key in prof if isinstance(key, str) and ENTRY_ID_RE.fullmatch(key)
+        ),
         "habit": text("habit", str.strip) if kind is not None else None,
         "habit_explicit": data.get("habit_explicit") is True,
     }

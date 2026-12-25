@@ -302,7 +302,6 @@ class ChatApp:
             current_cfg=self._current_cfg,
             construction_cfg=self._cfg,
             submit=self._submit,
-            scheduled_turn=self.scheduled_turn,
             bot_dm=self.bot_dm,
             post_bot_dm_message=self.post_bot_dm_message,
             injected_connect=self._injected_connect,
@@ -1076,11 +1075,7 @@ class ChatApp:
         return self._background_jobs.send_due_reminders()
 
     def aggregate_team_profiles(self) -> dict:
-        """Scheduled Thyca turn: review per-bot profile blocks → shared USER.md.
-
-        TURN-CURATE aggregation: runs at most once a day; best-effort,
-        never raises.
-        """
+        """Merge what the bots newly know about the user into the shared profile."""
         return self._background_jobs.aggregate_team_profiles()
 
     def get_payload(self, conversation_id: str) -> dict:

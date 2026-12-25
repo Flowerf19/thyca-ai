@@ -392,15 +392,13 @@ def _sim_ghost_idle_sweep_15m_lifecycle(root: Path) -> EdgeCaseResult:
             current_cfg=lambda: cfg,
             construction_cfg=cfg,
             submit=loop.run_until_complete,
-            scheduled_turn=lambda _bot, _prompt: {"reply": "ok"},
             bot_dm=lambda _bot: {},
             post_bot_dm_message=lambda *_args, **_kwargs: {},
             injected_connect=stub,
             facade=facade,
         )
         svc = BackgroundJobsService(deps)
-        svc._profile_last_run = 10**12
-        svc._profile_signatures = {}
+        svc.aggregate_team_profiles = lambda: {"ran": False}
         report1 = svc.sweep_idle_conversations(idle_s=900)
         first_sweep_calls = stub.calls
         report2 = svc.sweep_idle_conversations(idle_s=900)

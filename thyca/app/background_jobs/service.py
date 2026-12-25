@@ -1,21 +1,20 @@
-"""Background jobs service: idle sweep, profile aggregation, memory hooks.
+"""Background jobs service: idle sweep, reminders, profile merge, memory hooks.
 
 Owns the sidecar work ChatApp installs as BotRuntime hooks
 (memory_flush/memory_searcher/memory_task_catalog), the scheduler's
-idle sweep and task reminders, and the daily team-profile aggregation. ChatApp keeps thin
+idle sweep and task reminders, and the merge of the shared profile. ChatApp keeps thin
 wrappers with identical signatures; hook installs and scheduler calls
 are untouched.
 
-State ownership (explicit, single copy): the MemoryFacade cache and
-the profile-aggregation signatures/timestamps live on the service
-instance (same lifetime as the app: constructed once in __init__).
+State ownership (explicit, single copy): the MemoryFacade cache lives on
+the service instance (same lifetime as the app: constructed once in
+__init__); what the profile merge has seen is in a file of its own.
 """
 from __future__ import annotations
 
 import asyncio
 import hashlib
 import inspect
-import time
 from collections.abc import AsyncIterator, Callable, Coroutine
 from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
@@ -31,14 +30,12 @@ from thyca.core.protocol import utc_now_ts
 from thyca.llms.llm_factory import ConnectFactory
 from thyca.memories import habits as mem_habits
 from thyca.memories import jobs as mem_jobs
-from thyca.memories import profile as mem_profile
 from thyca.memories.facade import MemoryFacade
-from thyca.memories.habits import habit_observations
 from thyca.memories.identity import bind_bot_id, reset_bot_id
-from thyca.memories.profile import format_card_line
 from thyca.memories.task_mentions import TaskMentions
 from thyca.memories.visibility import MemoryView, bound_memory_view, current_memory_view
 
+from .profile_merge import ProfileMerge
 from .reminders import TaskReminders
 
 if TYPE_CHECKING:
@@ -68,7 +65,6 @@ class BackgroundJobsDeps:
     current_cfg: Callable[[], Config]
     construction_cfg: Config
     submit: Callable[[Any], Any]
-    scheduled_turn: Callable[[str, str], dict]
     bot_dm: Callable[[str], dict]
     post_bot_dm_message: Callable[..., dict]
     injected_connect: Any
@@ -96,8 +92,7 @@ class BackgroundJobsService:
         self._job_facade = deps.facade
         self.task_mentions = TaskMentions(self.job_facade)
         self._reminders = TaskReminders(deps, self.job_facade)
-        self._profile_signatures = None
-        self._profile_last_run = 0.0
+        self._profile_merge = ProfileMerge(deps, self.job_facade)
         self._idle_swept: dict[tuple[str, str], tuple[str, int, str, str]] = {}
 
     async def _flush_bot_memory(self, bot_id: str, messages, turn_cfg,
@@ -430,98 +425,11 @@ class BackgroundJobsService:
         return {"now": now_ts, "rooms": {}, "bots": bot_report,
                 "profiles_aggregated": profiles_aggregated}
 
-    def _user_direct_profile_observations(self) -> list[dict]:
-        """kind='habit' observations the user stated directly (unowned or explicit to Thyca)."""
-
-        try:
-            records = habit_observations(self.job_facade(), None)
-        except Exception:
-            return []
-        out: list[dict] = []
-        for record in records:
-            bots = record.get("bots")
-            if bots is None or (
-                isinstance(bots, (list, tuple))
-                and "thyca" in bots
-                and bool(record.get("habit_explicit"))
-            ):
-                out.append(record)
-        return out
-
-    def _profile_card_line(self, bot_id: str) -> str:
-
-        try:
-            card = self._deps.bots.require(bot_id)
-        except Exception:
-            return ""
-        return format_card_line(card.role, card.description, card.persona)
-
     def aggregate_team_profiles(self) -> dict:
-        """Scheduled Thyca turn: review per-bot profile blocks → shared USER.md.
+        """Merge what the bots newly know about the user into the shared profile.
 
-        TURN-CURATE aggregation: one prompt carries every bot's
-        ``## Profile`` block with provenance, user-direct observations,
-        the current shared block, and bot cards as scope context; Thyca
-        reviews (dedupe / scope / conflict) and writes the merged set
-        through the ``profile_update`` tool. Runs at most once a day, or
-        immediately when bot profile files changed. Best-effort: never
-        raises.
-        """
-
+        Never raises: the sweep that calls it goes on."""
         try:
-            paths = {}
-            for doc in self._deps.bots.list():
-                if doc.ok and doc.card is not None:
-                    paths[doc.card.bot_id] = (
-                        self._deps.bots.bot_dir(doc.card.bot_id) / "USER.md"
-                    )
-            current: dict[str, tuple[int, int] | None] = {}
-            for bot_id, path in paths.items():
-                try:
-                    stat = path.stat() if path.is_file() else None
-                except OSError:
-                    stat = None
-                current[bot_id] = (
-                    None if stat is None else (stat.st_mtime_ns, stat.st_size))
-            previous = self._profile_signatures
-            now = time.time()
-            last = self._profile_last_run
-            if previous is not None and current == previous and now - last < 24 * 3600:
-                return {"ran": False}
-            blocks: dict[str, list[str]] = {}
-            for bot_id, path in paths.items():
-                try:
-                    text = path.read_text(encoding="utf-8") if path.is_file() else ""
-                except OSError:
-                    text = ""
-                lines = mem_profile.parse_profile_lines(text)
-                if lines:
-                    blocks[bot_id] = lines
-            shared = self._deps.root / "USER.md"
-            try:
-                shared_text = (
-                    shared.read_text(encoding="utf-8") if shared.is_file() else ""
-                )
-            except OSError:
-                shared_text = ""
-            current_profile = mem_profile.profile_block_lines(shared_text)
-            user_direct = self._user_direct_profile_observations()
-            if not any(blocks.values()) and not user_direct:
-                self._profile_signatures = current
-                self._profile_last_run = now
-                return {"ran": False}
-            prompt = mem_profile.aggregation_prompt(
-                blocks, user_direct, current_profile, self._profile_card_line
-            )
-            detail = self._deps.scheduled_turn("thyca", prompt)
-            try:
-                mem_profile.maybe_strip_legacy_block(
-                    shared, lock_for=self.job_facade().writer.lock_for
-                )
-            except Exception:
-                pass
-            self._profile_signatures = current
-            self._profile_last_run = now
-            return {"ran": True, "reply": str(detail.get("reply", ""))[:200]}
-        except Exception:
-            return {"error": "profile aggregation failed"}
+            return self._profile_merge.run()
+        except Exception as exc:
+            return {"error": type(exc).__name__}

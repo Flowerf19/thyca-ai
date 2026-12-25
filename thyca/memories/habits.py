@@ -170,6 +170,7 @@ def record_habit_entry(
     bots: list[str] | tuple[str, ...] | None = None,
     chat: str | None = None,
     proj: str | None = None,
+    about_user: bool = False,
     now: datetime | None = None,
 ) -> str:
     """Record a habit observation or reinforce an existing habit across days.
@@ -253,11 +254,13 @@ def record_habit_entry(
                 if (habit_explicit and not existing_meta.habit_explicit)
                 else None
             )
-            if new_body is not None or upgrade_explicit is not None:
+            mark = True if about_user and not existing_meta.about_user else None
+            if new_body is not None or upgrade_explicit is not None or mark:
                 facade.writer.update_memory(
                     sid,
                     body_lines=new_body,
                     habit_explicit=upgrade_explicit,
+                    about_user=mark,
                 )
             facade.writer.reinforce(
                 sid, importance=max(existing_meta.importance, effective_importance), now=now
@@ -276,6 +279,7 @@ def record_habit_entry(
             kind="habit",
             habit=clean_habit,
             habit_explicit=habit_explicit,
+            about_user=about_user,
         )
 
 

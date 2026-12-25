@@ -105,10 +105,13 @@ class MemoryWriter:
             _atomic_write(path, "".join(out))
             return found
 
-    def forget(self, memory_id: str, now: datetime | None = None) -> HeadingMeta:
+    def forget(
+        self, memory_id: str, before: Callable[[HeadingMeta], None] | None = None
+    ) -> HeadingMeta:
+        """Delete one entry; ``before`` runs first and keeps the entry when it fails."""
         path, entry = self.locate(memory_id)
         with self.lock_for(path):
-            return self._remove_session(path, entry)
+            return self._remove_session(path, entry, before)
 
     def update_memory(
         self,
@@ -129,6 +132,7 @@ class MemoryWriter:
         importance: int | None = None,
         due: str | None = None,
         remind_at: str | None = None,
+        about_user: bool | None = None,
         task_updated_day: str | None = None,
         now: datetime | None = None,
     ) -> None:
@@ -136,9 +140,10 @@ class MemoryWriter:
 
         entry_id stays untouched — the id the index and callers hold never
         changes. Every field only changes when the caller passes it (omit =
-        keep); an empty ``due`` or ``remind_at`` clears it. A new importance and any change of a task renew the lifetime
-        from ``now``; other edits keep the expiry. keep_details keeps
-        the existing body lines after the summary line (summary-only update).
+        keep); an empty ``due`` or ``remind_at`` clears it. A new importance
+        and any change of a task renew the lifetime from ``now``; other edits
+        keep the expiry. keep_details keeps the existing body lines after the
+        summary line (summary-only update).
         """
         path, entry = self.locate(memory_id)
         with self.lock_for(path):
@@ -150,6 +155,7 @@ class MemoryWriter:
                 importance=importance,
                 due=due,
                 remind_at=remind_at,
+                about_user=about_user,
                 origin_day=memory_id.split("#", 1)[0],
                 task_updated_day=task_updated_day,
                 now=now,
@@ -175,6 +181,7 @@ class MemoryWriter:
         importance: int | None = None,
         due: str | None = None,
         remind_at: str | None = None,
+        about_user: bool | None = None,
         origin_day: str = "",
         task_updated_day: str | None = None,
         now: datetime | None = None,
@@ -200,6 +207,7 @@ class MemoryWriter:
             and importance is None
             and due is None
             and remind_at is None
+            and about_user is None
         ):
             return
         lines = _read_lines(path)
@@ -229,6 +237,8 @@ class MemoryWriter:
                 importance=meta.importance if importance is None else importance,
                 due=meta.due if due is None else due or None,
                 remind_at=meta.remind_at if remind_at is None else remind_at or None,
+                about_user=meta.about_user if about_user is None else about_user,
+                prof=() if about_user is False else meta.prof,
             )
             try:
                 validate_task_meta(
@@ -348,7 +358,9 @@ class MemoryWriter:
                     _atomic_write(path, "".join(out))
         return removed
 
-    def _remove_session(self, path: Path, entry_id: str) -> HeadingMeta:
+    def _remove_session(
+        self, path: Path, entry_id: str, before: Callable[[HeadingMeta], None] | None = None
+    ) -> HeadingMeta:
         if not path.is_file():
             raise ArchiveError(f"memory file missing: {path}")
         lines = _read_lines(path)
@@ -365,6 +377,8 @@ class MemoryWriter:
         out.extend(lines[pos:])
         if removed is None:
             raise ArchiveError(f"memory not found: {entry_id}")
+        if before is not None:
+            before(removed)
         _atomic_write(path, "".join(out))
         return removed
 

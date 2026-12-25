@@ -200,7 +200,6 @@ def test_group_flush_dedupe_never_surfaces_dm_task_or_habit_in_conflict_round(
         current_cfg=lambda: cfg,
         construction_cfg=cfg,
         submit=lambda coro: coro,
-        scheduled_turn=lambda _bot, _prompt: {"reply": "ok"},
         bot_dm=lambda _bot: {},
         post_bot_dm_message=lambda *_args, **_kwargs: {},
         injected_connect=extractor,

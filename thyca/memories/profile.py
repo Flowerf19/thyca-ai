@@ -1,15 +1,14 @@
 """Shared USER.md profile block: auto-managed ``## Profile`` section.
 
-The block is the write side of the profile aggregation (TURN-CURATE):
-Thyca's scheduled turn decides the full desired line set, then calls the
-``profile_update`` tool; this module owns the safe file mechanics — the
-LLM never touches USER.md directly. Merge semantics: the auto block is
-replaced wholesale (add/replace/remove), manual user content outside the
-markers is never touched, and legacy ``## Habits`` auto blocks (the old
+The profile merge (:mod:`thyca.memories.user_facts`) and Thyca's
+``profile_update`` tool decide the line set; this module owns the safe file
+mechanics. The auto block is replaced wholesale, manual user content outside
+the markers is never touched, and legacy ``## Habits`` auto blocks (the old
 name) stay readable and are stripped only by the explicit cleanup pass.
 """
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Callable
 from contextlib import nullcontext
 from pathlib import Path
@@ -24,6 +23,7 @@ from thyca.memories.habits import (
 from thyca.memories.habits import (
     PROFILE_AUTO_END,
     PROFILE_AUTO_START,
+    strip_auto_habits,
 )
 
 PROFILE_COMMENT = (
@@ -44,50 +44,39 @@ def format_card_line(role: str, description: str, persona: str) -> str:
     return line
 
 
-def aggregation_prompt(
-    blocks: dict[str, list[str]],
-    user_direct: list[dict],
-    current_profile: list[str],
-    card_line,
-) -> str:
-    """Scheduled-aggregation prompt: per-bot blocks, user-direct notes,
-    current shared block, merge rules. ``card_line`` maps bot id to the
-    scope suffix (owned by the caller, which holds the registry)."""
-    parts = [
-        "Nhiệm vụ định kỳ: tổng hợp hồ sơ (profile) của user vào USER.md chung.",
-        "",
-        "PROFILE TỪNG BOT ĐÃ TỰ GHI (dòng có qualifier như 'Discord: ...' "
-        "chỉ đúng ở kênh/bot đó):",
-    ]
-    for bot_id in sorted(blocks):
-        parts.append(f"### bot {bot_id}{card_line(bot_id)}")
-        parts.extend(f"- {line}" for line in blocks[bot_id])
-    parts.append("")
-    parts.append("USER NÓI TRỰC TIẾP (tin cậy cao nhất, kèm ngày):")
-    for obs in user_direct:
-        day = obs.get("timeline_day") or "?"
-        explicit = " explicit" if obs.get("habit_explicit") else ""
-        parts.append(f"- {obs.get('habit', '')}  (ngày {day}{explicit})")
-    parts.append("")
-    parts.append("PROFILE CHUNG HIỆN TẠI (auto block — thay thế toàn bộ khi cần):")
-    parts.extend(f"- {line}" for line in current_profile)
-    parts.append("")
-    parts.append(
-        "QUY TẮC TỔNG HỢP:\n"
-        "1. Gộp các dòng cùng nghĩa (biến thể câu); dòng chỉ đúng ở 1 "
-        "kênh/bot thì GIỮ qualifier ('Discord: ...'); dòng được ≥2 "
-        "bot/kênh độc lập xác nhận thì thành universal (bỏ qualifier).\n"
-        "2. User nói trực tiếp luôn thắng; cùng phạm vi mâu thuẫn thì ưu "
-        "tiên dòng mới hơn (ngày).\n"
-        "3. Chỉ giữ fact bền về user (sở thích, ưu tiên, tên gọi, phong "
-        "cách, mục tiêu...); bỏ chuyện vặt, tạm thời, bí mật, credential, "
-        "nội dung không phải về user.\n"
-        "4. Gọi profile_update với lines = danh sách ĐẦY ĐỦ bạn muốn giữ "
-        "trong auto block (KHÔNG phải diff). Nếu kết quả không khác gì "
-        "hiện tại thì KHÔNG gọi tool.\n"
-        "Trả lời ngắn gọn."
-    )
-    return "\n".join(parts)
+def line_hash(line: str) -> str:
+    """Short name of one profile line, equal for equal words."""
+    return hashlib.sha256(_normalized(line).encode("utf-8")).hexdigest()[:8]
+
+
+def remove_profile_lines(
+    path: Path, hashes: set[str], lock_for: Callable[[Path], object] | None = None
+) -> list[str]:
+    """Take the lines with these hashes out of the ``## Profile`` auto block."""
+    lock_ctx = lock_for(path) if lock_for is not None else nullcontext()
+    with lock_ctx:
+        text = _read(path)
+        lines = _block_lines(text, PROFILE_AUTO_START, PROFILE_AUTO_END)
+        gone = [line for line in lines if line_hash(line) in hashes]
+        if gone:
+            kept = [line for line in lines if line not in gone]
+            atomic_write_text(
+                path, _replace_block(text, PROFILE_AUTO_START, PROFILE_AUTO_END, kept)
+            )
+    return gone
+
+
+def own_words(text: str) -> str:
+    """What stands in a user file outside the auto blocks."""
+    return strip_auto_habits(text).strip()
+
+
+def _read(path: Path) -> str:
+    """The text with its own line ends, so that a rewrite keeps them."""
+    if not path.is_file():
+        return ""
+    with path.open(encoding="utf-8", newline="") as stream:
+        return stream.read()
 
 
 def parse_profile_lines(text: str) -> list[str]:
@@ -117,7 +106,7 @@ def maybe_strip_legacy_block(
     Deterministic and safe: never removes a line that was not carried
     over. Returns True when the file was rewritten."""
     try:
-        text = path.read_text(encoding="utf-8") if path.is_file() else ""
+        text = _read(path)
     except OSError:
         return False
     legacy = legacy_profile_lines(text)
@@ -149,12 +138,12 @@ def update_profile_block(
     ``strip_legacy_habits_block``).
     """
     cleaned = _clean_lines(lines)
-    text = path.read_text(encoding="utf-8") if path.is_file() else ""
-    if text and not text.endswith("\n"):
-        text += "\n"
-    old = _block_lines(text, PROFILE_AUTO_START, PROFILE_AUTO_END)
     lock_ctx = lock_for(path) if lock_for is not None else nullcontext()
     with lock_ctx:
+        text = _read(path)
+        if text and not text.endswith("\n"):
+            text += "\n"
+        old = _block_lines(text, PROFILE_AUTO_START, PROFILE_AUTO_END)
         text = _ensure_profile_markers(text)
         new_text = _replace_block(text, PROFILE_AUTO_START, PROFILE_AUTO_END, cleaned)
         path.parent.mkdir(parents=True, exist_ok=True)

@@ -44,6 +44,7 @@ from thyca.memories.ledger_common import (
     today_entries as _today_entries,
 )
 from thyca.memories.other_ledger import append_other_journal as _append_other_journal
+from thyca.memories.profile import remove_profile_lines
 from thyca.memories.reader import (
     canonical_files as _canonical_files,
 )
@@ -111,7 +112,10 @@ class MemoryFacade:
         habit_explicit: bool = False,
         due: str | None = None,
         remind_at: str | None = None,
+        about_user: bool = False,
     ) -> str:
+        if about_user and task is not None:
+            raise ValueError("about_user is for notes, not for tasks")
         if importance is None:
             if task is not None:
                 effective_importance = TASK_DEFAULT_IMPORTANCE
@@ -158,6 +162,7 @@ class MemoryFacade:
                 due=due,
                 remind_at=remind_at,
                 said=said,
+                about_user=about_user,
             )
             leaf = "\n".join(format_body(summary, content))
             with self.writer.lock_for(path):
@@ -264,6 +269,7 @@ class MemoryFacade:
         bots: list[str] | tuple[str, ...] | None = None,
         chat: str | None = None,
         proj: str | None = None,
+        about_user: bool = False,
         now: datetime | None = None,
     ) -> str:
         """Record a habit observation or reinforce an existing habit across days."""
@@ -278,6 +284,7 @@ class MemoryFacade:
             bots=bots,
             chat=chat,
             proj=proj,
+            about_user=about_user,
             now=now,
         )
 
@@ -291,6 +298,7 @@ class MemoryFacade:
         bots: list[str] | tuple[str, ...] | None = None,
         chat: str | None = None,
         proj: str | None = None,
+        about_user: bool = False,
         now: datetime | None = None,
     ) -> str | None:
         """Append a non-task/non-habit fact to today's topic-scoped block or skip dupes."""
@@ -303,6 +311,7 @@ class MemoryFacade:
             bots=bots,
             chat=chat,
             proj=proj,
+            about_user=about_user,
             now=now,
         )
 
@@ -322,15 +331,24 @@ class MemoryFacade:
         return located[0] if located is not None else None
 
     def forget(self, memory_id: str, now: datetime | None = None) -> list[str]:
-        """Delete one entry; returns the other cards of its task that the caller may edit."""
+        """Delete one entry, and first what the shared profile has from it.
+
+        Returns the other cards of its task that the caller may edit."""
         self._check_mutate(memory_id, "forget", now)
         with self.writer.mutation_lock():
-            meta = self.writer.forget(memory_id)
+            meta = self.writer.forget(memory_id, before=self._leave_profile)
             self._refresh_index(now)
             if meta.task is None:
                 return []
             cards = read_task_cards(self.writer).get(meta.task, [])
             return [card.memory_id for card in cards if self._may_mutate(card.memory_id, now)]
+
+    def _leave_profile(self, meta: HeadingMeta) -> None:
+        """Take out of the shared profile every line that came from this entry."""
+        if meta.prof:
+            remove_profile_lines(
+                self.thyca_dir / "USER.md", set(meta.prof), lock_for=self.writer.lock_for
+            )
 
     def update(
         self,
@@ -348,6 +366,7 @@ class MemoryFacade:
         habit: str | None = None,
         habit_explicit: bool = False,
         importance: int | None = None,
+        about_user: bool | None = None,
     ) -> None:
         normalized_proj = _absolute_proj(proj)
         for name, value in (("topic", topic), ("summary", summary), ("content", content)):
@@ -374,7 +393,7 @@ class MemoryFacade:
             topic is None and summary is None and content is None
             and normalized_proj is None and task is None and cont is None
             and kind is None and status is None and habit is None
-            and not habit_explicit and importance is None
+            and not habit_explicit and importance is None and about_user is None
         ):
             raise ValueError("nothing to update")
         topic = topic.strip() if topic is not None else None
@@ -392,6 +411,12 @@ class MemoryFacade:
                 effective_task = task or self._lookup_task(memory_id, now)
                 if effective_task is not None:
                     check_task_close_allowed(self, effective_task, now)
+            if about_user is not None:
+                meta = self.entry_meta(memory_id, now)
+                if meta is not None and about_user and (task or meta.task) is not None:
+                    raise ValueError("about_user is for notes, not for tasks")
+                if meta is not None and not about_user:
+                    self._leave_profile(meta)
             self.writer.update_memory(
                 memory_id,
                 topic=topic,
@@ -405,6 +430,7 @@ class MemoryFacade:
                 habit=habit.strip() if isinstance(habit, str) else None,
                 habit_explicit=habit_explicit or None,
                 importance=importance,
+                about_user=about_user,
                 task_updated_day=self.archive.day(now),
                 now=utc_now(now),
             )

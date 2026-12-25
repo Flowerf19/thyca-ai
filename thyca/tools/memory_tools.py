@@ -304,6 +304,7 @@ def _note_spec(facade: MemoryFacade) -> ToolSpec:
         habit = args.get("habit")
         explicit = args.get("explicit") is True
         importance = IMPORTANT_IMPORTANCE if _flag(args, "important") else None
+        about_user = _flag(args, "about_user")
         if habit is not None and (not isinstance(habit, str) or not habit.strip()):
             raise ValueError("habit must be a non-empty string")
         clean_habit = habit.strip() if isinstance(habit, str) else None
@@ -322,6 +323,7 @@ def _note_spec(facade: MemoryFacade) -> ToolSpec:
                 habit=clean_habit,
                 habit_explicit=explicit,
                 importance=importance,
+                about_user=about_user,
             )
             if explicit and clean_habit is not None:
                 _sweep_explicit_habit(facade)
@@ -369,6 +371,7 @@ def _note_spec(facade: MemoryFacade) -> ToolSpec:
                 habit=clean_habit,
                 habit_explicit=explicit,
                 importance=importance,
+                about_user=bool(about_user),
                 chat=chat,
             )
             if explicit:
@@ -384,6 +387,7 @@ def _note_spec(facade: MemoryFacade) -> ToolSpec:
                 summary.strip(),
                 content=body,
                 importance=importance or DEFAULT_IMPORTANCE,
+                about_user=bool(about_user),
                 chat=chat,
             )
         return json.dumps({"memory_id": sid}, ensure_ascii=False)
@@ -400,7 +404,10 @@ def _note_spec(facade: MemoryFacade) -> ToolSpec:
             "(never repeat summary or paste long articles). Set habit (and explicit=true when "
             "user stated it directly) for recurring preferences, formatting rules, or workflow "
             "conventions. Set important=true for what would hurt or harm the user if it were "
-            "forgotten, or what the user asked you to keep."
+            "forgotten, or what the user asked you to keep. Set about_user=true for a lasting fact "
+            "about the user (name, language, health, family, home, work): it goes into the profile "
+            "that every bot reads. Not for moods, one-time events or secrets, and not when the user "
+            "wants only you to know."
         ),
         parameters={
             "type": "object",
@@ -428,6 +435,10 @@ def _note_spec(facade: MemoryFacade) -> ToolSpec:
                 "important": {
                     "type": "boolean",
                     "description": "True: keep for 180 days. On edit, omit to leave the importance as it is.",
+                },
+                "about_user": {
+                    "type": "boolean",
+                    "description": "True: share this fact with every bot in the user's profile, one fact per note. On edit, omit to leave it as it is; false takes the fact out of the profile.",
                 },
                 "memory_id": {
                     "type": "string",
@@ -639,7 +650,8 @@ def _forget_spec(facade: MemoryFacade) -> ToolSpec:
             "user confirmation naming the target before calling. Never call for vague bulk-delete "
             "requests (ask the user to confirm specific targets first), and do not use to edit "
             "USER.md profile entries. A task can have several cards: to forget a whole task, "
-            "forget every card that the answer names."
+            "forget every card that the answer names. Forgetting a note marked about_user also takes "
+            "its fact out of the shared profile."
         ),
         parameters={
             "type": "object",

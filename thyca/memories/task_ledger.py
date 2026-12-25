@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from datetime import date, datetime, timedelta
 
-from thyca.memories.active import visible_to
+from thyca.memories.active import belongs_to, visible_to
 from thyca.memories.archive_store import DATE_RE, ArchiveError, decode_bots, encode_bots
 from thyca.memories.heading import (
     TASK_DEFAULT_IMPORTANCE,
@@ -47,12 +47,14 @@ def build_task_catalog(
     limit: int = 20,
     now: datetime | None = None,
     allow_own_cross_window: bool = False,
+    owner: str | None = None,
 ) -> dict:
     """Group visible task entries into a task catalog (phase 1A).
 
     Returns ``{"tasks": [...], "warnings": [...]}``. A child bot
     only sees entries it may read, so a task made solely of another
-    bot's entries never appears for it."""
+    bot's entries never appears for it. ``owner`` keeps only the tasks
+    that :func:`belongs_to` gives to that bot, before ``limit`` cuts."""
     warnings: list[str] = []
     if status is not None and status not in TASK_STATUSES:
         raise ValueError(
@@ -196,6 +198,8 @@ def build_task_catalog(
                 owners_set.update(decoded)
             else:
                 owners_set.add("team")
+        if not belongs_to(tuple(owners_set), owner):
+            continue
         latest_summary = latest.get("summary")
         if latest_summary is None:
             mem_rows = facade.archive.store.get_memory(latest_memory_id, now_ts)

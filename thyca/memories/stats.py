@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
+from thyca.memories.active import belongs_to
 from thyca.memories.archive_store import decode_bots
 from thyca.memories.chunk import Chunk
 from thyca.memories.heading import format_ts, is_expired, utc_now
@@ -79,18 +80,6 @@ def build_stats(
     )
 
 
-def _belongs_to(owners: tuple[str, ...] | None, bot_id: str | None) -> bool:
-    """Owner selection, not a claim about which bot used a memory.
-
-    The overall view includes every visible leaf once. Individual views
-    exclude team/unassigned entries even when shared data is readable by
-    that bot. Never infer ownership from titles, body text, or origin.
-    """
-    return bot_id is None or (
-        owners is not None and "team" not in owners and bot_id in owners
-    )
-
-
 class MemoryStats:
     """Filter L2 heading leaves and rank unused archived ones."""
 
@@ -107,7 +96,7 @@ class MemoryStats:
     ) -> MemoryStatsResult:
         by_chunk: dict[str, tuple[int, LeafStat]] = {}
         for row in archived:
-            if not _belongs_to(decode_bots(row.get("bots")), bot_id):
+            if not belongs_to(decode_bots(row.get("bots")), bot_id):
                 continue
             stat = _from_archived(row, gets, searches, today)
             if stat is not None:
@@ -119,7 +108,7 @@ class MemoryStats:
                 )
                 by_chunk[stat.chunk_id] = (leaf_ord, stat)
         for chunk in today_chunks:
-            if not _belongs_to(chunk.bots, bot_id):
+            if not belongs_to(chunk.bots, bot_id):
                 continue
             if chunk.chunk_id in by_chunk:
                 continue

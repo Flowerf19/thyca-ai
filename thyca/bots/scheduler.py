@@ -9,9 +9,12 @@ A room busy with a turn is skipped, never queued behind it.
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime, timedelta
+from itertools import product
 
 from thyca.conversations.runtime import ConversationBusy
+
+NEXT_RUN_MAX_DAYS = 8 * 366
 
 
 class CronError(ValueError):
@@ -70,6 +73,24 @@ def _restricted(expr: str) -> bool:
     return expr.strip() not in ("*", "*/1")
 
 
+def _fields(schedule: str) -> list[str]:
+    parts = schedule.strip().split()
+    if len(parts) != 5:
+        raise CronError(f"cron needs 5 fields, got {schedule!r}")
+    return parts
+
+
+def _day_matches(dom_e: str, month_e: str, dow_e: str, day: date) -> bool:
+    if not match_field(month_e, day.month, 1, 12):
+        return False
+    dom_ok = match_field(dom_e, day.day, 1, 31)
+    cron_dow = (day.weekday() + 1) % 7
+    dow_ok = _dow_matches(dow_e, cron_dow)
+    if _restricted(dom_e) and _restricted(dow_e):
+        return dom_ok or dow_ok
+    return dom_ok and dow_ok
+
+
 def due(schedule: str | None, now: datetime) -> bool:
     """True when a card's cron schedule fires at ``now`` (minute precision).
 
@@ -81,22 +102,35 @@ def due(schedule: str | None, now: datetime) -> bool:
         return False
     if not isinstance(schedule, str) or not schedule.strip():
         return False
-    parts = schedule.strip().split()
-    if len(parts) != 5:
-        raise CronError(f"cron needs 5 fields, got {schedule!r}")
-    minute_e, hour_e, dom_e, month_e, dow_e = parts
+    minute_e, hour_e, dom_e, month_e, dow_e = _fields(schedule)
     if not match_field(minute_e, now.minute, 0, 59):
         return False
     if not match_field(hour_e, now.hour, 0, 23):
         return False
-    if not match_field(month_e, now.month, 1, 12):
-        return False
-    dom_ok = match_field(dom_e, now.day, 1, 31)
-    cron_dow = (now.weekday() + 1) % 7
-    dow_ok = _dow_matches(dow_e, cron_dow)
-    if _restricted(dom_e) and _restricted(dow_e):
-        return dom_ok or dow_ok
-    return dom_ok and dow_ok
+    return _day_matches(dom_e, month_e, dow_e, now)
+
+
+def next_run(schedule: str | None, after: datetime) -> datetime | None:
+    """First minute strictly after the minute of ``after`` when :func:`due` is true.
+
+    ``None`` without a schedule, or when no such minute exists within
+    ``NEXT_RUN_MAX_DAYS`` (long enough for 29 February). Raises
+    :class:`CronError` like :func:`due`; the ``tzinfo`` of ``after`` is kept."""
+    if not isinstance(schedule, str) or not schedule.strip():
+        return None
+    minute_e, hour_e, dom_e, month_e, dow_e = _fields(schedule)
+    minutes = [value for value in range(60) if match_field(minute_e, value, 0, 59)]
+    hours = [value for value in range(24) if match_field(hour_e, value, 0, 23)]
+    start = after.replace(second=0, microsecond=0) + timedelta(minutes=1)
+    for offset in range(NEXT_RUN_MAX_DAYS):
+        day = start + timedelta(days=offset)
+        if not _day_matches(dom_e, month_e, dow_e, day):
+            continue
+        for hour, minute in product(hours, minutes):
+            moment = day.replace(hour=hour, minute=minute)
+            if moment >= start:
+                return moment
+    return None
 
 
 def tick(app, now: datetime | None = None, *, idle_s: int = 900) -> dict:

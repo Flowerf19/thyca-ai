@@ -173,6 +173,7 @@ class MemoryFacade:
         limit: int = 20,
         now: datetime | None = None,
         allow_own_cross_window: bool = False,
+        owner: str | None = None,
     ) -> dict:
         """Group visible task entries into a task catalog (phase 1A)."""
         return build_task_catalog(
@@ -183,6 +184,7 @@ class MemoryFacade:
             limit=limit,
             now=now,
             allow_own_cross_window=allow_own_cross_window,
+            owner=owner,
         )
 
     def today_entries(

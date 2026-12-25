@@ -98,6 +98,40 @@ def test_facade_scopes_today_and_archived_using_stored_owner_metadata(tmp_path):
     assert facade.stats(now=tomorrow, bot_id="absent").total == 0
 
 
+def test_task_catalog_owner_uses_the_inventory_rule_before_the_limit(tmp_path):
+    zone = ZoneInfo("Asia/Ho_Chi_Minh")
+    now = datetime(2026, 8, 19, 13, tzinfo=zone)
+    facade = MemoryFacade(tmp_path, timezone_name="Asia/Ho_Chi_Minh")
+
+    def save(number, day, owners):
+        facade.remember(f"Task {number}", f"summary {number}", task=f"task-{number:08x}",
+                        kind="checkpoint", status="open", bots=owners,
+                        now=datetime(2026, 8, day, 12, tzinfo=zone))
+
+    def numbers(**kwargs):
+        rows = facade.tasks(now=now, **kwargs)["tasks"]
+        return [int(row["task_id"].removeprefix("task-"), 16) for row in rows]
+
+    save(1, 16, ["coder"])
+    save(2, 17, ["coder", "researcher"])
+    save(3, 18, ["coder"])
+    save(3, 18, None)
+    save(4, 18, ["coder", "team"])
+    save(5, 19, ["researcher"])
+    save(6, 19, ["team"])
+    save(7, 19, None)
+
+    assert numbers(owner="coder") == [2, 1]
+    assert numbers(owner="coder", limit=1) == [2]
+    assert numbers(owner="researcher") == [5, 2]
+    assert numbers(owner="thyca") == []
+    assert numbers(limit=1)[0] in {5, 6, 7}
+    assert set(numbers()) == {1, 2, 3, 4, 5, 6, 7}
+    save(8, 19, ["coder"])
+    assert numbers(owner="coder") == [8, 2, 1]
+    assert numbers(owner="coder", status="done") == []
+
+
 def test_owner_scoped_stats_merges_multichunk_entries(tmp_path):
     now = datetime(2026, 8, 17, 12, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh"))
     tomorrow = datetime(2026, 8, 18, 12, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh"))

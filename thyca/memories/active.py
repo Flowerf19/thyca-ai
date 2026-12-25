@@ -282,6 +282,18 @@ def visible_to(bots: tuple[str, ...] | None, reader: str | None) -> bool:
     return reader in bots or "team" in bots
 
 
+def belongs_to(owners: tuple[str, ...] | None, bot_id: str | None) -> bool:
+    """Owner selection, not a claim about which bot used a memory.
+
+    The overall view includes every visible leaf once. Individual views
+    exclude team/unassigned entries even when shared data is readable by
+    that bot. Never infer ownership from titles, body text, or origin.
+    """
+    return bot_id is None or (
+        owners is not None and "team" not in owners and bot_id in owners
+    )
+
+
 def split_today_by_session(
     text: str, day_str: str, path: str, chat_id: str,
     reader: str | None = None,

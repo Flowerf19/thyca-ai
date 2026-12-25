@@ -24,11 +24,18 @@ from thyca.app.turn_options import (
 from thyca.bots.private_followups import PrivateFollowupStore
 from thyca.bots.registry import RegistryError
 from thyca.bots.runtime import filtered_tool_schemas
-from thyca.bots.tasks import derive_open_tasks
+from thyca.bots.scheduler import CronError, next_run
+from thyca.bots.tasks import OpenTask, derive_open_tasks
 from thyca.bots.timeline import CanonicalConversationStore, TraceExecutionError, WorkspaceTimeline
 from thyca.bots.usage import usage_for_window
+from thyca.bots.work_items import WorkItem, project_work_items
 from thyca.bots.workspace_context import build_workspace_hot, overhead_tokens
-from thyca.conversations.runtime import ConversationRuntime, calibration_factor, context_usage
+from thyca.conversations.runtime import (
+    ConversationNotFound,
+    ConversationRuntime,
+    calibration_factor,
+    context_usage,
+)
 from thyca.conversations.runtime.wire import conversation_detail, turn_slices
 from thyca.core.protocol import Message
 from thyca.llms.pricing import pricing_for
@@ -36,11 +43,15 @@ from thyca.memories.visibility import MemoryView, bound_memory_view
 
 if TYPE_CHECKING:
     from thyca.app.webui_channel import WindowRef
+    from thyca.bots.card import BotCard
     from thyca.bots.registry import BotRegistry
     from thyca.configs import Config
     from thyca.conversations.runtime import ConversationManager
     from thyca.memories.active import ActiveMemory, ActiveState
     from thyca.serve.turn_state import TurnState
+
+WORK_SAVED_LIMIT = 50
+WORK_CLOSED_LIMIT = 10
 
 
 @dataclass
@@ -63,12 +74,49 @@ class BotOperationsDeps:
     current_cfg: Callable[[], Config]
     room_delta_for: Callable[..., tuple[str, Any]]
     memory_task_rows: Callable[[str], list]
+    owned_tasks: Callable[[str, str, int], list]
     resolve_responder: Callable[..., str]
     pending_relevant: Callable[[str], list]
     turns: TurnState
     agent_status: Any
     skills_root: Path
     mcp_visibility: Callable[[str], tuple[frozenset[str], frozenset[str]]] | None = None
+
+
+def _is_closed(item: WorkItem) -> bool:
+    """Only a saved task can be closed; the status of a live unit is free text."""
+    return item.memory_row is not None and item.status != "open"
+
+
+def _work_row(item: WorkItem) -> dict:
+    saved = item.memory_row or {}
+    return {
+        "title": item.title or "",
+        "summary": saved.get("summary", ""),
+        "status": item.status,
+        "last_day": saved.get("last_day"),
+        "waiting_on": item.waiting_on,
+        "live": item.runtime_task is not None and not _is_closed(item),
+    }
+
+
+def _schedule_row(card: BotCard) -> dict | None:
+    if card.schedule is None:
+        return None
+    try:
+        moment = None if card.paused else next_run(
+            card.schedule,
+            datetime.now(),  # noqa: DTZ005 -- reason: cron fields are local wall-clock time
+        )
+    except CronError:
+        moment = None
+    return {
+        "cron": card.schedule,
+        "next_run": (
+            None if moment is None
+            else moment.astimezone().isoformat(timespec="minutes")
+        ),
+    }
 
 
 class BotOperationsService:
@@ -103,11 +151,46 @@ class BotOperationsService:
             raise RegistryError("bot is not a participant in this room")
         self._deps.bots.require(bot_id)
         payload = self._deps.agent_status.room_tasks(bot_id, conversation_id)
-        payload["tasks"] = self._room_task_units(window, room, bot_id)
+        payload["tasks"] = [
+            {"title": unit.task, "status": unit.status,
+             "waiting_on": unit.waiting_on}
+            for unit in self._room_task_units(window, room, bot_id)
+        ]
         return payload
 
-    def _room_task_units(self, window, room, bot_id: str) -> list[dict]:
-        """Narrow serialized open tasks for exactly one bot+window."""
+    def bot_work(self, bot_id: str) -> dict:
+        """One bot's open work, schedule, and latest closed tasks.
+
+        Saved tasks are those the bot itself owns, not all it may read;
+        live units are those of its own private chat, none before that
+        chat exists. A live unit linked to a closed saved task counts as
+        that closed task. Read-only: no chat, binding, or timeline is
+        created."""
+        card = self._deps.bots.require(bot_id)
+        try:
+            room = self._deps.conversations.store.load(bot_id)
+        except ConversationNotFound:
+            units: list[OpenTask] = []
+        else:
+            units = self._room_task_units(self._deps.window_for(room), room, bot_id)
+        saved = [
+            row for status in ("open", "done", "cancelled")
+            for row in self._deps.owned_tasks(bot_id, status, WORK_SAVED_LIMIT)
+        ]
+        items = project_work_items(units, saved, owner_bot=bot_id)
+        open_items = [item for item in items if not _is_closed(item)]
+        open_items.sort(key=lambda item: item.runtime_task is None)
+        closed_items = [item for item in items if _is_closed(item)]
+        closed_items.sort(key=lambda item: item.memory_row["last_day"], reverse=True)
+        return {
+            "bot_id": bot_id,
+            "schedule": _schedule_row(card),
+            "open": [_work_row(item) for item in open_items],
+            "closed": [_work_row(item) for item in closed_items[:WORK_CLOSED_LIMIT]],
+        }
+
+    def _room_task_units(self, window, room, bot_id: str) -> list[OpenTask]:
+        """Open tasks for exactly one bot+window."""
 
         binding = self._deps.workspaces_store.get_binding(bot_id, room.conversation_id)
         if binding is None or binding.internal_conversation_id is None:
@@ -123,12 +206,7 @@ class BotOperationsService:
             envelope for envelope in self._deps.pending_relevant(bot_id)
             if getattr(envelope, "conversation_id", None) == room.conversation_id
         ]
-        units = derive_open_tasks(messages, pending, bot_id=bot_id)
-        return [
-            {"title": unit.task, "status": unit.status,
-             "waiting_on": unit.waiting_on}
-            for unit in units
-        ]
+        return derive_open_tasks(messages, pending, bot_id=bot_id)
 
     def trace_execution_messages(
         self, conversation_id: str, bot_id: str, span_id: str

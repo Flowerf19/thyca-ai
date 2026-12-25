@@ -215,6 +215,10 @@ class BackgroundJobsService:
             reset_bot_id(token)
         return list(catalog.get("tasks", []))
 
+    def owned_tasks(self, bot_id: str, status: str, limit: int) -> list[dict]:
+        """Saved tasks of one status that ``bot_id`` itself owns, latest day first."""
+        return self.job_facade().tasks(status=status, owner=bot_id, limit=limit)["tasks"]
+
     def job_facade(self):
         """Memory facade for the sidecar job (extract/candidates/promote).
 

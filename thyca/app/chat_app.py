@@ -339,6 +339,7 @@ class ChatApp:
             current_cfg=self._current_cfg,
             room_delta_for=self._room_delta_for,
             memory_task_rows=self._memory_task_rows,
+            owned_tasks=self._background_jobs.owned_tasks,
             resolve_responder=self._resolve_responder,
             pending_relevant=self._runtime._pending_relevant,
             turns=self._turns,
@@ -1501,6 +1502,10 @@ class ChatApp:
     def bot_room_tasks(self, conversation_id: str, bot_id: str) -> dict:
         """Live task list for exactly one room participant (read-only)."""
         return self._ops.room_tasks(conversation_id, bot_id)
+
+    def bot_work(self, bot_id: str) -> dict:
+        """One bot's open work, schedule, and latest closed tasks (read-only)."""
+        return self._ops.bot_work(bot_id)
 
     def bot_operations(
         self, conversation_id: str, bot_id: str, *,

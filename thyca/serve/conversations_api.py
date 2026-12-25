@@ -37,6 +37,7 @@ __all__ = [
     "bot_dm",
     "bot_exchange_thread",
     "bot_exchanges",
+    "bot_work",
     "bots_list",
     "conversation_list",
     "dm_compact",
@@ -179,6 +180,27 @@ def bot_tasks(handler, app: ChatApp | None, bot_id: str, conversation_id: str, q
         handler._json(404, {"error": "bot or room not found"})
     except ConversationNotFound:
         handler._json(404, {"error": "conversation not found"})
+    except (TimelineError, FileNotFoundError, ConversationCorrupt, ConversationError, OSError):
+        handler._json(503, {"error": "bot information unavailable"})
+    except Exception:
+        traceback.print_exc(file=sys.stderr)
+        handler._json(503, {"error": "bot information unavailable"})
+    else:
+        handler._json(200, payload)
+
+
+def bot_work(handler, app: ChatApp | None, bot_id: str, query: str) -> None:
+    """One bot's open work, schedule, and latest closed tasks."""
+
+    if _missing_chat(handler, app):
+        return
+    if query:
+        handler._json(400, {"error": "invalid query"})
+        return
+    try:
+        payload = app.bot_work(bot_id)
+    except RegistryError:
+        handler._json(404, {"error": "bot not found"})
     except (TimelineError, FileNotFoundError, ConversationCorrupt, ConversationError, OSError):
         handler._json(503, {"error": "bot information unavailable"})
     except Exception:

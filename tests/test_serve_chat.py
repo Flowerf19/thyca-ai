@@ -9,6 +9,7 @@ import sqlite3 as _sqlite3
 import threading
 import time
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import StringIO
 from pathlib import Path
@@ -773,6 +774,371 @@ def test_bot_room_tasks_real_turn_wires_exact_conversation(tmp_path: Path) -> No
         assert not errors
     finally:
         app.shutdown()
+
+
+def _save_task(
+    app, number: int, title: str, summary: str, *,
+    bots: list[str] | None, status: str = "open", age: int = 0,
+) -> str:
+    """Save one memory task (oldest first) and return the day it was written.
+
+    Each step of ``age`` is 25 hours: another day even when clocks change."""
+
+    facade = app.job_facade()
+    moment = datetime.now(UTC) - timedelta(hours=25 * age)
+    facade.remember(title, summary, task=f"task-{number:08x}", kind="checkpoint",
+                    status=status, bots=bots, now=moment)
+    return facade.archive.day(moment)
+
+
+def test_bot_work_joins_saved_tasks_live_units_and_schedule(tmp_path: Path, monkeypatch) -> None:
+    """GET bots/<id>/work: the bot's own saved tasks plus the live units of
+    its private chat. An explicit task link makes one row; tasks of other
+    bots, of the team, and of nobody stay out."""
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 8, 3, 9, 0, 30, tzinfo=tz)
+
+    monkeypatch.setattr("thyca.app.bot_operations.service.datetime", Clock)
+    app = _chat(tmp_path)
+    try:
+        for bot_id, schedule in (("coder", "0 9 * * *"), ("designer", None)):
+            app._bots.create(BotCard(
+                bot_id=bot_id, name=bot_id, role="R", description="D.",
+                persona="You work.", schedule=schedule,
+            ))
+        done_day = _save_task(app, 1, "Sửa chỗ tải ảnh", "Đã xong",
+                              bots=["coder"], status="done", age=5)
+        linked_day = _save_task(app, 2, "Viết bài giới thiệu", "Đang viết nháp",
+                                bots=["coder"], age=4)
+        cancelled_day = _save_task(app, 3, "Bỏ banner cũ", "Không cần nữa",
+                                   bots=["coder"], status="cancelled", age=3)
+        older_day = _save_task(app, 4, "Dọn thư mục ảnh", "Còn hai thư mục",
+                               bots=["coder", "designer"], age=2)
+        newer_day = _save_task(app, 5, "Nén ảnh bìa", "Còn 280 KB",
+                               bots=["coder"], age=1)
+        thyca_day = _save_task(app, 6, "Chia việc tuần", "Đã chia nửa", bots=["thyca"])
+        for number, owners in ((7, ["designer"]), (8, ["team"]), (9, None)):
+            for offset, status in enumerate(("open", "done")):
+                _save_task(app, number + 16 * offset, f"Việc người khác {number}",
+                           "Không phải của coder", bots=owners, status=status)
+        app.bot_dm("coder")
+        _, _, journal = _bind_journal(app, "coder", "coder")
+        for message in [
+            Message(role="assistant", content="",
+                    tool_calls=[ToolCall(id="d1", name="bot_delegate",
+                                         arguments={"bot_id": "designer",
+                                                    "task": "Đổi màu nút"})]),
+            Message(role="assistant", content="",
+                    tool_calls=[ToolCall(id="t1", name="task_open",
+                                         arguments={"title": "bản nháp số 2",
+                                                    "memory_task_id": "task-00000002"})]),
+            Message(role="tool", content=json.dumps({"ok": True, "span_id": "sp-t1"}),
+                    tool_call_id="t1"),
+        ]:
+            journal(message)
+        httpd, thread = _start(tmp_path, app)
+        try:
+            assert _json(httpd, "/api/bots/coder/work") == {
+                "bot_id": "coder",
+                "schedule": {
+                    "cron": "0 9 * * *",
+                    "next_run": datetime(2026, 8, 4, 9, 0).astimezone().isoformat(
+                        timespec="minutes"),
+                },
+                "open": [
+                    {"title": "Viết bài giới thiệu", "summary": "Đang viết nháp",
+                     "status": "open", "last_day": linked_day,
+                     "waiting_on": None, "live": True},
+                    {"title": "Đổi màu nút", "summary": "", "status": "delegated",
+                     "last_day": None, "waiting_on": "designer", "live": True},
+                    {"title": "Nén ảnh bìa", "summary": "Còn 280 KB",
+                     "status": "open", "last_day": newer_day,
+                     "waiting_on": None, "live": False},
+                    {"title": "Dọn thư mục ảnh", "summary": "Còn hai thư mục",
+                     "status": "open", "last_day": older_day,
+                     "waiting_on": None, "live": False},
+                ],
+                "closed": [
+                    {"title": "Bỏ banner cũ", "summary": "Không cần nữa",
+                     "status": "cancelled", "last_day": cancelled_day,
+                     "waiting_on": None, "live": False},
+                    {"title": "Sửa chỗ tải ảnh", "summary": "Đã xong",
+                     "status": "done", "last_day": done_day,
+                     "waiting_on": None, "live": False},
+                ],
+            }
+            assert _json(httpd, "/api/bots/coder/dm/tasks")["tasks"] == [
+                {"title": "Đổi màu nút", "status": "delegated", "waiting_on": "designer"},
+                {"title": "bản nháp số 2", "status": "open", "waiting_on": None},
+            ]
+            assert _json(httpd, "/api/bots/thyca/work") == {
+                "bot_id": "thyca",
+                "schedule": None,
+                "open": [
+                    {"title": "Chia việc tuần", "summary": "Đã chia nửa",
+                     "status": "open", "last_day": thyca_day,
+                     "waiting_on": None, "live": False},
+                ],
+                "closed": [],
+            }
+        finally:
+            _stop(httpd, thread)
+    finally:
+        app.shutdown()
+
+
+def test_bot_work_closed_tasks_are_the_ten_latest_of_both_statuses(tmp_path: Path) -> None:
+    app = _chat(tmp_path)
+    try:
+        app._bots.create(BotCard(
+            bot_id="coder", name="Coder", role="Coder", description="Codes.",
+            persona="You code.",
+        ))
+        for number in range(24, 0, -1):
+            _save_task(app, number, f"Việc {number}", "Xong", bots=["coder"],
+                       status="cancelled" if number in (2, 9, 11) else "done",
+                       age=number)
+        httpd, thread = _start(tmp_path, app)
+        try:
+            payload = _json(httpd, "/api/bots/coder/work")
+            assert payload["open"] == []
+            assert [row["title"] for row in payload["closed"]] == [
+                f"Việc {number}" for number in range(1, 11)]
+            assert [number for number, row in enumerate(payload["closed"], start=1)
+                    if row["status"] == "cancelled"] == [2, 9]
+        finally:
+            _stop(httpd, thread)
+    finally:
+        app.shutdown()
+
+
+def _open_unit(journal, call_id: str, **arguments) -> None:
+    """Write one ``task_open`` call and its ack into a bot's journal."""
+
+    journal(Message(role="assistant", content="",
+                    tool_calls=[ToolCall(id=call_id, name="task_open", arguments=arguments)]))
+    journal(Message(role="tool", content=json.dumps({"ok": True, "span_id": f"sp-{call_id}"}),
+                    tool_call_id=call_id))
+
+
+def test_bot_work_unit_of_a_closed_saved_task_is_only_closed(tmp_path: Path) -> None:
+    """Closing the linked saved task finishes a live unit, also when ten
+    other tasks were closed after that one."""
+
+    app = _chat(tmp_path)
+    try:
+        app._bots.create(BotCard(
+            bot_id="coder", name="Coder", role="Coder", description="Codes.",
+            persona="You code.",
+        ))
+        for number in range(14, 2, -1):
+            _save_task(app, number, f"Việc {number}", "Bỏ", bots=["coder"],
+                       status="cancelled", age=number)
+        _save_task(app, 1, "Viết bài", "Đang viết", bots=["coder"], age=1)
+        app.bot_dm("coder")
+        _, _, journal = _bind_journal(app, "coder", "coder")
+        _open_unit(journal, "old", title="bản nháp cũ", memory_task_id="task-0000000e")
+        _open_unit(journal, "new", title="bản nháp mới", memory_task_id="task-00000001")
+        httpd, thread = _start(tmp_path, app)
+        try:
+            before = _json(httpd, "/api/bots/coder/work")
+            assert [(row["title"], row["live"]) for row in before["open"]] == [
+                ("Viết bài", True)]
+            assert [(row["title"], row["live"]) for row in before["closed"]] == [
+                (f"Việc {number}", False) for number in range(3, 13)]
+
+            now = datetime.now(UTC)
+            app.job_facade().upsert_task_card(
+                "Viết bài", "Xong rồi", task="task-00000001", status="done", now=now)
+            after = _json(httpd, "/api/bots/coder/work")
+            assert after["open"] == []
+            assert after["closed"][0] == {
+                "title": "Viết bài", "summary": "Xong rồi", "status": "done",
+                "last_day": app.job_facade().archive.day(now),
+                "waiting_on": None, "live": False,
+            }
+            assert [(row["title"], row["live"]) for row in after["closed"][1:]] == [
+                (f"Việc {number}", False) for number in range(3, 12)]
+        finally:
+            _stop(httpd, thread)
+    finally:
+        app.shutdown()
+
+
+def test_bot_work_unit_without_its_own_saved_task_stays_open(tmp_path: Path) -> None:
+    """A link to another bot's closed task, a link to no task, and a status
+    text that reads ``done`` never close a live unit."""
+
+    app = _chat(tmp_path)
+    try:
+        for bot_id in ("coder", "designer"):
+            app._bots.create(BotCard(
+                bot_id=bot_id, name=bot_id, role="R", description="D.",
+                persona="You work.",
+            ))
+        _save_task(app, 1, "Việc của designer", "Riêng của designer",
+                   bots=["designer"], status="done")
+        app.bot_dm("coder")
+        _, _, journal = _bind_journal(app, "coder", "coder")
+        _open_unit(journal, "t1", title="gắn việc của bot khác", memory_task_id="task-00000001")
+        _open_unit(journal, "t2", title="gắn việc không có", memory_task_id="task-000000ff")
+        _open_unit(journal, "t3", title="không gắn việc nào")
+        journal(Message(role="assistant", content="done",
+                        meta={"kind": "status", "span_id": "sp-9", "parent_span_id": "sp-t3"}))
+        httpd, thread = _start(tmp_path, app)
+        try:
+            payload = _json(httpd, "/api/bots/coder/work")
+            assert payload["open"] == [
+                {"title": title, "summary": "", "status": status,
+                 "last_day": None, "waiting_on": None, "live": True}
+                for title, status in (
+                    ("gắn việc của bot khác", "open"),
+                    ("gắn việc không có", "open"),
+                    ("không gắn việc nào", "done"),
+                )
+            ]
+            assert payload["closed"] == []
+        finally:
+            _stop(httpd, thread)
+    finally:
+        app.shutdown()
+
+
+def test_bot_work_next_run_is_null_when_it_cannot_come(tmp_path: Path) -> None:
+    """A paused bot, an unreadable cron text, and a date that never comes
+    keep their cron text and answer 200 with no next run."""
+
+    app = _chat(tmp_path)
+    try:
+        cases = {
+            "resting": ("0 9 * * *", True),
+            "words": ("mỗi sáng", False),
+            "range": ("61 * * * *", False),
+            "never": ("0 0 30 2 *", False),
+        }
+        for bot_id, (schedule, paused) in cases.items():
+            app._bots.create(BotCard(
+                bot_id=bot_id, name=bot_id, role="R", description="D.",
+                persona="You work.", schedule=schedule, paused=paused,
+            ))
+        httpd, thread = _start(tmp_path, app)
+        try:
+            for bot_id, (schedule, _paused) in cases.items():
+                assert _json(httpd, f"/api/bots/{bot_id}/work") == {
+                    "bot_id": bot_id,
+                    "schedule": {"cron": schedule, "next_run": None},
+                    "open": [], "closed": [],
+                }
+        finally:
+            _stop(httpd, thread)
+    finally:
+        app.shutdown()
+
+
+def test_bot_work_without_a_private_chat_creates_nothing(tmp_path: Path) -> None:
+    app = _chat(tmp_path)
+    try:
+        app._bots.create(BotCard(
+            bot_id="coder", name="Coder", role="Coder", description="Codes.",
+            persona="You code.",
+        ))
+        day = _save_task(app, 1, "Nén ảnh bìa", "Còn 280 KB", bots=["coder"])
+        chats = AdminStore(tmp_path).list()
+        httpd, thread = _start(tmp_path, app)
+        try:
+            assert _json(httpd, "/api/bots/coder/work") == {
+                "bot_id": "coder", "schedule": None,
+                "open": [
+                    {"title": "Nén ảnh bìa", "summary": "Còn 280 KB",
+                     "status": "open", "last_day": day,
+                     "waiting_on": None, "live": False},
+                ],
+                "closed": [],
+            }
+            assert AdminStore(tmp_path).list() == chats
+            assert ConversationRef.dm("coder") not in [row.ref for row in chats[0]]
+            assert app._runtime.workspaces.store.get_binding("coder", "coder") is None
+            assert not (tmp_path / "bots" / "coder" / "workspace").exists()
+        finally:
+            _stop(httpd, thread)
+    finally:
+        app.shutdown()
+
+
+def test_bot_work_errors_are_plain(tmp_path: Path) -> None:
+    """Unreadable chat metadata, journal, window registry, and memory are
+    503, not 200 with rows missing, and no error body says why."""
+
+    unavailable = (503, {"error": "bot information unavailable"})
+    app = _chat(tmp_path)
+    try:
+        for bot_id in ("coder", "helper", "writer"):
+            app._bots.create(BotCard(
+                bot_id=bot_id, name=bot_id, role="R", description="D.",
+                persona="You work.",
+            ))
+            app.bot_dm(bot_id)
+            _bind_journal(app, bot_id, bot_id)
+        httpd, thread = _start(tmp_path, app)
+        try:
+            assert _json(httpd, "/api/bots/coder/work")["open"] == []
+            assert _json_result(httpd, "/api/bots/coder/work?limit=5") == (
+                400, {"error": "invalid query"})
+            assert _json_result(httpd, "/api/bots/ghost/work") == (
+                404, {"error": "bot not found"})
+
+            conn = sqlite3.connect(tmp_path / "conversations.db")
+            try:
+                conn.execute(
+                    "UPDATE conversations SET metadata=? WHERE kind='dm' AND id=?",
+                    ("{not valid json", "coder"),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+            assert _json_result(httpd, "/api/bots/coder/work") == unavailable
+
+            workspace = tmp_path / "bots" / "helper" / "workspace"
+            with (workspace / "timeline.jsonl").open("a", encoding="utf-8") as fh:
+                fh.write("{torn json\n")
+            assert _json_result(httpd, "/api/bots/helper/work") == unavailable
+
+            registry = tmp_path / "bots" / "writer" / "workspace" / "registry.json"
+            doc = json.loads(registry.read_text(encoding="utf-8"))
+            doc["windows"]["writer"]["conversation"] = "not-a-canonical-id"
+            registry.write_text(json.dumps(doc), encoding="utf-8")
+            assert _json_result(httpd, "/api/bots/writer/work") == unavailable
+
+            assert _json(httpd, "/api/bots/thyca/work")["open"] == []
+
+            def broken_tasks(**kwargs):
+                raise RuntimeError(f"cannot read {tmp_path}/memory: key sk-secret")
+
+            app.job_facade().tasks = broken_tasks
+            assert _json_result(httpd, "/api/bots/thyca/work") == unavailable
+        finally:
+            _stop(httpd, thread)
+    finally:
+        app.shutdown()
+
+
+def test_bot_work_needs_the_chat_app_and_answers_get_only(tmp_path: Path) -> None:
+    httpd, thread = _start(tmp_path)
+    try:
+        assert _json_result(httpd, "/api/bots/thyca/work") == (
+            404, {"error": "chat unavailable"})
+        request = Request(_url(httpd, "/api/bots/thyca/work"), data=b"{}", method="POST")
+        try:
+            urlopen(request, timeout=5)
+        except HTTPError as exc:
+            assert exc.code == 405
+        else:
+            raise AssertionError("expected 405 for POST")
+    finally:
+        _stop(httpd, thread)
 
 
 def test_list_empty_without_and_with_chat(tmp_path: Path) -> None:

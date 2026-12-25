@@ -31,6 +31,7 @@ from thyca.serve.conversations_api import (
     bot_dm,
     bot_exchange_thread,
     bot_exchanges,
+    bot_work,
     bots_list,
     conversation_list,
     dm_compact,
@@ -91,6 +92,7 @@ _GROUP_TURN_CANCEL_RE = re.compile(rf"^/api/groups/{_GROUP}/turn/cancel$")
 _GROUP_COMPACT_RE = re.compile(rf"^/api/groups/{_GROUP}/compact$")
 _GROUP_OPERATIONS_RE = re.compile(rf"^/api/bots/{_BOT}/groups/{_GROUP}/operations$")
 _GROUP_TASKS_RE = re.compile(rf"^/api/bots/{_BOT}/groups/{_GROUP}/tasks$")
+_BOT_WORK_RE = re.compile(rf"^/api/bots/{_BOT}/work$")
 _BOT_EXCHANGES_RE = re.compile(rf"^/api/bots/{_BOT}/exchanges$")
 _BOT_EXCHANGE_THREAD_RE = re.compile(
     rf"^/api/bots/{_BOT}/exchanges/{_BOT}$"
@@ -197,6 +199,10 @@ def make_handler(
             match = _GROUP_TASKS_RE.fullmatch(path)
             if match:
                 group_tasks(self, chat, match.group(1), match.group(2), parsed.query)
+                return
+            match = _BOT_WORK_RE.fullmatch(path)
+            if match:
+                bot_work(self, chat, match.group(1), parsed.query)
                 return
             match = _BOT_DM_RE.fullmatch(path)
             if match:

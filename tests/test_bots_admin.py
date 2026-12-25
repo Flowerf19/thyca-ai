@@ -7,8 +7,9 @@ import json as _json
 import threading
 import time
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 from test_serve_chat import FakeLLM, _chat
@@ -28,7 +29,7 @@ from thyca.bots.card import BotCard as _BotCard
 from thyca.bots.registry import BotRegistry
 from thyca.bots.registry import BotRegistry as _Registry
 from thyca.bots.runtime import BotRuntime, filtered_tool_schemas
-from thyca.bots.scheduler import CronError, due, match_field
+from thyca.bots.scheduler import CronError, due, match_field, next_run
 from thyca.configs import ModelCfg, ProviderEntry, default_config, load, save
 from thyca.configs.coordination import CoordinationError, hold
 from thyca.conversations.store.admin import AdminStore
@@ -325,6 +326,61 @@ def test_due_minute_precision() -> None:
         pass
     else:
         raise AssertionError("expected CronError")
+
+
+@pytest.mark.parametrize(("schedule", "after", "expected"), [
+    ("0 9 * * *", datetime(2026, 8, 3, 8, 59), datetime(2026, 8, 3, 9, 0)),
+    ("0 9 * * *", datetime(2026, 8, 3, 9, 0), datetime(2026, 8, 4, 9, 0)),
+    ("0 9 * * *", datetime(2026, 8, 3, 9, 0, 30), datetime(2026, 8, 4, 9, 0)),
+    ("*/15 * * * *", datetime(2026, 8, 3, 9, 31), datetime(2026, 8, 3, 9, 45)),
+    ("*/15 * * * *", datetime(2026, 8, 3, 9, 45), datetime(2026, 8, 3, 10, 0)),
+    ("0 9 * * 1", datetime(2026, 8, 3, 8, 0), datetime(2026, 8, 3, 9, 0)),
+    ("0 9 * * 1", datetime(2026, 8, 3, 9, 0), datetime(2026, 8, 10, 9, 0)),
+    ("0 9 * * 7", datetime(2026, 8, 3, 9, 0), datetime(2026, 8, 9, 9, 0)),
+    ("30 9 15 * 1", datetime(2026, 9, 14, 9, 30), datetime(2026, 9, 15, 9, 30)),
+    ("30 9 15 * 1", datetime(2026, 9, 15, 9, 30), datetime(2026, 9, 21, 9, 30)),
+    ("0 9 * * *", datetime(2026, 8, 31, 9, 0), datetime(2026, 9, 1, 9, 0)),
+    ("0 0 31 * *", datetime(2026, 8, 31, 0, 0), datetime(2026, 10, 31, 0, 0)),
+    ("* * * * *", datetime(2026, 12, 31, 23, 59), datetime(2027, 1, 1, 0, 0)),
+    ("0 0 29 2 *", datetime(2026, 8, 3, 9, 30), datetime(2028, 2, 29, 0, 0)),
+    ("0 0 29 2 *", datetime(2096, 2, 29, 0, 0), datetime(2104, 2, 29, 0, 0)),
+    ("0 0 30 2 *", datetime(2026, 8, 3, 9, 30), None),
+    (None, datetime(2026, 8, 3, 9, 30), None),
+])
+def test_next_run(schedule: str | None, after: datetime, expected: datetime | None) -> None:
+    assert next_run(schedule, after) == expected
+
+
+def test_next_run_keeps_the_timezone_of_the_start() -> None:
+    zone = ZoneInfo("Asia/Ho_Chi_Minh")
+    found = next_run("0 9 * * *", datetime(2026, 8, 3, 9, 0, tzinfo=zone))
+    assert found == datetime(2026, 8, 4, 9, 0, tzinfo=zone)
+    assert found.tzinfo is zone
+
+
+@pytest.mark.parametrize("schedule", ["0 9 * *", "61 * * * *"])
+def test_next_run_raises_the_same_error_as_due(schedule: str) -> None:
+    now = datetime(2026, 8, 3, 9, 30)
+    with pytest.raises(CronError) as from_due:
+        due(schedule, now)
+    with pytest.raises(CronError) as from_next_run:
+        next_run(schedule, now)
+    assert str(from_next_run.value) == str(from_due.value)
+
+
+@pytest.mark.parametrize("schedule", [
+    "* * * * *", "*/15 * * * *", "0 9 * * *", "5,35 8-17/3 * * *", "59 23 * * *",
+    "0 9-17 * * 1-5", "30 9 5 * 4", "0 7 * * 0", "15 10 4 8 *", "0 0 1 1 *",
+])
+def test_next_run_is_the_first_minute_that_is_due(schedule: str) -> None:
+    start = datetime(2026, 8, 3, 9, 30, 12)
+    found = next_run(schedule, start)
+    assert found is not None and due(schedule, found) is True
+    minute = datetime(2026, 8, 3, 9, 31)
+    stop = min(found, minute + timedelta(days=3))
+    while minute < stop:
+        assert due(schedule, minute) is False, minute
+        minute += timedelta(minutes=1)
 
 
 def test_suggest_tint_picks_least_used_and_create_uses_it(tmp_path: Path) -> None:

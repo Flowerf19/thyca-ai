@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Iterator
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -111,7 +112,11 @@ def page(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     save(cfg, root / "config.json", vault=vault)
     app = ChatApp(root, cfg, vault=vault)
     for bot_id, planet in list(TEAM.items())[1:]:
-        app._bots.create(BotCard(bot_id=bot_id, name=bot_id, role=f"Vai của {bot_id}", description=bot_id, avatar=planet))
+        app._bots.create(BotCard(bot_id=bot_id, name=bot_id, role=f"Vai của {bot_id}", description=bot_id, avatar=planet,
+                                 schedule="0 9 * * *" if bot_id == "coder" else None))
+    facade = MemoryFacade(root)
+    for number, title in enumerate(("Dọn mã", "Nén mọi ảnh bìa của trang cá nhân xuống dưới 300 KB", "Tải chữ sau khung trang")):
+        facade.remember(title, "Đang làm dở", task=f"task-{number:08x}", kind="checkpoint", status="open", bots=["coder"])
     group = app.create(bots=["thyca", "coder", "designer", "security"], title="Dọn trang cá nhân")
     talk = ConversationManager(root / "sessions")
     talk.load(group["conversation_id"])
@@ -120,7 +125,7 @@ def page(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
         host="127.0.0.1",
         port=0,
         webui=default_webui(),
-        facade=MemoryFacade(root),
+        facade=facade,
         chat=app,
         config_file=root / "config.json",
         vault=vault,
@@ -431,6 +436,60 @@ def test_the_team_panel_shows_everybody_and_moves_only_the_card_in_use(page: str
     looks, chosen = out["looks"], out["looks"]["designer"]["x"]
     aside = {bot_id: look["facing"] * (1 if chosen > look["x"] else -1) for bot_id, look in looks.items() if abs(chosen - look["x"]) > 40}
     assert len(aside) >= 6 and all(turned > 0.015 for turned in aside.values()), aside
+
+
+WORK = """
+      ThycaShell.setIdleOptions({ autoComic: false });
+      await choose('coder');
+      await until(() => one('#work-count').textContent, 'the work of coder is here');
+      const at = el => { const { left, right, top, bottom } = box(el); return { left, right, top, bottom }; };
+      const lines = all('.work-chip').filter(el => box(el).width);
+"""
+
+
+def test_the_work_of_the_open_bot_stands_opposite_the_team(page: str, tmp_path: Path) -> None:
+    """On a wide screen the work button and its lines mirror the team button and
+    its groups: same height, inside the bar, beside the bots and never over them.
+    A line opens the panel, and closing it brings the focus back to the button."""
+    out = _play(page, tmp_path, WORK + """
+      const seen = {
+        team: at(one('#team-open')), work: at(one('#work-open')), menu: at(one('#menu-open')), bots: at(one('#dock')), bar: at(one('.sky')), lines: lines.map(at),
+        texts: lines.map(el => el.textContent), whole: lines.map(el => one('span', el).scrollWidth <= one('span', el).clientWidth), count: box(one('#work-count')).width, wide: document.documentElement.scrollWidth,
+      };
+      lines[1].click();
+      const rows = all('#work-body li b').map(el => el.textContent), open = one('#work-dialog').open;
+      one('#work-dialog .dialog-close').click();
+      const focus = document.activeElement.id;
+      await loadConversation(groupKey(groups[0].id), 'coder');
+      await until(() => all('#dock [aria-current]').length === 4, 'the group is open');
+      return { ...seen, rows, open, focus, group: [box(one('#work-open')).width, all('.work-chip').length] };
+    """)
+    assert out["texts"][2] == "Mỗi ngày lúc 9:00" and len(out["texts"]) == 3
+    assert abs(out["team"]["top"] - out["work"]["top"]) < 1 and abs(out["team"]["bottom"] - out["work"]["bottom"]) < 1
+    assert out["work"]["right"] <= out["menu"]["left"] + 1
+    assert abs(out["bar"]["bottom"] - out["bots"]["bottom"]) < 1, "three lines fit, so the bar is as high as the bots need"
+    for line in out["lines"]:
+        assert line["left"] >= out["bots"]["right"] - 1 and line["right"] <= 1280 and line["bottom"] <= out["bar"]["bottom"], line
+    assert all(low["top"] >= high["bottom"] - 1 for high, low in pairwise(out["lines"]))
+    assert out["whole"][2] is True and False in out["whole"][:2], "a long title is cut, not pushed over the bots"
+    assert out["count"] == 0 and out["wide"] <= 1280
+    assert out["open"] is True and len(out["rows"]) == 4 and out["focus"] == "work-open"
+    assert out["group"] == [0, 0]
+
+
+def test_a_phone_shows_how_much_work_is_open(page: str, tmp_path: Path) -> None:
+    """There is no room for lines, so the button carries the number of open
+    tasks. It is big enough for a finger, and the panel fits the width."""
+    out = _play(page, tmp_path, WORK + """
+      const button = one('#work-open'), seen = { button: at(button), menu: at(one('#menu-open')), now: at(one('#now')), lines: lines.length, count: one('#work-count').textContent, shown: box(one('#work-count')).width, label: button.getAttribute('aria-label'), wide: document.documentElement.scrollWidth };
+      button.click();
+      const panel = one('#work-dialog');
+      return { ...seen, open: panel.open, fits: panel.scrollWidth <= panel.clientWidth, rows: all('#work-body li').length };
+    """, width=390, height=800, mobile=True)
+    assert out["lines"] == 0 and out["count"] == "3" and out["shown"] > 0 and out["label"] == "Việc của coder · 3 việc đang mở"
+    assert out["button"]["right"] - out["button"]["left"] >= 44 and out["button"]["bottom"] - out["button"]["top"] >= 44
+    assert out["now"]["right"] <= out["button"]["left"] and out["button"]["right"] <= out["menu"]["left"] + 1 and out["wide"] <= 390
+    assert out["open"] is True and out["fits"] is True and out["rows"] == 4
 
 
 def test_calm_motion_setting_keeps_poses_and_stops_the_movement(page: str, tmp_path: Path) -> None:

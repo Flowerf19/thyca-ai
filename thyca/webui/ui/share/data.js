@@ -223,11 +223,12 @@ async function loadRoster() {
   if (!getBot(selectedBot) && bots[0]) selectedBot = bots[0].id;
 }
 
+function dayText(when) {
+  const midnight = time => new Date(time).setHours(0, 0, 0, 0), days = Math.round((midnight(when) - midnight(Date.now())) / 864e5);
+  return { '-1': 'Hôm qua', 0: 'Hôm nay', 1: 'Ngày mai' }[days] || when.toLocaleDateString('vi-VN', { day: 'numeric', month: 'numeric' });
+}
 function conversationRow(conversation) {
-  const when = conversation.updated_at ? new Date(conversation.updated_at) : null;
-  const day = when && when.toDateString() === new Date().toDateString() ? 'Hôm nay'
-    : when && when.toDateString() === new Date(Date.now() - 864e5).toDateString() ? 'Hôm qua'
-    : when ? when.toLocaleDateString('vi-VN', { day: 'numeric', month: 'numeric' }) : '';
+  const day = conversation.updated_at ? dayText(new Date(conversation.updated_at)) : '';
   const turns = conversation.turns ? ` · ${conversation.turns} lượt` : '';
   const key = conversation.kind === 'dm' ? dmKey(conversation.bot_id) : groupKey(conversation.group_id);
   const label = conversation.kind === 'dm' ? ((getBot(conversation.bot_id) || {}).name || conversation.bot_id || 'Thyca') : groupTitleOf(conversation.title);
@@ -278,6 +279,7 @@ async function syncRoster() {
     await refreshConversations();
     groupsChanged = groups.map(g => g.id).join(',') !== prevGroupKey;
   } catch {}
+  void loadWork();
   if (!changed && !groupsChanged) {
     updateCards();
     return;

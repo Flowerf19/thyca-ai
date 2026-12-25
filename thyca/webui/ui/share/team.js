@@ -327,6 +327,7 @@ function syncDock() {
   announceNow();
   wearTheme();
   syncStage();
+  syncWork();
 }
 function announceNow(peek = null) {
   const b = getBot(peek || activeBot()), group = peek ? null : openGroupForView(), [title, note] = $('#now').children;
@@ -363,7 +364,7 @@ function capabilitiesHtml(b) {
   const model = b.model ? `${b.model.id || 'default'}${b.model.thinking ? ' · suy nghĩ ' + b.model.thinking : ''}` : '';
   const memory = b.memory ? [b.memory.read && 'đọc', b.memory.write && 'ghi'].filter(Boolean).join(' + ') : '';
   const planet = SOLAR_PLANET_BY_ID[planetFor(b)];
-  const facts = [['Thiên thể', `${planet.name} (${planet.labelVi})`], ['Vai trò', b.role], ['Model', model], ['Bash', bash], ['Bộ nhớ', memory], ['Lịch chạy', b.schedule], ['Loại', b.system ? 'Bot hệ thống' : 'Bot tùy chỉnh']].filter(([, value]) => value);
+  const facts = [['Thiên thể', `${planet.name} (${planet.labelVi})`], ['Vai trò', b.role], ['Model', model], ['Bash', bash], ['Bộ nhớ', memory], ['Lịch chạy', b.schedule && scheduleText(b.schedule)], ['Loại', b.system ? 'Bot hệ thống' : 'Bot tùy chỉnh']].filter(([, value]) => value);
   const tools = b.tools.length ? `<div class="tool-chips">${b.tools.map(t => `<span class="tool-chip"${t.description ? ` title="${escapeHTML(t.description)}"` : ''}>${escapeHTML(t.name)}</span>`).join('')}</div>` : '<p class="info-copy">Không có công cụ nào.</p>';
   return `<div class="capabilities">${b.capabilities.map(([name]) => `<section class="capability"><h3>${escapeHTML(name)}</h3></section>`).join('')}${facts.map(([name, value]) => `<section class="capability"><h3>${name}</h3><p>${escapeHTML(String(value))}</p></section>`).join('')}</div><h3 class="info-section-title">Công cụ đang dùng</h3>${tools}<h3 class="info-section-title">Ngữ cảnh</h3><div class="ctx-meter" data-drawer-context><div class="ctx-bar" style="width:0"></div></div>`;
 }

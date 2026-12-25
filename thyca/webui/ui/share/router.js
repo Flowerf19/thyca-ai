@@ -108,7 +108,9 @@
     document.documentElement.dataset.setupState = setupState;
     $('#team-open').disabled = locked;
     $('#menu-open').disabled = locked;
+    $('#work-open').disabled = locked;
     $('#group-chips').inert = locked;
+    $('#work-chips').inert = locked;
     $('#dock').inert = locked;
     if (locked) $('#menu').hidePopover();
     for (const link of document.querySelectorAll('[data-page-link]')) {

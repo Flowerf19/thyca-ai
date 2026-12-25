@@ -10,6 +10,7 @@ Không ghi nhật ký kỹ thuật (tên code, số test, trạng thái phát h�
 - Trang đổi màu theo bot bạn đang nói chuyện, cả ở giao diện sáng và tối.
 - Bấm lại bot đang chọn để xem nó diễn một cảnh ngắn. Khi rảnh, các bot tự trêu nhau; có việc thật là dừng ngay. Tắt được trong menu, mục "Diễn khi rảnh".
 - Nút "Đội" mở bảng có đủ bot và nhóm: ghim, xem thông tin, tạo nhóm mới.
+- Nút "Việc" ở góc phải cho biết bot đang trò chuyện còn việc gì, lần tới nó tự chạy là khi nào và vừa xong những gì. Trên màn hình rộng, vài việc đầu hiện sẵn ngay dưới nút.
 - Các trang, két bảo mật và nút giao diện tối nằm trong menu ở góc phải.
 - Trong nhóm, ai đang nói thì to nhất. Hai bot trao đổi riêng thì quay sang nhìn nhau.
 - Trên điện thoại, trượt ngón tay dọc thanh nhân vật rồi nhấc tay để mở bot ở dưới ngón tay.

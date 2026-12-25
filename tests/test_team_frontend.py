@@ -995,8 +995,8 @@ def test_live_calls_never_cross_windows(node: str) -> None:
 
 
 def test_ui_never_asks_for_the_task_list() -> None:
-    """Cards show live calls only. The old task pocket is gone, so nothing in
-    the UI may read a bot's task list."""
+    """Cards show live calls only. The old task pocket is gone, and the top bar
+    reads a bot's work from its own address (test_webui_work.py)."""
     for script in UI.rglob("*.js"):
         assert not re.search(r"/tasks\b|\bopenBot\(|taskCache", script.read_text(encoding="utf-8")), script
 
@@ -1339,7 +1339,7 @@ def test_capabilities_facts_are_honest_when_empty(node: str) -> None:
         bots.length = 0;
         const full = normalizeBot({
             id: 'a', role: 'Lead', system: true, bash: 'ask',
-            model: { id: 'm1', thinking: 'high' }, schedule: '08:00',
+            model: { id: 'm1', thinking: 'high' }, schedule: '30 8 * * 1',
             memory: { read: true, write: true },
             skills: ['search'], tools: [{ name: 'bash', description: 'run' }],
         }, 0);
@@ -1348,7 +1348,7 @@ def test_capabilities_facts_are_honest_when_empty(node: str) -> None:
     """)
     full = out["full"]
     for needle in ("search", "Vai trò", "Lead", "m1 · suy nghĩ high",
-                   "Hỏi trước khi chạy lệnh", "đọc + ghi", "08:00", "Bot hệ thống",
+                   "Hỏi trước khi chạy lệnh", "đọc + ghi", "Thứ Hai lúc 8:30", "Bot hệ thống",
                    'class="tool-chip"', "bash"):
         assert needle in full
     bare = out["bare"]
@@ -1423,12 +1423,14 @@ def test_drawer_buttons_route_and_leave_the_panel(node: str) -> None:
 
 def test_shell_markup_top_bar_menu_and_dialogs(node: str) -> None:
     """The page has one bar on top: the team button and group chips, who is on
-    stage, the dock, the menu button. The menu holds the pages, the vault, the
-    two switches and the version. Nothing of the old side wings is left."""
+    stage, the dock, the work of the open bot and the menu button. The menu
+    holds the pages, the vault, the two switches and the version. Nothing of the
+    old side wings is left."""
     out = _run(node, r"""
         const attrs = (selector, ...names) => names.map(name => $(selector).getAttribute(name));
         return {
-            bar: $('header.sky').children.map(el => el.id || el.className), start: $('.sky-start').children.map(el => el.id),
+            bar: $('header.sky').children.map(el => el.id || el.className), start: $('.sky-start').children.map(el => el.id), end: $$('.sky-tools>*,.sky-end>[id]').map(el => el.id),
+            work: [...attrs('#work-open', 'type', 'aria-haspopup'), $('#work-open').hidden],
             team: attrs('#team-open', 'type', 'aria-haspopup'), menu: attrs('#menu-open', 'type', 'popovertarget', 'aria-label'), dock: attrs('#dock', 'aria-label'),
             links: $$('#page-links a').map(el => [el.dataset.pageLink, el.textContent, el.getAttribute('href')]), pages: SHELL_PAGES.map(p => p[0]),
             rows: $$('#menu .menu-row').map(el => [el.id, el.getAttribute('role'), el.textContent.trim()]), popover: $('#menu').hasAttribute('popover'),
@@ -1438,7 +1440,8 @@ def test_shell_markup_top_bar_menu_and_dialogs(node: str) -> None:
             live: [attrs('#announcer', 'aria-live'), attrs('#toast', 'role')],
         };
     """)
-    assert out["bar"] == ["sky-start", "now", "dock", "menu-open"] and out["start"] == ["team-open", "group-chips"]
+    assert out["bar"] == ["sky-start", "now", "dock", "sky-end"] and out["start"] == ["team-open", "group-chips"]
+    assert out["end"] == ["work-open", "menu-open", "work-chips"] and out["work"] == ["button", "dialog", True]
     assert out["team"] == ["button", "dialog"] and out["menu"] == ["button", "menu", "Mở điều hướng"]
     assert out["dock"] == ["Bot trong đội"] and out["host"] == "main"
     assert out["pages"] == ["chat", "memories", "profile", "provider", "dashboard"]
@@ -1450,6 +1453,7 @@ def test_shell_markup_top_bar_menu_and_dialogs(node: str) -> None:
     assert out["popover"] is True and out["version"] == "thycav0.90.0.dev0"
     assert {d[0] for d in out["dialogs"]} == {
         "vault-dialog", "expressions-dialog", "bot-drawer", "exchange-modal", "group-dialog", "team-dialog", "live-list-dialog",
+        "work-dialog",
     }
     assert all(close and titled for _, close, titled in out["dialogs"]) and out["closes"] is True
     assert out["live"] == [["polite"], ["status"]]
@@ -1928,7 +1932,7 @@ def test_select_bot_resolves_dm_get_only(node: str) -> None:
     assert ok["conversation"] == "dm:thyca" and ok["sel"] == "thyca"
     assert ok["title"] == "Thyca" and ok["eyebrow"] == "Sổ trò chuyện · Thyca"
     assert ok["transcript"] is True
-    assert ok["urls"] == ["/api/bots/thyca/dm", "/api/bots/thyca/exchanges"]
+    assert ok["urls"] == ["/api/bots/thyca/dm", "/api/bots/thyca/exchanges", "/api/bots/thyca/work"]
     assert "Không mở được phiên với Coder" in out["error"]
 
 
@@ -1949,7 +1953,7 @@ def test_select_bot_returns_to_dm_from_group_when_same_bot_selected(node: str) -
     """)
     assert out["conversation"] == "dm:thyca"
     assert out["title"] == "Thyca"
-    assert out["urls"] == ["/api/bots/thyca/dm", "/api/bots/thyca/exchanges"]
+    assert out["urls"] == ["/api/bots/thyca/dm", "/api/bots/thyca/exchanges", "/api/bots/thyca/work"]
 
 
 def test_render_transcript_skips_sidecars_and_attributes_bots(node: str) -> None:
@@ -2434,13 +2438,14 @@ def test_index_html_scripts_defs_and_static_markup() -> None:
     assert used <= set(ids), used - set(ids)
     for gone in ("dropHl", "wax", "splitter", "wordmark", "page-menu-toggle", "composer-model", "thinking-effort", "open-settings", "settings-dialog", "studio-open"):
         assert gone not in html, gone
-    for did in ("app", "night", "dawn", "team-open", "group-chips", "now", "dock", "menu-open", "menu", "page-links",
+    for did in ("app", "night", "dawn", "team-open", "group-chips", "now", "dock", "work-open", "work-count", "work-chips", "menu-open", "menu", "page-links",
                 "vault-open-btn", "theme-toggle", "menu-shows", "thyca-page-host", "chat-workspace",
                 "chat-title", "conversation-eyebrow", "group-status", "group-pin", "group-about",
                 "conversation-scroll", "message-list", "hello", "hello-body", "hello-name", "hello-state",
                 "perch", "perch-seat", "doing", "to-bottom", "composer", "message", "composer-label-text",
                 "send-message", "stop-button", "mention-popup", "attach-file", "file-input", "file-chip", "remove-file",
                 "toast", "announcer", "team-dialog", "team-bot-list", "team-shared-create", "live-list-dialog",
+                "work-dialog", "work-title", "work-sub", "work-body",
                 "bot-drawer", "bot-drawer-body", "group-dialog", "group-form", "group-options", "expressions-dialog",
                 "exchange-modal", "vault-unlock-gate", "vault-dialog"):
         assert did in ids, did
@@ -2452,7 +2457,7 @@ def test_index_html_scripts_defs_and_static_markup() -> None:
         *(planets + name + ".js" for name in ("kit", "globe", "body", "weather", "wind", "features", "planets", "expressions",
                                               "effects", "comet", "engine", "scenes", "director")),
         "../share/shell.js", "../share/avatars/planet-cat.js", "../share/avatars/avatars.js", "../share/avatars/idle.js",
-        "../share/dock.js", "../share/team.js", "../share/avatars/studio.js", "../share/shell-app.js",
+        "../share/dock.js", "../share/team.js", "../share/work.js", "../share/avatars/studio.js", "../share/shell-app.js",
         "js/chat.js", "js/stage.js", "../share/router.js", "js/app.js",
         "../trace/js/trace.js", "../dashboard/js/dashboard.js", "../memories/js/memories.js", "../profile/js/profile.js", "../provider/js/provider.js",
     ], "script order changed"
@@ -2829,7 +2834,8 @@ def test_version_stamp_and_page_links(node: str) -> None:
         assert '<span class="version-brand">thyca</span><span class="version-tag">v0.90.0.dev0</span>' in part
     router = ROUTER_JS.read_text(encoding="utf-8")
     lock = router.split("function setNavigationLock", 1)[1].split("\n  }\n", 1)[0]
-    for chrome in ("$('#team-open').disabled = locked", "$('#menu-open').disabled = locked", "$('#group-chips').inert = locked", "$('#dock').inert = locked"):
+    for chrome in ("$('#team-open').disabled = locked", "$('#menu-open').disabled = locked", "$('#work-open').disabled = locked",
+                   "$('#group-chips').inert = locked", "$('#work-chips').inert = locked", "$('#dock').inert = locked"):
         assert chrome in lock, chrome
     assert "link.dataset.pageLink === 'provider'" in lock and "setup-disabled" in lock
     out = _run(node, """

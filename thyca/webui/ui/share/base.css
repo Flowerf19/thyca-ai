@@ -31,10 +31,12 @@ svg.icon{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;s
 .night rect{fill:var(--night)}
 .night g{fill:var(--night-star);fill-opacity:.8}
 .sky{position:relative;z-index:1;display:grid;grid-template-columns:minmax(96px,1fr) minmax(0,820px) minmax(96px,1fr);align-items:center;padding:env(safe-area-inset-top) max(14px,env(safe-area-inset-right)) 0 max(14px,env(safe-area-inset-left))}
-.sky-start{display:grid;justify-items:start;gap:6px;min-width:0}
+.sky-start,.sky-end{display:grid;min-width:0}
+.sky-start{justify-items:start}
+.sky-end{justify-items:end}
+.sky-tools{display:flex}
 .tool{min-width:44px;height:44px;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 12px;border-radius:14px;color:var(--name);font-weight:600}
 .tool:hover{background:color-mix(in oklab,var(--name) 11%,transparent)}
-.tool-end{justify-self:end}
 .now{display:none;margin:0;transition:opacity .2s}
 .sky:has(.is-playing) .now{opacity:0}
 .is-night :is(.tool,.now b,.now span){color:var(--night-ink)}

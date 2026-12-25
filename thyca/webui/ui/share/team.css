@@ -43,6 +43,14 @@ button.card-pill:hover{background-color:var(--chip)}
 .live-list li:first-child{border-top:0}
 .live-list svg.icon{color:var(--name)}
 .live-count{margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums}
+.work-list li{display:grid;grid-template-columns:20px minmax(0,1fr) auto;align-items:start;padding:9px 0}
+.work-list :is(svg.icon,small){margin-top:3px}
+.work-list b{font-weight:500}
+.work-list p{margin:2px 0 0;color:var(--muted);font-size:var(--fs-sm);line-height:1.45;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.work-list small{color:var(--muted);font-size:var(--fs-xs)}
+#work-body>.info-section-title:first-child{margin-top:4px}
+.work-failed{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;padding:10px 12px 10px 16px;border-radius:16px;background:var(--danger-bg);color:var(--danger-ink);font-size:var(--fs-sm)}
+.work-failed p{margin:0}
 
 #bot-drawer{--dialog-max:640px}
 .info-lockup{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-bottom:18px;padding:10px 20px 12px 12px;border-radius:21px;background:var(--sky)}

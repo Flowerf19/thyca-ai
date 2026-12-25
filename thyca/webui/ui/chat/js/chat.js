@@ -1026,6 +1026,7 @@ function handleStreamEvent(token, ev) {
         updateCard(fb);
       } else setState(botId, 'thinking');
       if (/^bot_(create|pause|delete|restore|edit_card)$/.test(ev.name || '')) scheduleRosterSync();
+      if (/^(memory_(task|forget)|task_open|bot_(delegate|send))$/.test(ev.name || '')) void loadWork();
       break;
     }
     case 'llm.finished':
@@ -1100,6 +1101,7 @@ function cleanupTurnParticipants(token) {
 function reconcileTeamAfterRefresh(prevGroupKey) {
   if (groups.map(g => g.id).join(',') !== prevGroupKey) renderTeam();
   else updateCards();
+  void loadWork();
 }
 
 async function finishTurn(token, detail) {

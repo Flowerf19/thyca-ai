@@ -109,7 +109,7 @@ def test_spa_entry_links_the_shared_stylesheets() -> None:
     positions = [chat.index(f'src="{src}"') for src in [
         "../share/util.js", "../share/theme.js", *engine, "../share/shell.js",
         "../share/avatars/planet-cat.js", "../share/avatars/avatars.js", "../share/avatars/idle.js",
-        "../share/dock.js", "../share/team.js", "../share/avatars/studio.js", "../share/router.js",
+        "../share/dock.js", "../share/team.js", "../share/work.js", "../share/avatars/studio.js", "../share/router.js",
     ]]
     assert positions == sorted(positions)
     router = (UI / "share" / "router.js").read_text(encoding="utf-8")

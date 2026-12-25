@@ -17,6 +17,7 @@ Không ghi nhật ký kỹ thuật (tên code, số test, trạng thái phát h�
 - Nhật ký, Hồ sơ, Provider và Sử dụng có bố cục mới, dễ đọc hơn trên màn hình nhỏ và khi chọn chữ lớn.
 - Biểu đồ Sử dụng dùng bộ màu mới, dễ phân biệt hơn.
 - Sửa lỗi thẻ xin duyệt có lúc vẫn hiện "đang chờ" dù bạn đã trả lời.
+- Sửa lỗi lịch tự chạy của bot thỉnh thoảng bị bỏ lỡ. Nếu đúng giờ đó có bot khác đang làm việc, bot đến lượt sẽ chạy sau khi bạn kia xong.
 - Các động tác vuốt ve và bộ dấu hiệu thiên văn cũ đã bỏ; 14 cảnh diễn mới thay cho chúng.
 
 ## 0.88.0.dev2 — Development

@@ -10,11 +10,12 @@ import ipaddress
 import signal
 import sys
 import threading
+from datetime import datetime
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from thyca.bots.scheduler import tick
+from thyca.bots.scheduler import MinuteClock, tick
 from thyca.memories.facade import MemoryFacade
 from thyca.serve.routes import make_handler
 from thyca.vault import VaultService
@@ -102,10 +103,10 @@ def make_server(
 SCHEDULER_INTERVAL_S = 60.0
 
 
-def scheduler_tick_once(chat: ChatApp) -> dict:
-    """One production scheduler pass (idle sweep + dedupe + due bots)."""
+def scheduler_tick_once(chat: ChatApp, minutes: list[datetime]) -> dict:
+    """One production scheduler pass (idle sweep + bots due in ``minutes``)."""
 
-    return tick(chat)
+    return tick(chat, minutes=minutes)
 
 
 def start_scheduler(
@@ -114,15 +115,21 @@ def start_scheduler(
     """Start the periodic scheduler thread; returns (thread, stop_event).
 
     Each tick is best-effort: one failing pass is logged to stderr and
-    the thread keeps its cadence instead of taking serve down."""
+    the thread keeps its cadence instead of taking serve down. Minutes that
+    go by during a pass wait for the next one; the clock is read on both
+    sides of a pass, so that a sleep after it cannot hide them."""
     stop = threading.Event()
 
     def _loop() -> None:
+        clock = MinuteClock()
+        minutes: list[datetime] = []
         while not stop.wait(interval_s):
+            minutes += clock.passed()
             try:
-                scheduler_tick_once(chat)
+                scheduler_tick_once(chat, minutes)
             except Exception as exc:
                 print(f"scheduler tick failed: {type(exc).__name__}", file=sys.stderr)
+            minutes = clock.passed()
 
     thread = threading.Thread(target=_loop, name="thyca-scheduler", daemon=True)
     thread.start()

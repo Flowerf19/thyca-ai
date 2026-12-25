@@ -9,16 +9,20 @@ from __future__ import annotations
 import asyncio
 import json
 import time as _time
+from datetime import datetime, timedelta
+from itertools import pairwise
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from seeded_config import seeded_config
 
 from thyca.agents.meta import tool_message
 from thyca.app.chat_app import ChatApp
+from thyca.bots import scheduler
 from thyca.bots.admin_tools import AdminDeps, register_admin_tools
 from thyca.bots.bus import Bus
-from thyca.bots.card import BotCard, BotMemoryPolicy
+from thyca.bots.card import BotCard, BotCardDoc, BotMemoryPolicy
 from thyca.bots.context import BotTurnContext, bind_bot_turn_context, reset_bot_turn_context
 from thyca.bots.policy import BotPolicy, bind_allowed_tools, reset_allowed_tools
 from thyca.bots.registry import BotRegistry
@@ -28,6 +32,7 @@ from thyca.core.protocol import ToolCall, ToolResult
 from thyca.llms.llm_base import ChatReply
 from thyca.memories.facade import MemoryFacade
 from thyca.memories.identity import bind_bot_id, reset_bot_id
+from thyca.serve import server
 from thyca.serve.server import start_scheduler
 from thyca.skills.sharing import SharingService
 from thyca.tools.builtin import register_file_tools
@@ -408,3 +413,230 @@ def test_serve_scheduler_timer_ticks(tmp_path: Path) -> None:
     finally:
         stop.set()
     assert fake.ticks >= 1
+
+
+MINUTE = timedelta(minutes=1)
+NEVER = "0 0 30 2 *"
+
+
+def _at(hour: int, minute: int = 0, second: int = 0) -> datetime:
+    return datetime(2026, 12, 7, hour, minute, second).astimezone()
+
+
+class _ClockedApp:
+    """App whose passes and turns take simulated time.
+
+    ``jumps`` move the wall clock alone, as sleep or a changed clock does."""
+
+    vault = None
+
+    def __init__(
+        self, now: datetime, schedules: dict[str, str], *, pass_s: float = 0.05,
+        turn_s: dict[str, float] | None = None,
+        jumps: tuple[tuple[datetime, timedelta], ...] = (),
+    ) -> None:
+        self.now, self.awake_s = now, 0.0
+        self.passes: list[datetime] = []
+        self.looked_at: list[datetime] = []
+        self.runs: list[tuple[str, datetime]] = []
+        self._pass_s, self._turn_s, self._jumps = pass_s, turn_s or {}, list(jumps)
+        cards = [
+            BotCardDoc(BotCard(bot_id=bot_id, name=bot_id, role="R", description="D",
+                               persona="P", schedule=schedule), ok=True)
+            for bot_id, schedule in schedules.items()
+        ]
+        self._bots = SimpleNamespace(list=lambda: cards)
+
+    def advance(self, seconds: float) -> None:
+        self.awake_s += seconds
+        self.now += timedelta(seconds=seconds)
+        if self._jumps and self.now >= self._jumps[0][0]:
+            self.now += self._jumps.pop(0)[1]
+
+    def sweep_idle_conversations(self, idle_s: int = 900) -> dict:
+        self.passes.append(self.now)
+        self.advance(self._pass_s)
+        return {}
+
+    def scheduled_turn(self, bot_id: str, text: str) -> dict:
+        self.runs.append((bot_id, self.now))
+        self.advance(self._turn_s.get(bot_id, 0))
+        return {"conversation_id": bot_id, "reply": "ok"}
+
+    def run_scheduler(
+        self, monkeypatch: pytest.MonkeyPatch, until: datetime, interval_s: float = 60.0
+    ) -> None:
+        """Run the real loop in this thread up to ``until``, without real waiting."""
+        app, real_due = self, scheduler.due
+
+        class Now(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return app.now
+
+        class Stop:
+            def wait(self, seconds: float) -> bool:
+                app.advance(seconds)
+                return app.now >= until
+
+        def due(schedule: str | None, minute: datetime) -> bool:
+            app.looked_at.append(minute.replace(second=0, microsecond=0))
+            return real_due(schedule, minute)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(_time, "monotonic", lambda: app.awake_s)
+            patch.setattr(scheduler, "datetime", Now)
+            patch.setattr(scheduler, "due", due)
+            patch.setattr(server, "threading", SimpleNamespace(
+                Event=Stop,
+                Thread=lambda target, name, daemon: SimpleNamespace(start=target),
+            ))
+            start_scheduler(app, interval_s=interval_s)  # type: ignore[arg-type] -- reason: intentional invalid-type or test-double argument
+
+    def run_minutes(self) -> list[tuple[str, datetime]]:
+        return [(bot_id, at.replace(second=0, microsecond=0)) for bot_id, at in self.runs]
+
+
+@pytest.mark.parametrize("pass_s", [0.05, 1, 59.9, 61, 300])
+def test_scheduler_looks_at_every_minute_exactly_once(
+    monkeypatch: pytest.MonkeyPatch, pass_s: float
+) -> None:
+    start = _at(0, 0, 30)
+    app = _ClockedApp(start, {"a": NEVER}, pass_s=pass_s)
+    app.run_scheduler(monkeypatch, until=start + timedelta(days=7))
+    first = _at(0, 1)
+    wanted = {first + MINUTE * n for n in range((app.passes[-1] - first) // MINUTE + 1)}
+    looked_at = set(app.looked_at)
+    assert len(wanted) > 10_000
+    assert {
+        "missed": len(wanted - looked_at),
+        "repeated": len(app.looked_at) - len(looked_at),
+        "made up": len(looked_at - wanted),
+    } == {"missed": 0, "repeated": 0, "made up": 0}
+
+
+def test_scheduler_runs_a_bot_that_came_due_while_another_one_worked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    start = _at(0, 0, 30)
+    app = _ClockedApp(start, {"a": "0 9 * * *", "b": "2 9 * * *"}, turn_s={"a": 300})
+    app.run_scheduler(monkeypatch, until=start + timedelta(days=7))
+    assert [bot_id for bot_id, _ in app.runs] == ["a", "b"] * 7
+    for (_, a_start), (_, b_start) in zip(app.runs[::2], app.runs[1::2], strict=True):
+        assert 5 * MINUTE <= b_start - a_start < 7 * MINUTE
+
+
+def test_scheduler_runs_a_bot_once_per_pass_however_many_of_its_minutes_went_by(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = _ClockedApp(_at(9), {"a": "* * * * *"}, turn_s={"a": 300})
+    app.run_scheduler(monkeypatch, until=_at(15))
+    assert len(app.runs) == len(app.passes) > 50
+    starts = [at for _, at in app.runs]
+    assert all(later - earlier >= 6 * MINUTE for earlier, later in pairwise(starts))
+
+
+@pytest.mark.parametrize("second", [0, 1, 30, 59])
+def test_scheduler_does_not_make_up_for_sleep(
+    monkeypatch: pytest.MonkeyPatch, second: int
+) -> None:
+    app = _ClockedApp(
+        _at(8),
+        {"slept": "0 9 * * *", "just-slept": "58 13 * * *", "awake": "5 14 * * *"},
+        jumps=((_at(8, 30, second), timedelta(hours=5, minutes=30)),),
+    )
+    app.run_scheduler(monkeypatch, until=_at(15))
+    assert app.run_minutes() == [("awake", _at(14, 5))]
+
+
+def test_scheduler_keeps_the_minutes_of_a_long_turn_apart_from_the_sleep_after_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = _ClockedApp(
+        _at(8, 59, 30),
+        {"a": "0 9 * * *", "b": "2 9 * * *", "slept": "56 13 * * *"},
+        turn_s={"a": 300},
+        jumps=((_at(9, 6), timedelta(hours=4, minutes=54)),),
+    )
+    app.run_scheduler(monkeypatch, until=_at(15))
+    assert app.run_minutes() == [("a", _at(9)), ("b", _at(14))]
+
+
+def test_scheduler_counts_only_the_awake_time_of_a_turn_that_slept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = _ClockedApp(
+        _at(8, 59, 30),
+        {"a": "0 9 * * *", "b": "1 14 * * *", "slept": "0 12 * * *"},
+        turn_s={"a": 300},
+        jumps=((_at(9, 3), timedelta(hours=4, minutes=57)),),
+    )
+    app.run_scheduler(monkeypatch, until=_at(15))
+    assert app.run_minutes() == [("a", _at(9)), ("b", _at(14, 3))]
+
+
+def test_scheduler_goes_on_when_the_clock_is_set_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = _ClockedApp(
+        _at(10, 10), {"a": "0 10 * * *"}, jumps=((_at(10, 30), timedelta(hours=-1)),)
+    )
+    app.run_scheduler(monkeypatch, until=_at(10, 45))
+    assert app.run_minutes() == [("a", _at(10))]
+
+
+def test_scheduler_does_not_lose_a_minute_to_a_small_clock_correction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    half_a_minute_on = (_at(8, 59, 45), timedelta(seconds=30))
+    app = _ClockedApp(
+        _at(8, 55, 30), {"a": "0 9 * * *"}, pass_s=0, jumps=(half_a_minute_on,)
+    )
+    app.run_scheduler(monkeypatch, until=_at(9, 10))
+    assert app.run_minutes() == [("a", _at(9, 1))]
+
+
+@pytest.mark.parametrize("corrected_s", [0, -0.5, -59])
+def test_scheduler_with_a_short_interval_runs_a_bot_once_a_minute(
+    monkeypatch: pytest.MonkeyPatch, corrected_s: float
+) -> None:
+    correction = (_at(9, 2) + timedelta(seconds=0.01), timedelta(seconds=corrected_s))
+    app = _ClockedApp(_at(9, 0, 30), {"a": "* * * * *"}, pass_s=0, jumps=(correction,))
+    app.run_scheduler(monkeypatch, until=_at(9, 4, 30), interval_s=0.02)
+    assert app.run_minutes() == [("a", _at(9, minute)) for minute in (1, 2, 3, 4)]
+
+
+def test_scheduler_failing_pass_does_not_lose_the_minutes_after_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app = _ClockedApp(_at(8, 59, 30), {"b": "2 9 * * *"})
+    real_tick, failed = server.tick, []
+
+    def fails_once(chat, **kwargs) -> dict:
+        if failed:
+            return real_tick(chat, **kwargs)
+        failed.append(app.now)
+        app.advance(300)
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(server, "tick", fails_once)
+    app.run_scheduler(monkeypatch, until=_at(10))
+    assert app.run_minutes() == [("b", _at(9, 6))]
+    assert capsys.readouterr().err == "scheduler tick failed: RuntimeError\n"
+
+
+def test_scheduler_follows_the_local_clock_into_summer_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    try:
+        with monkeypatch.context() as patch:
+            patch.setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3")
+            _time.tzset()
+            start = datetime(2027, 3, 28, 1, 57, 30).astimezone()
+            app = _ClockedApp(
+                start,
+                {"a": "58 1 * * *", "b": "0 3 * * *", "no-such-hour": "0 2 * * *"},
+                turn_s={"a": 300},
+            )
+            app.run_scheduler(monkeypatch, until=start + timedelta(hours=1))
+    finally:
+        _time.tzset()
+    assert [bot_id for bot_id, _ in app.runs] == ["a", "b"]

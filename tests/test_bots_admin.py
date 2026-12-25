@@ -9,6 +9,7 @@ import time
 from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -24,14 +25,22 @@ from thyca.bots.admin_tools import (
     visible_for_bot,
 )
 from thyca.bots.bus import Bus
-from thyca.bots.card import BASELINE_BOT_TOOLS, CHILD_AVATAR_VARIANTS, TEAM_TINTS, BotCard, BotModel
+from thyca.bots.card import (
+    BASELINE_BOT_TOOLS,
+    CHILD_AVATAR_VARIANTS,
+    TEAM_TINTS,
+    BotCard,
+    BotCardDoc,
+    BotModel,
+)
 from thyca.bots.card import BotCard as _BotCard
 from thyca.bots.registry import BotRegistry
 from thyca.bots.registry import BotRegistry as _Registry
 from thyca.bots.runtime import BotRuntime, filtered_tool_schemas
-from thyca.bots.scheduler import CronError, due, match_field, next_run
+from thyca.bots.scheduler import CronError, due, match_field, next_run, tick
 from thyca.configs import ModelCfg, ProviderEntry, default_config, load, save
 from thyca.configs.coordination import CoordinationError, hold
+from thyca.conversations.runtime import ConversationBusy
 from thyca.conversations.store.admin import AdminStore
 from thyca.llms.llm_base import ChatReply
 from thyca.memories.identity import bind_bot_id, reset_bot_id
@@ -381,6 +390,70 @@ def test_next_run_is_the_first_minute_that_is_due(schedule: str) -> None:
     while minute < stop:
         assert due(schedule, minute) is False, minute
         minute += timedelta(minutes=1)
+
+
+class _TickApp:
+    """Counts sweeps and scheduled turns; the room of ``busy`` is always taken."""
+
+    def __init__(self, *cards: BotCard) -> None:
+        self.sweeps: list[str] = []
+        self.turns: list[tuple[str, str]] = []
+        self.vault = SimpleNamespace(sweep_expired=lambda: self.sweeps.append("vault") or {})
+        self._bots = SimpleNamespace(list=lambda: [BotCardDoc(card, ok=True) for card in cards])
+
+    def sweep_idle_conversations(self, idle_s: int) -> dict:
+        self.sweeps.append(f"idle {idle_s}")
+        return {}
+
+    def scheduled_turn(self, bot_id: str, text: str) -> dict:
+        self.turns.append((bot_id, text))
+        if bot_id == "busy":
+            raise ConversationBusy(bot_id)
+        return {"conversation_id": f"dm-{bot_id}", "reply": "done"}
+
+
+def test_tick_with_a_given_time_looks_at_that_minute_only() -> None:
+    app = _TickApp(
+        _card(bot_id="before", schedule="29 9 * * *"),
+        _card(bot_id="then", schedule="30 9 * * *"),
+        _card(bot_id="after", schedule="31 9 * * *"),
+    )
+    report = tick(app, now=datetime(2026, 8, 3, 9, 30, 59))
+    assert report == {
+        "swept": {}, "vault": {}, "skipped": [],
+        "fired": [{"bot_id": "then", "room": "dm-then", "reply": "done"}],
+    }
+
+
+def test_tick_applies_every_rule_once_for_all_minutes_of_a_pass() -> None:
+    app = _TickApp(
+        _card(bot_id="busy", schedule="* * * * *"),
+        _card(bot_id="every-minute", schedule="* * * * *"),
+        _card(bot_id="last-minute", schedule="31 9 * * *"),
+        _card(bot_id="later", schedule="32 9 * * *"),
+        _card(bot_id="paused", schedule="* * * * *", paused=True),
+        _card(bot_id="unreadable", schedule="61 * * * *"),
+    )
+    report = tick(app, minutes=[datetime(2026, 8, 3, 9, minute) for minute in (29, 30, 31)])
+    assert [fired["bot_id"] for fired in report["fired"]] == ["every-minute", "last-minute"]
+    assert report["skipped"] == [
+        "busy: room busy", "unreadable: cron value out of range in '61'",
+    ]
+    assert app.turns == [
+        (bot_id, f"[scheduled {schedule}] Đến giờ làm việc định kỳ. "
+                 "Thực hiện nhiệm vụ thường lệ của bạn rồi báo cáo ngắn gọn.")
+        for bot_id, schedule in (
+            ("busy", "* * * * *"), ("every-minute", "* * * * *"), ("last-minute", "31 9 * * *"),
+        )
+    ]
+    assert app.sweeps == ["vault", "idle 900"]
+
+
+def test_tick_without_a_new_minute_only_sweeps() -> None:
+    app = _TickApp(_card(schedule="* * * * *"))
+    report = tick(app, minutes=[])
+    assert report == {"swept": {}, "vault": {}, "fired": [], "skipped": []}
+    assert app.sweeps == ["vault", "idle 900"]
 
 
 def test_suggest_tint_picks_least_used_and_create_uses_it(tmp_path: Path) -> None:

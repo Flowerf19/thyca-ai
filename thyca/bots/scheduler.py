@@ -5,15 +5,19 @@ the backend trigger the serve loop (or an operator) calls: it runs the
 Thyca memory idle sweep and fires due bots by giving them a turn in their
 own 1-1 room through the normal ``ChatApp.turn`` path — so routing,
 attribution, and transcript recording all behave like any other bot turn.
-A room busy with a turn is skipped, never queued behind it.
+A room busy with a turn is skipped, never queued behind it. The loop hands
+``tick`` every minute that went by since its last pass (``MinuteClock``),
+so a run that comes due during a long pass is late, not lost.
 """
 from __future__ import annotations
 
+import time
 from datetime import date, datetime, timedelta
 from itertools import product
 
 from thyca.conversations.runtime import ConversationBusy
 
+MINUTE = timedelta(minutes=1)
 NEXT_RUN_MAX_DAYS = 8 * 366
 
 
@@ -133,14 +137,46 @@ def next_run(schedule: str | None, after: datetime) -> datetime | None:
     return None
 
 
-def tick(app, now: datetime | None = None, *, idle_s: int = 900) -> dict:
+class MinuteClock:
+    """Hands out each minute that begins while the computer is awake, once.
+
+    ``time.monotonic()`` stands still during sleep. When the wall clock has
+    moved a minute more or less than that, the computer slept or the clock
+    was set: then only the awake time up to now counts."""
+
+    def __init__(self) -> None:
+        self._seen, self._awake = datetime.now().astimezone(), time.monotonic()
+
+    def passed(self) -> list[datetime]:
+        """Minutes that began since the last call, oldest first."""
+        now, awake = datetime.now().astimezone(), time.monotonic()
+        last_call = now - timedelta(seconds=awake - self._awake)
+        if abs(last_call - self._seen) >= MINUTE:
+            self._seen = last_call
+        minute = self._seen.replace(second=0, microsecond=0) + MINUTE
+        self._seen, self._awake = max(self._seen, now), awake
+        minutes = []
+        while minute <= now:
+            minutes.append(minute.astimezone())
+            minute += MINUTE
+        return minutes
+
+
+def tick(
+    app, now: datetime | None = None, *,
+    minutes: list[datetime] | None = None, idle_s: int = 900,
+) -> dict:
     """One scheduler pass: idle sweep + due bots (BE-4 idle trigger lives here).
+
+    Looks at ``minutes``, or without them at the minute of ``now`` alone. A
+    bot that was due in several of them still runs once.
 
     Returns ``{"swept": {...}, "fired": [{bot_id, room, reply}...], "skipped": [...]}``.
     Never raises for one bot's failure; failures land in ``skipped``.
     """
 
-    moment = now or datetime.now().astimezone()
+    if minutes is None:
+        minutes = [now or datetime.now().astimezone()]
     report: dict = {"swept": {}, "vault": {}, "fired": [], "skipped": []}
     vault = getattr(app, "vault", None)
     if vault is not None and callable(getattr(vault, "sweep_expired", None)):
@@ -164,7 +200,7 @@ def tick(app, now: datetime | None = None, *, idle_s: int = 900) -> dict:
         if card.paused or not card.schedule:
             continue
         try:
-            if not due(card.schedule, moment):
+            if not any(due(card.schedule, minute) for minute in minutes):
                 continue
         except CronError as exc:
             report["skipped"].append(f"{card.bot_id}: {exc}")

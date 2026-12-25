@@ -6,7 +6,7 @@ Thyca is a personal assistant that runs on your own Linux machine. It is a **tea
 
 ## Live Demo
 
-https://github.com/user-attachments/assets/091a6c1b-6d43-46ff-a8f1-ea4e18052258
+https://github.com/user-attachments/assets/e0c2a2d7-2a68-4987-b08b-46beed71e7df
 
 *Live walkthrough on local Thyca `0.90.0.dev0`, recorded before the current 2.5D interface: teach `@searcher` a daily AI news workflow saved via `memory_note` and verified in Journal, trigger it with one message in the `Discord News` group room where bots take their seats in the group (1-bot-1-place presence) and talk to each other via A2A, approve per-bot MCP configs with 1-click DM cards + bundled Vault key shares, inspect the capped 3-latest-message exchange modal, tour Profile, Planet Studio, Provider, Usage/Cost, Dark Mode, and multi-bot Traces.*
 

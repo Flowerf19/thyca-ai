@@ -300,6 +300,160 @@ def test_bot_edit_card_model_change_serializes_with_settings_update(tmp_path: Pa
         app.shutdown()
 
 
+def _scheduled_coder(tmp_path: Path) -> tuple[ToolRegistry, BotRegistry]:
+    """The real tools of a team with one child bot, ``coder``, that runs on weekdays."""
+    tools = _tooled_registry(tmp_path, {"m1": {}})
+    registry = BotRegistry(tmp_path)
+    registry.create(_card(schedule="0 9 * * 1-5"))
+    return tools, registry
+
+
+def _give_schedule(tools: ToolRegistry, name: str, schedule: object) -> str:
+    """Create ``nightly`` with a schedule, or edit role and schedule of ``coder``."""
+    args = {
+        "bot_create": {"bot_id": "nightly", "description": "Works at night."},
+        "bot_edit_card": {"bot_id": "coder", "role": "Senior"},
+    }[name]
+    return _run_tool(tools, name, {**args, "schedule": schedule})
+
+
+def _bots_on_disk(tmp_path: Path) -> dict[Path, bytes | None]:
+    return {
+        path: path.read_bytes() if path.is_file() else None
+        for path in (tmp_path / "bots").rglob("*")
+    }
+
+
+@pytest.mark.parametrize("name", ["bot_create", "bot_edit_card"])
+@pytest.mark.parametrize(("schedule", "problem"), [
+    ("0 9 * * MON-FRI", "bad cron range in 'MON-FRI'"),
+    ("0 9 * JAN *", "bad cron number in 'JAN'"),
+    ("@daily", "cron needs 5 fields, got '@daily'"),
+    ("9:00", "cron needs 5 fields, got '9:00'"),
+    ("0 9 * *", "cron needs 5 fields, got '0 9 * *'"),
+    ("0 0 9 * * *", "cron needs 5 fields, got '0 0 9 * * *'"),
+    ("61 * * * *", "cron value out of range in '61'"),
+    ("0 24 * * *", "cron value out of range in '24'"),
+    ("0 9 32 * *", "cron value out of range in '32'"),
+    ("0 9 * 13 *", "cron value out of range in '13'"),
+    ("0 9 * * 8", "cron value out of range in '8'"),
+    ("30-10 9 * * *", "cron value out of range in '30-10'"),
+    ("*/0 * * * *", "bad cron step in '*/0'"),
+    ("0,60 9 * * *", "cron value out of range in '0,60'"),
+])
+def test_an_unreadable_schedule_is_refused_and_nothing_is_saved(
+    tmp_path: Path, name: str, schedule: str, problem: str,
+) -> None:
+    tools, _registry = _scheduled_coder(tmp_path)
+    before = _bots_on_disk(tmp_path)
+    answer = _give_schedule(tools, name, schedule)
+    assert answer.startswith(f"{name} failed: invalid schedule: {problem}; want five cron fields, ")
+    assert _bots_on_disk(tmp_path) == before
+
+
+@pytest.mark.parametrize("name", ["bot_create", "bot_edit_card"])
+@pytest.mark.parametrize("schedules", [
+    [f"* * {day},32 * *" for day in range(1, 32)],
+    [f"* * * {month},JAN *" for month in range(1, 13)],
+    ["* * * 1-11,DEC *", "* * 1-28,32 2 *"],
+], ids=["day list", "month list", "bad in December or on 29 February only"])
+def test_a_bad_part_behind_a_good_one_is_refused_on_every_date(
+    tmp_path: Path, name: str, schedules: list[str],
+) -> None:
+    """The cron reader stops at the first part that matches: on some dates it reads these."""
+    tools, _registry = _scheduled_coder(tmp_path)
+    before = _bots_on_disk(tmp_path)
+    refusal = f"{name} failed: invalid schedule: "
+    accepted = [
+        schedule for schedule in schedules
+        if not _give_schedule(tools, name, schedule).startswith(refusal)
+    ]
+    assert accepted == []
+    assert _bots_on_disk(tmp_path) == before
+
+
+def test_an_unreadable_schedule_stops_a_model_change_as_well(tmp_path: Path) -> None:
+    tools, _registry = _scheduled_coder(tmp_path)
+    before = _bots_on_disk(tmp_path)
+    answer = _run_tool(
+        tools, "bot_edit_card", {"bot_id": "coder", "model": "m1", "schedule": "@daily"})
+    assert answer.startswith("bot_edit_card failed: invalid schedule: cron needs 5 fields")
+    assert _bots_on_disk(tmp_path) == before
+
+
+@pytest.mark.parametrize("name", ["bot_create", "bot_edit_card"])
+@pytest.mark.parametrize("schedule", [
+    5, 0, True, False, ["0 9 * * *"], [], {"cron": "0 9 * * *"}, {},
+])
+def test_a_schedule_that_is_not_text_is_refused_by_both_tools_alike(
+    tmp_path: Path, name: str, schedule: object,
+) -> None:
+    tools, _registry = _scheduled_coder(tmp_path)
+    before = _bots_on_disk(tmp_path)
+    answer = _give_schedule(tools, name, schedule)
+    assert answer.startswith(f"{name} failed: schedule must be a string; want five cron fields, ")
+    assert _bots_on_disk(tmp_path) == before
+
+
+@pytest.mark.parametrize(
+    ("name", "bot_id"), [("bot_create", "nightly"), ("bot_edit_card", "coder")])
+@pytest.mark.parametrize("schedule", [
+    "30 8 * * *", "*/15 8-18 * * 1-5", "0  9 1,15 * 7", "0 0 29 2 *", "0 0 30 2 *",
+])
+def test_a_readable_schedule_is_saved_as_given_even_if_it_never_comes(
+    tmp_path: Path, name: str, bot_id: str, schedule: str,
+) -> None:
+    tools, registry = _scheduled_coder(tmp_path)
+    assert json.loads(_give_schedule(tools, name, schedule))["ok"] is True
+    assert registry.require(bot_id).schedule == schedule
+
+
+def test_a_missing_schedule_changes_nothing_and_an_empty_one_clears(tmp_path: Path) -> None:
+    tools, registry = _scheduled_coder(tmp_path)
+    for bot_id, extra in (("plain", {}), ("null", {"schedule": None}), ("empty", {"schedule": ""})):
+        created = _run_tool(tools, "bot_create", {"bot_id": bot_id, "description": "D.", **extra})
+        assert json.loads(created)["ok"] is True
+        assert registry.require(bot_id).schedule is None
+    for patch, schedule in (
+        ({"role": "Senior"}, "0 9 * * 1-5"),
+        ({"role": "Senior", "schedule": None}, "0 9 * * 1-5"),
+        ({"schedule": ""}, None),
+    ):
+        edited = _run_tool(tools, "bot_edit_card", {"bot_id": "coder", **patch})
+        assert json.loads(edited)["ok"] is True
+        assert registry.require("coder").schedule == schedule
+
+
+def test_a_card_on_disk_with_an_unreadable_schedule_can_still_be_edited(tmp_path: Path) -> None:
+    tools, registry = _scheduled_coder(tmp_path)
+    card_file = registry.bot_dir("coder") / "TWIN.md"
+    text = card_file.read_text(encoding="utf-8")
+    assert "schedule: 0 9 * * 1-5\n" in text
+    card_file.write_text(text.replace("0 9 * * 1-5", "0 9 * * MON-FRI"), encoding="utf-8")
+    for patch in ({"role": "Senior"}, {"thinking": "low"}):
+        edited = _run_tool(tools, "bot_edit_card", {"bot_id": "coder", **patch})
+        assert json.loads(edited)["ok"] is True
+    card = registry.require("coder")
+    assert (card.role, card.schedule) == ("Senior", "0 9 * * MON-FRI")
+    assert card.model == BotModel(id="default", thinking="low")
+    repaired = _run_tool(tools, "bot_edit_card", {"bot_id": "coder", "schedule": "0 9 * * 1-5"})
+    assert json.loads(repaired)["ok"] is True
+    assert registry.require("coder").schedule == "0 9 * * 1-5"
+
+
+def test_both_tools_tell_the_model_which_schedule_format_is_wanted(tmp_path: Path) -> None:
+    tools, _registry = _scheduled_coder(tmp_path)
+    wanted = (
+        "When the bot runs: five cron fields, numbers only (no names such as MON, "
+        "no @daily), in the local time of the computer that runs Thyca."
+    )
+    for name, removal in (
+        ("bot_create", ""), ("bot_edit_card", " Empty text removes the schedule."),
+    ):
+        parameter = tools.get(name).parameters["properties"]["schedule"]
+        assert parameter == {"type": "string", "description": wanted + removal}
+
+
 def test_cron_matcher() -> None:
     assert match_field("*", 7, 0, 59) is True
     assert match_field("*/15", 30, 0, 59) is True

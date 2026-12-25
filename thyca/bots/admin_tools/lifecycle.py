@@ -5,6 +5,7 @@ import inspect
 import json
 import sys
 from dataclasses import replace
+from datetime import datetime, timedelta
 
 from thyca.bots.card import (
     AVATAR_VARIANTS,
@@ -14,11 +15,18 @@ from thyca.bots.card import (
     with_baseline_tools,
 )
 from thyca.bots.registry import MAX_CHILD_BOTS, MAX_TOTAL_BOTS
+from thyca.bots.scheduler import CronError, due, next_run
 from thyca.configs import ConfigError, default_config, load
 from thyca.configs.coordination import CoordinationError, hold
 from thyca.tools.registry import ToolSpec
 
 from .deps import AdminDeps, _deny_child
+
+_LEAP_YEAR = datetime(2024, 1, 1)
+_SCHEDULE_FORMAT = (
+    "five cron fields, numbers only (no names such as MON, no @daily), "
+    "in the local time of the computer that runs Thyca"
+)
 
 
 def _str_list_arg(args: dict, key: str) -> tuple[str, ...]:
@@ -45,6 +53,26 @@ def _memory_arg(args: dict) -> BotMemoryPolicy:
     return BotMemoryPolicy(**fields)
 
 
+def _schedule_arg(args: dict) -> str | None:
+    """The schedule to save; ``ValueError`` for one that the scheduler cannot read.
+
+    The cron reader stops at the first part that matches, so the bad part of
+    ``25,32`` shows on some dates only: every day of a leap year is read."""
+    value = args.get("schedule")
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str):
+        raise ValueError(f"schedule must be a string; want {_SCHEDULE_FORMAT}")
+    try:
+        first = next_run(value, _LEAP_YEAR)
+        if first is not None:
+            for days in range(366):
+                due(value, first + timedelta(days=days))
+    except CronError as exc:
+        raise ValueError(f"invalid schedule: {exc}; want {_SCHEDULE_FORMAT}") from exc
+    return value
+
+
 def _create_spec(deps: AdminDeps) -> ToolSpec:
     async def handler(args: dict) -> str:
         denied = _deny_child()
@@ -55,11 +83,9 @@ def _create_spec(deps: AdminDeps) -> ToolSpec:
             hidden_tools = _str_list_arg(args, "hidden_tools")
             skills = _str_list_arg(args, "skills")
             memory = _memory_arg(args)
+            schedule = _schedule_arg(args)
         except ValueError as exc:
             return f"bot_create failed: {exc}"
-        schedule = args.get("schedule")
-        if schedule is not None and not isinstance(schedule, str):
-            return "bot_create failed: schedule must be a string"
         avatar = args.get("avatar")
         if avatar == "sun":
             return "bot_create failed: avatar 'sun' is reserved for Thyca"
@@ -85,7 +111,7 @@ def _create_spec(deps: AdminDeps) -> ToolSpec:
                 hidden_tools=hidden_tools,
                 bash=args.get("bash", "ask"),
                 memory=memory,
-                schedule=schedule or None,
+                schedule=schedule,
                 persona=args.get("persona", ""),
             )
         except KeyError as exc:
@@ -144,7 +170,10 @@ def _create_spec(deps: AdminDeps) -> ToolSpec:
                 "tools": {"type": "array", "items": {"type": "string"}},
                 "hidden_tools": {"type": "array", "items": {"type": "string"}},
                 "memory": {"type": "object"},
-                "schedule": {"type": "string"},
+                "schedule": {
+                    "type": "string",
+                    "description": f"When the bot runs: {_SCHEDULE_FORMAT}.",
+                },
                 "persona": {"type": "string"},
             },
             "required": ["bot_id"],
@@ -314,8 +343,7 @@ def apply_card_edit(card: BotCard, patch: dict) -> BotCard:
             raise ValueError("invalid bash (ask|allow|deny)")
         updated = replace(updated, bash=patch["bash"])
     if "schedule" in patch:
-        schedule = patch["schedule"]
-        updated = replace(updated, schedule=schedule or None)
+        updated = replace(updated, schedule=_schedule_arg(patch))
     if "persona" in patch:
         updated = replace(updated, persona=str(patch["persona"]))
     return updated
@@ -379,7 +407,12 @@ def _edit_card_spec(deps: AdminDeps) -> ToolSpec:
                 "tools": {"type": "array"},
                 "hidden_tools": {"type": "array"},
                 "bash": {"type": "string"},
-                "schedule": {"type": "string"},
+                "schedule": {
+                    "type": "string",
+                    "description": (
+                        f"When the bot runs: {_SCHEDULE_FORMAT}. Empty text removes the schedule."
+                    ),
+                },
                 "persona": {"type": "string"},
             },
             "required": ["bot_id"],

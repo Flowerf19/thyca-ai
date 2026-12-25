@@ -105,7 +105,7 @@ Mục tiêu của file này là mô tả trạng thái thật tại HEAD. Mã ng
 - `ensure_default(target)` truyền `target.parent` cho `write_config_guide` nên các root cô lập và test không chạm vào `~/.thyca`.
 - Không thêm ví dụ API key vào tài liệu hướng dẫn dự án.
 - Giữ nguyên các thay đổi không liên quan trong working tree và artifact untracked của user.
-- Bộ nhớ L2 dùng 1 file ngày `memory/YYYY-MM-DD.md` với 3 sổ hành vi tách tại `thyca/memories/ledgers.py` (`Task`, `Habit`, `Other`); SQLite derived index ở `thyca/memories/schema.py` (`SCHEMA_VERSION = "10"`, FTS5 unigram + bigram + trigram, không vector). Lá bộ nhớ dùng `memory_id` / `latest_memory_id`.
+- Bộ nhớ L2 dùng 1 file ngày `memory/YYYY-MM-DD.md` với 3 sổ hành vi tách ở `task_ledger.py` (`Task`), `habits.py` (`Habit`), `other_ledger.py` (`Other`) trong `thyca/memories/`; SQLite derived index ở `thyca/memories/schema.py` (`SCHEMA_VERSION = "10"`, FTS5 unigram + bigram + trigram, không vector). Lá bộ nhớ dùng `memory_id` / `latest_memory_id`.
 - Serve chỉ chạy loopback. Không để lộ secret, đường dẫn nội bộ hay stack trace qua API.
 - Markdown của bộ nhớ vẫn là nguồn sự thật của bộ nhớ. SQLite của bộ nhớ chỉ là mục lục suy ra (derived index).
 

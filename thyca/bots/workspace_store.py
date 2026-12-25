@@ -196,8 +196,8 @@ class WorkspaceStore:
     ) -> None:
         """Persist canonical task -> owner bot in the registry doc.
 
-        Written only when a NEW memory task is created (memory_remember
-        new_task success); never inferred from catalog unions."""
+        Written only when a NEW memory task is created (``memory_task``
+        without a task id); never inferred from catalog unions."""
         _check_bot_id(bot_id)
 
         if not WORK_REF_RE.fullmatch(work_id or ""):

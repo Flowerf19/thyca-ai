@@ -14,6 +14,8 @@ from thyca.memories.habits import (
     visible_habit_catalog,
 )
 from thyca.memories.heading import (
+    DEFAULT_IMPORTANCE,
+    IMPORTANT_IMPORTANCE,
     TASK_ID_RE,
     TASK_STATUSES,
 )
@@ -259,6 +261,14 @@ def _get_spec(facade: MemoryFacade) -> ToolSpec:
     )
 
 
+def _flag(args: dict, name: str) -> bool | None:
+    """An optional boolean argument; None when it was left out."""
+    value = args.get(name)
+    if value is not None and not isinstance(value, bool):
+        raise ValueError(f"{name} must be true or false, got {value!r}")
+    return value
+
+
 def _note_spec(facade: MemoryFacade) -> ToolSpec:
     async def handler(args: dict) -> str:
         memory_id = args.get("memory_id")
@@ -267,6 +277,7 @@ def _note_spec(facade: MemoryFacade) -> ToolSpec:
         content = args.get("content")
         habit = args.get("habit")
         explicit = args.get("explicit") is True
+        importance = IMPORTANT_IMPORTANCE if _flag(args, "important") else None
         if habit is not None and (not isinstance(habit, str) or not habit.strip()):
             raise ValueError("habit must be a non-empty string")
         clean_habit = habit.strip() if isinstance(habit, str) else None
@@ -284,6 +295,7 @@ def _note_spec(facade: MemoryFacade) -> ToolSpec:
                 kind="habit" if clean_habit is not None else None,
                 habit=clean_habit,
                 habit_explicit=explicit,
+                importance=importance,
             )
             if explicit and clean_habit is not None:
                 _sweep_explicit_habit(facade)
@@ -330,6 +342,7 @@ def _note_spec(facade: MemoryFacade) -> ToolSpec:
                 content=body,
                 habit=clean_habit,
                 habit_explicit=explicit,
+                importance=importance,
                 chat=chat,
             )
             if explicit:
@@ -344,6 +357,7 @@ def _note_spec(facade: MemoryFacade) -> ToolSpec:
                 topic.strip(),
                 summary.strip(),
                 content=body,
+                importance=importance or DEFAULT_IMPORTANCE,
                 chat=chat,
             )
         return json.dumps({"memory_id": sid}, ensure_ascii=False)
@@ -359,7 +373,8 @@ def _note_spec(facade: MemoryFacade) -> ToolSpec:
             "summary is the main one-line bullet — omit content unless adding brief extra bullets "
             "(never repeat summary or paste long articles). Set habit (and explicit=true when "
             "user stated it directly) for recurring preferences, formatting rules, or workflow "
-            "conventions."
+            "conventions. Set important=true for what would hurt or harm the user if it were "
+            "forgotten, or what the user asked you to keep."
         ),
         parameters={
             "type": "object",
@@ -383,6 +398,10 @@ def _note_spec(facade: MemoryFacade) -> ToolSpec:
                 "explicit": {
                     "type": "boolean",
                     "description": "True only when explicitly stated by the user (requires habit).",
+                },
+                "important": {
+                    "type": "boolean",
+                    "description": "True: keep for 180 days. On edit, omit to leave the importance as it is.",
                 },
                 "memory_id": {
                     "type": "string",
@@ -568,7 +587,9 @@ def _task_spec(facade: MemoryFacade) -> ToolSpec:
 
 def _forget_spec(facade: MemoryFacade) -> ToolSpec:
     async def handler(args: dict) -> str:
-        facade.forget(args["memory_id"])
+        left = facade.forget(args["memory_id"])
+        if left:
+            return f"forgotten; the task still has other cards: {', '.join(left)}"
         return "forgotten"
 
     return ToolSpec(
@@ -577,7 +598,8 @@ def _forget_spec(facade: MemoryFacade) -> ToolSpec:
             "Permanently delete one L2 memory entry by memory_id. Irreversible: require explicit "
             "user confirmation naming the target before calling. Never call for vague bulk-delete "
             "requests (ask the user to confirm specific targets first), and do not use to edit "
-            "USER.md profile entries."
+            "USER.md profile entries. A task can have several cards: to forget a whole task, "
+            "forget every card that the answer names."
         ),
         parameters={
             "type": "object",

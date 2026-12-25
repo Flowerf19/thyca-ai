@@ -15,10 +15,10 @@ from thyca.memories.archive_store import ArchiveError
 from thyca.memories.heading import (
     TTL_DAYS,
     HeadingMeta,
-    expiry_ts,
     is_expired,
     is_visible,
     iter_session_blocks,
+    lifetime_ts,
     render_heading,
     validate_task_meta,
 )
@@ -54,6 +54,23 @@ class MemoryWriter:
             return self.thyca_dir / "memory" / f"{prefix}.md", entry
         raise ArchiveError(f"invalid memory_id {memory_id!r}")
 
+    def day_files(self) -> list[Path]:
+        """The day files, oldest first; symlinks are never followed."""
+        memory_dir = self.thyca_dir / "memory"
+        dailies = sorted(memory_dir.glob("????-??-??.md")) if memory_dir.is_dir() else []
+        return [path for path in dailies if path.is_file() and not path.is_symlink()]
+
+    def read_lines(self, path: Path) -> list[str]:
+        return _read_lines(path)
+
+    def replace_headings(self, path: Path, headings: dict[int, HeadingMeta]) -> None:
+        """Write these headings at their line numbers; every other line stays."""
+        with self.lock_for(path):
+            lines = _read_lines(path)
+            for line, meta in headings.items():
+                lines[line] = render_heading(meta)
+            _atomic_write(path, "".join(lines))
+
     def append(self, path: Path, text: str) -> None:
         with self.lock_for(path), path.open("a", encoding="utf-8") as stream:
             stream.write(text)
@@ -88,10 +105,10 @@ class MemoryWriter:
             _atomic_write(path, "".join(out))
             return found
 
-    def forget(self, memory_id: str, now: datetime | None = None) -> None:
+    def forget(self, memory_id: str, now: datetime | None = None) -> HeadingMeta:
         path, entry = self.locate(memory_id)
         with self.lock_for(path):
-            self._remove_session(path, entry)
+            return self._remove_session(path, entry)
 
     def update_memory(
         self,
@@ -109,15 +126,16 @@ class MemoryWriter:
         status: str | None = None,
         habit: str | None = None,
         habit_explicit: bool | None = None,
+        importance: int | None = None,
         task_updated_day: str | None = None,
-        reinforce_task_now: datetime | None = None,
+        now: datetime | None = None,
     ) -> None:
         """Rewrite one session's title, body, and/or linking metadata in place.
 
-        entry_id / importance / expires_at stay untouched — the id the index
-        and callers hold never changes; only the visible text moves.
-        time/proj/chat/task/cont/kind/status/habit/habit_explicit only change
-        when the caller passes them (omit = keep). keep_details keeps
+        entry_id stays untouched — the id the index and callers hold never
+        changes. Every field only changes when the caller passes it (omit =
+        keep). A new importance and any change of a task renew the lifetime
+        from ``now``; other edits keep the expiry. keep_details keeps
         the existing body lines after the summary line (summary-only update).
         """
         path, entry = self.locate(memory_id)
@@ -127,9 +145,10 @@ class MemoryWriter:
                 proj=proj, chat=chat, keep_details=keep_details,
                 task=task, cont=cont, kind=kind, status=status, habit=habit,
                 habit_explicit=habit_explicit,
+                importance=importance,
                 origin_day=memory_id.split("#", 1)[0],
                 task_updated_day=task_updated_day,
-                reinforce_task_now=reinforce_task_now,
+                now=now,
             )
 
     def _update_memory(
@@ -149,9 +168,10 @@ class MemoryWriter:
         status: str | None = None,
         habit: str | None = None,
         habit_explicit: bool | None = None,
+        importance: int | None = None,
         origin_day: str = "",
         task_updated_day: str | None = None,
-        reinforce_task_now: datetime | None = None,
+        now: datetime | None = None,
     ) -> None:
         if not path.is_file():
             raise ArchiveError(f"memory file missing: {path}")
@@ -171,6 +191,7 @@ class MemoryWriter:
             and status is None
             and habit is None
             and habit_explicit is None
+            and importance is None
         ):
             return
         lines = _read_lines(path)
@@ -197,6 +218,7 @@ class MemoryWriter:
                 status=meta.status if status is None else status,
                 habit=meta.habit if habit is None else habit,
                 habit_explicit=meta.habit_explicit if habit_explicit is None else habit_explicit,
+                importance=meta.importance if importance is None else importance,
             )
             try:
                 validate_task_meta(
@@ -205,10 +227,12 @@ class MemoryWriter:
                 )
             except ValueError as exc:
                 raise ArchiveError(str(exc)) from exc
-            if new_meta.task is not None and reinforce_task_now is not None:
+            if new_meta.task is not None or importance is not None:
                 new_meta = replace(
                     new_meta,
-                    expires_at=expiry_ts(new_meta.importance, reinforce_task_now),
+                    expires_at=lifetime_ts(
+                        new_meta.task, new_meta.status, new_meta.importance, now
+                    ),
                 )
             out.append(render_heading(new_meta))
             stamp_updated = (
@@ -260,7 +284,9 @@ class MemoryWriter:
         def touch(meta: HeadingMeta) -> HeadingMeta:
             imp = importance if importance is not None else meta.importance
             return replace(
-                meta, importance=imp, expires_at=expiry_ts(imp, now)
+                meta,
+                importance=imp,
+                expires_at=lifetime_ts(meta.task, meta.status, imp, now),
             )
 
         with self.lock_for(path):
@@ -282,12 +308,8 @@ class MemoryWriter:
     def purge_expired(
         self, now: datetime, *, keep_day: str | None = None
     ) -> None:
-        memory_dir = self.thyca_dir / "memory"
-        dailies = sorted(memory_dir.glob("????-??-??.md")) if memory_dir.is_dir() else []
         effective_keep = keep_day if keep_day is not None else now.strftime("%Y-%m-%d")
-        for path in dailies:
-            if not path.is_file() or path.is_symlink():
-                continue
+        for path in self.day_files():
             with self.lock_for(path):
                 self._purge(path, now, keep_day=effective_keep)
 
@@ -296,12 +318,8 @@ class MemoryWriter:
 
         Team entries (``team``), legacy entries (no field), and group
         entries stay with the team. Returns the removed block count."""
-        memory_dir = self.thyca_dir / "memory"
-        dailies = sorted(memory_dir.glob("????-??-??.md")) if memory_dir.is_dir() else []
         removed = 0
-        for path in dailies:
-            if not path.is_file() or path.is_symlink():
-                continue
+        for path in self.day_files():
             with self.lock_for(path):
                 lines = _read_lines(path)
                 out: list[str] = []
@@ -320,24 +338,25 @@ class MemoryWriter:
                     _atomic_write(path, "".join(out))
         return removed
 
-    def _remove_session(self, path: Path, entry_id: str) -> None:
+    def _remove_session(self, path: Path, entry_id: str) -> HeadingMeta:
         if not path.is_file():
             raise ArchiveError(f"memory file missing: {path}")
         lines = _read_lines(path)
         out: list[str] = []
         pos = 0
-        found = False
-        for _meta, resolved, start, end in iter_session_blocks(lines, str(path)):
+        removed: HeadingMeta | None = None
+        for meta, resolved, start, end in iter_session_blocks(lines, str(path)):
             out.extend(lines[pos:start])
             pos = end
-            if resolved == entry_id and not found:
-                found = True
+            if resolved == entry_id and removed is None:
+                removed = meta
                 continue
             out.extend(lines[start:end])
         out.extend(lines[pos:])
-        if not found:
+        if removed is None:
             raise ArchiveError(f"memory not found: {entry_id}")
         _atomic_write(path, "".join(out))
+        return removed
 
     def _purge(
         self, path: Path, now: datetime, *, keep_day: str | None = None

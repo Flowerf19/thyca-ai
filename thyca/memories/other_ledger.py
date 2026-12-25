@@ -199,6 +199,9 @@ def append_other_journal(
                 raw_body_lines,
                 incoming_content_raw=incoming_content_raw,
             ):
+                if importance > meta.importance and facade._may_mutate(sid, now):
+                    facade.writer.reinforce(sid, importance=importance, now=now)
+                    facade._refresh_index(now)
                 return sid
             if (
                 meta.proj == normalized_proj

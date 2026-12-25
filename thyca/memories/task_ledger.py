@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta
 from thyca.memories.active import belongs_to, visible_to
 from thyca.memories.archive_store import DATE_RE, ArchiveError, decode_bots, encode_bots
 from thyca.memories.heading import (
+    CLOSED_STATUSES,
     TASK_DEFAULT_IMPORTANCE,
     TASK_STATUSES,
     format_body,
@@ -404,28 +405,18 @@ def upsert_task_card(
                 task=task,
                 kind=new_kind,
                 status=new_status,
-            )
-            facade.writer.reinforce(
-                target_memory_id,
                 importance=max(existing_meta.importance, effective_importance),
                 now=now,
             )
-            facade._refresh_index(now)
+            facade._refresh_index(now, changed=target_memory_id)
             return target_memory_id
-        closing_importance = effective_importance
-        if status in ("done", "cancelled"):
-            max_member_imp = existing_meta.importance if existing_meta is not None else 0
-            for _key, member_sid in members:
-                block = locate_visible_block(facade, member_sid, now)
-                if block is not None:
-                    max_member_imp = max(max_member_imp, block[0].importance)
-            closing_importance = max(closing_importance, max_member_imp)
+        closed_before = existing_meta is not None and existing_meta.status in CLOSED_STATUSES
         cont = target_memory_id if existing_meta is not None else None
         return facade.remember(
             topic,
             summary,
             content=content,
-            importance=closing_importance,
+            importance=effective_importance,
             now=now,
             proj=proj,
             chat=chat,
@@ -433,7 +424,7 @@ def upsert_task_card(
             task=task,
             cont=cont,
             kind="checkpoint",
-            status=status or "open",
+            status=status or (None if closed_before else "open"),
         )
 
 

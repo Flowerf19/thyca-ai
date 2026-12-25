@@ -38,8 +38,8 @@ from thyca.memories.task_ledger import format_task_catalog
 from thyca.tools.memory_tools import sidecar_memory_tools
 
 
-def test_ttl_days_matches_accepted_3d_to_90d_scale() -> None:
-    assert TTL_DAYS == {1: 3, 2: 7, 3: 14, 4: 30, 5: 90}
+def test_ttl_days_matches_accepted_3d_to_180d_scale() -> None:
+    assert TTL_DAYS == {1: 3, 2: 7, 3: 30, 4: 90, 5: 180}
     assert TASK_DEFAULT_IMPORTANCE == 5
 
 
@@ -71,7 +71,7 @@ def test_wave3_task_updates_decisions_dormancy_and_priority(tmp_path: Path) -> N
         assert res.passed, f"{res.case_id}: {res.findings}"
 
 
-def test_dormant_tasks_footer_and_90d_expiry_boundary(tmp_path: Path) -> None:
+def test_dormant_tasks_footer_and_open_task_outlives_every_expiry(tmp_path: Path) -> None:
     facade = MemoryFacade(tmp_path, timezone_name=TZ_NAME)
     day1 = datetime(2026, 8, 1, 9, 0, tzinfo=TZ)
     tid = facade.new_task_id()
@@ -88,7 +88,7 @@ def test_dormant_tasks_footer_and_90d_expiry_boundary(tmp_path: Path) -> None:
 
     day92 = day1 + timedelta(days=92)
     facade.append_other_journal("Ping", "Trigger purge check", now=day92)
-    assert facade.tasks(status="open", now=day92)["tasks"] == []
+    assert [t["task_id"] for t in facade.tasks(status="open", now=day92)["tasks"]] == [tid]
 
 
 def test_new_decisions_replace_old_decisions_when_explicitly_given(tmp_path: Path) -> None:

@@ -49,6 +49,21 @@ Hai lối tìm cùng trỏ một `chunk_id`. Khác câu hỏi, không khác kho.
 | Gõ sai `thit quya`? | `chunks.text_norm` (Python, chưa có bảng) | không |
 | Ý `món nướng hôm nọ` ≈ `thịt quay`? | — | frozen trong L2 plan (580ae03 gỡ) |
 
+## Một mục sống bao lâu
+
+| `imp` | Sống | Ai có |
+|------:|------|-------|
+| 1 / 2 | 3 / 7 ngày | |
+| 3 | 30 ngày | ghi chú thường |
+| 4 | 90 ngày | thói quen |
+| 5 | 180 ngày | ghi chú `important=true`, việc đã đóng |
+
+Đọc mục thì gia hạn lại từ đầu. Hết hạn thì mục bị xóa khỏi `.md` ở lần ghi kế tiếp. Mục đã có `exp` giữ `exp` đó cho tới khi được gia hạn.
+
+Việc còn mở không có `exp`, nên không bao giờ hết hạn. Đóng hoặc hủy việc: mọi thẻ của nó sống thêm 180 ngày kể từ lần đổi cuối. Mở lại: bỏ `exp`.
+
+Một việc có thể có nhiều thẻ, ở nhiều cuộc trò chuyện hoặc của nhiều bot. Mọi thẻ mang cùng một trạng thái (`task_state.py`, `settle_tasks`): sau khi ghi thì theo thẻ vừa ghi; lúc mở Thyca, sang ngày hoặc sau khi sửa tay thì theo thẻ mới nhất. Việc này đọc thẳng `.md`, chạy trước khi xóa mục hết hạn, và chỉ sửa dòng tiêu đề.
+
 ## Một leaf xuyên ba lớp
 
 ```md

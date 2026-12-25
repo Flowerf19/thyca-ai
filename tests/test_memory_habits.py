@@ -206,7 +206,7 @@ def test_sweep_reader_filter_and_expiry(tmp_path: Path) -> None:
         assert habits.sweep_bot_habits(facade, "designer", target, now=at(4)) == []
     finally:
         reset_bot_id(token)
-    far = datetime(2026, 11, 20, 12, tzinfo=UTC)
+    far = datetime(2027, 1, 20, 12, tzinfo=UTC)
     assert habits.sweep_bot_habits(
         facade, "coder", tmp_path / "bots" / "coder" / "USER.md",
         now=far) == []

@@ -21,9 +21,9 @@ from thyca.memories.heading import (
     TASK_DEFAULT_IMPORTANCE,
     TTL_DAYS,
     HeadingMeta,
-    expiry_ts,
     format_body,
     format_ts,
+    lifetime_ts,
     memory_id,
     new_entry_id,
     new_task_id,
@@ -66,6 +66,7 @@ from thyca.memories.task_ledger import (
 from thyca.memories.task_ledger import (
     upsert_task_card as _upsert_task_card,
 )
+from thyca.memories.task_state import read_task_cards, settle_tasks
 from thyca.memories.visibility import current_memory_view
 from thyca.memories.writer import MemoryWriter
 
@@ -86,6 +87,7 @@ class MemoryFacade:
         self.writer = writer or MemoryWriter(self.thyca_dir)
         with self.writer.mutation_lock():
             self.archive.store.drop_source(str(self.thyca_dir / "MEMORY.md"))
+            settle_tasks(self.writer, utc_now())
             self.archive.reindex()
         self._indexed_day: str = self.archive.day()
 
@@ -136,7 +138,7 @@ class MemoryFacade:
                 title=topic,
                 entry_id=entry,
                 importance=effective_importance,
-                expires_at=expiry_ts(effective_importance, moment),
+                expires_at=lifetime_ts(task, status, effective_importance, moment),
                 proj=normalized_proj,
                 chat=chat if isinstance(chat, str) and chat.strip() else None,
                 bots=owners,
@@ -153,7 +155,7 @@ class MemoryFacade:
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_text(f"# {path.stem}\n", encoding="utf-8")
                 self.writer.append(path, render_heading(meta) + leaf + "\n")
-                self._refresh_index(now)
+                self._refresh_index(now, changed=sid)
             return sid
 
     def new_task_id(self, tries: int = 8) -> str:
@@ -293,11 +295,16 @@ class MemoryFacade:
         located = locate_visible_block(self, memory_id_str, now)
         return located[0] if located is not None else None
 
-    def forget(self, memory_id: str, now: datetime | None = None) -> None:
+    def forget(self, memory_id: str, now: datetime | None = None) -> list[str]:
+        """Delete one entry; returns the other cards of its task that the caller may edit."""
         self._check_mutate(memory_id, "forget", now)
         with self.writer.mutation_lock():
-            self.writer.forget(memory_id)
+            meta = self.writer.forget(memory_id)
             self._refresh_index(now)
+            if meta.task is None:
+                return []
+            cards = read_task_cards(self.writer).get(meta.task, [])
+            return [card.memory_id for card in cards if self._may_mutate(card.memory_id, now)]
 
     def update(
         self,
@@ -314,6 +321,7 @@ class MemoryFacade:
         status: str | None = None,
         habit: str | None = None,
         habit_explicit: bool = False,
+        importance: int | None = None,
     ) -> None:
         normalized_proj = _absolute_proj(proj)
         for name, value in (("topic", topic), ("summary", summary), ("content", content)):
@@ -334,11 +342,13 @@ class MemoryFacade:
             habit = " ".join(habit.split())
         if habit_explicit and not isinstance(habit_explicit, bool):
             raise ValueError("habit_explicit must be a boolean")
+        if importance is not None and importance not in TTL_DAYS:
+            raise ValueError(f"importance must be 1..5, got {importance}")
         if (
             topic is None and summary is None and content is None
             and normalized_proj is None and task is None and cont is None
             and kind is None and status is None and habit is None
-            and not habit_explicit
+            and not habit_explicit and importance is None
         ):
             raise ValueError("nothing to update")
         topic = topic.strip() if topic is not None else None
@@ -368,10 +378,11 @@ class MemoryFacade:
                 status=status,
                 habit=habit.strip() if isinstance(habit, str) else None,
                 habit_explicit=habit_explicit or None,
+                importance=importance,
                 task_updated_day=self.archive.day(now),
-                reinforce_task_now=utc_now(now),
+                now=utc_now(now),
             )
-            self._refresh_index(now)
+            self._refresh_index(now, changed=memory_id)
 
     def reinforce(
         self,
@@ -489,12 +500,17 @@ class MemoryFacade:
         if today > self._indexed_day:
             with self.writer.mutation_lock():
                 if today > self._indexed_day:
+                    settle_tasks(self.writer, utc_now(now))
                     self.archive.reindex(now)
                     self._indexed_day = today
 
-    def _refresh_index(self, now: datetime | None = None) -> None:
+    def _refresh_index(
+        self, now: datetime | None = None, changed: str | None = None
+    ) -> None:
+        """Settle tasks, drop what expired, index the rest. ``changed`` is the card just written."""
         with self.writer.mutation_lock():
             today = self.archive.day(now)
+            settle_tasks(self.writer, utc_now(now), changed)
             self.writer.purge_expired(utc_now(now), keep_day=today)
             self.archive.reindex(now)
             self._indexed_day = today

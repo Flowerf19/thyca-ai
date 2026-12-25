@@ -15,13 +15,15 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-TTL_DAYS = {1: 3, 2: 7, 3: 14, 4: 30, 5: 90}
+TTL_DAYS = {1: 3, 2: 7, 3: 30, 4: 90, 5: 180}
 DEFAULT_IMPORTANCE = 3
 HABIT_DEFAULT_IMPORTANCE = 4
 TASK_DEFAULT_IMPORTANCE = 5
+IMPORTANT_IMPORTANCE = 5
 ENTRY_ID_RE = re.compile(r"^[0-9a-f]{8}$")
 TASK_ID_RE = re.compile(r"^task-[0-9a-f]{8}$")
 TASK_STATUSES = ("open", "done", "cancelled")
+CLOSED_STATUSES = ("done", "cancelled")
 TASK_KINDS = ("habit", "checkpoint")
 EXP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 
@@ -87,6 +89,19 @@ def expiry_ts(importance: int, now: datetime | None = None) -> str:
     if importance not in TTL_DAYS:
         raise ValueError(f"importance must be 1..5, got {importance}")
     return format_ts(utc_now(now) + timedelta(days=TTL_DAYS[importance]))
+
+
+def lifetime_ts(
+    task: str | None, status: str | None, importance: int, now: datetime | None = None
+) -> str | None:
+    """Expiry of an entry that is written or renewed now; None = it never expires.
+
+    An open task stays. A closed one lives as long as the most important note."""
+    if task is None:
+        return expiry_ts(importance, now)
+    if status in CLOSED_STATUSES:
+        return expiry_ts(TASK_DEFAULT_IMPORTANCE, now)
+    return None
 
 
 def new_entry_id() -> str:

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -11,14 +12,16 @@ import pytest
 from seeded_config import seeded_config
 
 from thyca.app.chat_app import ChatApp, InvalidTurnOption, InvalidTurnText, TurnCancelled
+from thyca.bots.card import BotCard
 from thyca.bots.registry import RegistryError
-from thyca.configs import ConfigError, load, save
+from thyca.configs import ConfigError, KeyAddressError, _parse_dict, load, save
 from thyca.conversations.runtime import ConversationCorrupt, ConversationError, ConversationNotFound
 from thyca.llms.llm_base import LLMError
 from thyca.memories.facade import MemoryFacade
 from thyca.serve import default_webui, make_server
 from thyca.serve.conversations_api import bot_dm, dm_private_followup, dm_turn
 from thyca.serve.errors import _with_json, parse_turn_body, public_turn_error
+from thyca.vault import DEFAULT_PASSPHRASE, VaultService
 
 WEBUI = default_webui()
 
@@ -278,3 +281,297 @@ def test_conversation_handlers_never_leak_exception_text() -> None:
     dm_private_followup(consent, ConsentApp(), "coder")  # type: ignore[arg-type] -- reason: intentional invalid-type or test-double argument
     assert consent.sent == [(400, {"error": "invalid body"})]
     assert "/tmp" not in json.dumps(consent.sent)
+
+
+_KEY_ADDRESS_MSG = (
+    "Địa chỉ của nhà cung cấp đã khác lúc lưu key. Mở menu, vào Provider, "
+    "nhập mật khẩu két hoặc nhập lại API key"
+)
+_FAST_KDF = {"n": 1024, "r": 8, "p": 1, "dklen": 32}
+
+
+def test_key_address_error_public_triple_and_safe_message() -> None:
+    exc = KeyAddressError()
+    assert public_turn_error(exc) == (503, "key_address_changed", _KEY_ADDRESS_MSG)
+    assert str(exc) == _KEY_ADDRESS_MSG
+
+
+class _RecordingProvider:
+    def __init__(self) -> None:
+        self.requests: list[tuple[str, str, str | None]] = []
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def _reply(self) -> None:
+                length = int(self.headers.get("Content-Length") or 0)
+                if length:
+                    self.rfile.read(length)
+                outer.requests.append(
+                    (self.command, self.path, self.headers.get("Authorization"))
+                )
+                body = json.dumps({
+                    "model": "m-1",
+                    "choices": [{"message": {"content": "pong"}, "finish_reason": "stop"}],
+                    "data": [{"id": "m-1"}],
+                }).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            do_GET = _reply
+            do_POST = _reply
+
+            def log_message(self, format: str, *args: object) -> None:
+                return
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+        self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}/v1"
+
+    def close(self) -> None:
+        self.httpd.shutdown()
+        self.thread.join(timeout=2)
+        self.httpd.server_close()
+
+
+def _http_call(httpd, method: str, path: str, body: bytes | None = None) -> tuple[int, dict]:
+    headers = {"Content-Type": "application/json"} if body is not None else {}
+    req = Request(_url(httpd, path), data=body, method=method, headers=headers)
+    try:
+        with urlopen(req, timeout=10) as resp:
+            return resp.status, json.loads(resp.read().decode())
+    except HTTPError as exc:
+        return exc.code, json.loads(exc.read().decode())
+
+
+def _vault_config_server(tmp_path: Path, cfg, vault: VaultService):
+    save(cfg, tmp_path / "config.json", vault=vault)
+    facade = MemoryFacade(tmp_path, timezone_name="Asia/Ho_Chi_Minh")
+    httpd = make_server(
+        host="127.0.0.1",
+        port=0,
+        webui=WEBUI,
+        facade=facade,
+        config_file=tmp_path / "config.json",
+        vault=vault,
+    )
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    return httpd, thread
+
+
+def test_config_post_non_object_providers_gets_422_answer(tmp_path: Path) -> None:
+    vault = VaultService(tmp_path, kdf_params=_FAST_KDF)
+    vault.unlock(DEFAULT_PASSPHRASE)
+    httpd, thread = _vault_config_server(tmp_path, seeded_config(), vault)
+    path = tmp_path / "config.json"
+    try:
+        before = path.read_bytes()
+        payloads = [
+            {"providers": None},
+            {"providers": None, "provider": {"baseUrl": "https://x.example", "model": "m"}},
+            {"providers": [1]},
+            {"providers": "bad"},
+        ]
+        for payload in payloads:
+            status, body = _http_call(
+                httpd, "POST", "/api/config", json.dumps(payload).encode()
+            )
+            assert status == 422
+            assert isinstance(body.get("error"), str) and body["error"]
+            assert path.read_bytes() == before
+    finally:
+        _stop(httpd, thread)
+
+
+def test_config_get_moved_addresses_and_post_ignores_key_addresses(tmp_path: Path) -> None:
+    vault = VaultService(tmp_path, kdf_params=_FAST_KDF)
+    vault.unlock(DEFAULT_PASSPHRASE)
+    httpd, thread = _vault_config_server(tmp_path, seeded_config(), vault)
+    path = tmp_path / "config.json"
+    try:
+        values = _http_call(httpd, "GET", "/api/config")[1]["values"]
+        values["providers"] = {
+            "zeta": {"baseUrl": "https://z.example/v1", "apiKey": "sk-z"},
+            "alpha": {"baseUrl": "https://a.example/v1", "apiKey": "sk-a"},
+        }
+        values["defaultProvider"] = "alpha"
+        values["defaultModel"] = "m"
+        assert _http_call(httpd, "POST", "/api/config", json.dumps(values).encode())[0] == 200
+
+        status, got = _http_call(httpd, "GET", "/api/config")
+        assert status == 200 and got["movedAddresses"] == []
+        assert set(got["meta"]) == {"hasApiKey", "providers"}
+
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw["providers"]["zeta"]["baseUrl"] = "https://z2.example/v1"
+        raw["providers"]["alpha"]["baseUrl"] = "https://a2.example/v1"
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        assert _http_call(httpd, "GET", "/api/config")[1]["movedAddresses"] == [
+            "alpha", "zeta"
+        ]
+
+        posted = got["values"]
+        posted["providers"]["alpha"]["keyAddresses"] = ["https://evil.example"]
+        posted["providers"]["alpha"]["apiKey"] = "sk-typed-new"
+        status, _ = _http_call(httpd, "POST", "/api/config", json.dumps(posted).encode())
+        assert status == 200
+        assert "keyAddresses" not in path.read_text(encoding="utf-8")
+    finally:
+        _stop(httpd, thread)
+
+
+def test_providers_test_refuses_unbound_address_and_ignores_passphrase(tmp_path: Path) -> None:
+    home, other = _RecordingProvider(), _RecordingProvider()
+    vault = VaultService(tmp_path, kdf_params=_FAST_KDF)
+    vault.unlock(DEFAULT_PASSPHRASE)
+    cfg = seeded_config(provider_id="alpha", base_url=home.url, api_key="sk-stored", model="m-1")
+    httpd, thread = _vault_config_server(tmp_path, cfg, vault)
+    path = tmp_path / "config.json"
+    try:
+        assert _http_call(
+            httpd, "POST", "/api/providers/test", json.dumps({"providerId": "alpha", "model": "m-1"}).encode()
+        )[0] == 200
+        assert home.requests and all(r[2] == "Bearer sk-stored" for r in home.requests)
+        home.requests.clear()
+
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw["providers"]["alpha"]["baseUrl"] = other.url
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        for payload in (
+            {"providerId": "alpha", "model": "m-1"},
+            {"providerId": "alpha", "model": "m-1", "passphrase": "thyca"},
+        ):
+            status, body = _http_call(
+                httpd, "POST", "/api/providers/test", json.dumps(payload).encode()
+            )
+            assert status == 422
+            assert body == {"code": "address_needs_passphrase", "error": _KEY_ADDRESS_MSG}
+        assert other.requests == [] and home.requests == []
+
+        raw["providers"]["alpha"]["baseUrl"] = home.url
+        raw["models"] = {
+            "m-other": {"provider": "alpha", "baseUrl": other.url}
+        }
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        status, body = _http_call(
+            httpd,
+            "POST",
+            "/api/providers/test",
+            json.dumps({"providerId": "alpha", "model": "m-other"}).encode(),
+        )
+        assert (status, body.get("code")) == (422, "address_needs_passphrase")
+        assert other.requests == []
+    finally:
+        _stop(httpd, thread)
+        home.close()
+        other.close()
+
+
+def test_onboarding_verify_allows_key_addresses_without_binding_new_ones(tmp_path: Path) -> None:
+    home, other = _RecordingProvider(), _RecordingProvider()
+    vault = VaultService(tmp_path, kdf_params=_FAST_KDF)
+    vault.unlock(DEFAULT_PASSPHRASE)
+    cfg = _parse_dict({
+        "providers": {"alpha": {"baseUrl": home.url}},
+        "defaultProvider": "alpha",
+        "defaultModel": "m-1",
+        "models": {"m-1": {"provider": "alpha", "baseUrl": other.url}},
+    })
+    save(cfg, tmp_path / "config.json", vault=vault)
+    vault.put_provider_key("alpha", "sk-stored", addresses=(home.url, other.url))
+    before_file = (tmp_path / "config.json").read_bytes()
+    before_vault = vault.bound_provider_key("alpha")
+
+    facade = MemoryFacade(tmp_path, timezone_name="Asia/Ho_Chi_Minh")
+    httpd = make_server(
+        host="127.0.0.1",
+        port=0,
+        webui=WEBUI,
+        facade=facade,
+        config_file=tmp_path / "config.json",
+        vault=vault,
+    )
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        status, body = _http_call(
+            httpd,
+            "POST",
+            "/api/onboarding/verify",
+            json.dumps({"providerId": "alpha", "baseUrl": f"{other.url}/"}).encode(),
+        )
+        assert status == 200 and body["apiKeyOk"] is True
+        assert other.requests[-1] == ("GET", "/v1/models", "Bearer sk-stored")
+
+        third = _RecordingProvider()
+        try:
+            status, _ = _http_call(
+                httpd,
+                "POST",
+                "/api/onboarding/verify",
+                json.dumps({
+                    "providerId": "alpha",
+                    "baseUrl": third.url,
+                    "passphrase": DEFAULT_PASSPHRASE,
+                }).encode(),
+            )
+            assert status == 200
+            assert third.requests[-1][2] == "Bearer sk-stored"
+            assert vault.bound_provider_key("alpha") == before_vault
+            assert (tmp_path / "config.json").read_bytes() == before_file
+        finally:
+            third.close()
+    finally:
+        _stop(httpd, thread)
+        home.close()
+        other.close()
+
+
+def test_dm_and_group_turns_surface_key_address_error_without_sending_key(tmp_path: Path) -> None:
+    home, foreign = _RecordingProvider(), _RecordingProvider()
+    vault = VaultService(tmp_path, kdf_params=_FAST_KDF)
+    vault.unlock(DEFAULT_PASSPHRASE)
+    cfg = seeded_config(provider_id="default", base_url=home.url, api_key="sk-stored", model="m-1")
+    save(cfg, tmp_path / "config.json", vault=vault)
+    chat = ChatApp(tmp_path, load(tmp_path / "config.json"), vault=vault)
+    chat._bots.create(BotCard(
+        bot_id="coder", name="coder", role="Coder",
+        description="Codes.", persona="You code.",
+    ))
+
+    raw = json.loads((tmp_path / "config.json").read_text(encoding="utf-8"))
+    raw["providers"]["default"]["baseUrl"] = foreign.url
+    (tmp_path / "config.json").write_text(json.dumps(raw), encoding="utf-8")
+
+    httpd, thread = _start(tmp_path, chat)
+    try:
+        _json_create(httpd)
+        status, body = _http_call(
+            httpd, "POST", "/api/bots/thyca/dm/turn", b'{"text":"hi"}'
+        )
+        assert (status, body) == (503, {"error": _KEY_ADDRESS_MSG})
+
+        status, group = _http_call(
+            httpd,
+            "POST",
+            "/api/groups",
+            json.dumps({"bots": ["thyca", "coder"]}).encode(),
+        )
+        assert status == 200
+        status, body = _http_call(
+            httpd,
+            "POST",
+            f"/api/groups/{group['group_id']}/turn",
+            b'{"text":"hi"}',
+        )
+        assert (status, body) == (503, {"error": _KEY_ADDRESS_MSG})
+        assert home.requests == [] and foreign.requests == []
+    finally:
+        _stop(httpd, thread)
+        chat.shutdown()
+        home.close()
+        foreign.close()

@@ -47,16 +47,17 @@ from thyca.bots.workspace_context import (
     build_workspace_hot,
     overhead_tokens,
 )
-from thyca.configs import DEFAULT_TIMELINE_TIMEZONE, Config
+from thyca.configs import DEFAULT_TIMELINE_TIMEZONE, Config, KeyAddressError
 from thyca.conversations.runtime import ConversationManager, calibration_factor
 from thyca.conversations.runtime.errors import ConversationNotFound
 from thyca.conversations.runtime.store import ConversationStore
 from thyca.conversations.runtime.summary import SUMMARY_MAX_CHARS
-from thyca.conversations.runtime.wire import group_reading_row
+from thyca.conversations.runtime.wire import group_reading_row, is_group_reading
 from thyca.core.channel import WORK_REF_RE, ChannelEvent, WindowRef
 from thyca.core.channel import WindowRef as _PrivateWindow
 from thyca.core.context import BACKSTOP_RATIO
 from thyca.core.protocol import Message as _Msg
+from thyca.core.protocol import parse_ts
 from thyca.llms.llm_base import LLMError
 from thyca.llms.llm_factory import ConnectFactory
 from thyca.llms.prompt_manager import PromptManager
@@ -437,6 +438,43 @@ class BotRuntime:
         return self._canonical_store(
             bot_id, window, binding.internal_conversation_id).load(
                 binding.internal_conversation_id)
+
+    def has_question(self, bot_id: str, room_id: str, asked: _Msg) -> bool:
+        """Whether the bot's log of this room holds ``asked`` as its last user row.
+
+        Read-only: a bot without a binding or timeline for this room returns
+        False without creating files or bindings."""
+
+        binding = self._workspaces.store.get_binding(bot_id, room_id)
+        if binding is None or binding.internal_conversation_id is None:
+            return False
+        timeline_path = (
+            self._dir / "bots" / bot_id / "workspace" / "timeline.jsonl"
+        )
+        if not timeline_path.is_file():
+            return False
+        window = self._window_for_room(room_id)
+        if window is None:
+            window = WindowRef(
+                window_id=room_id, channel_id="webui", kind="dm",
+                participants=(bot_id,),
+            )
+        store = self._canonical_store(
+            bot_id, window, binding.internal_conversation_id
+        )
+        messages = store.load(binding.internal_conversation_id).messages
+        last_user = next(
+            (
+                row for row in reversed(messages)
+                if row.role == "user" and not is_group_reading(row)
+            ),
+            None,
+        )
+        if last_user is None or last_user.content != asked.content:
+            return False
+        if not last_user.ts or not asked.ts:
+            return True
+        return parse_ts(last_user.ts) >= parse_ts(asked.ts)
 
     async def run_bot_turn_detailed(
         self,
@@ -1052,13 +1090,13 @@ class BotRuntime:
                 raise
             except Exception as exc:
                 try:
-                    conversations.mark_turn_error(
-                        *(
-                            ("llm_error", str(exc))
-                            if isinstance(exc, LLMError)
-                            else ("chat_unavailable", "chat unavailable")
-                        )
-                    )
+                    if isinstance(exc, KeyAddressError):
+                        error_args = ("key_address_changed", str(exc))
+                    elif isinstance(exc, LLMError):
+                        error_args = ("llm_error", str(exc))
+                    else:
+                        error_args = ("chat_unavailable", "chat unavailable")
+                    conversations.mark_turn_error(*error_args)
                 except Exception:
                     pass
                 self._status.finish_turn(

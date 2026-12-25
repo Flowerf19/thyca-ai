@@ -17,22 +17,27 @@ Không ghi nhật ký kỹ thuật (tên code, số test, trạng thái phát h�
 - Trên điện thoại, trượt ngón tay dọc thanh nhân vật rồi nhấc tay để mở bot ở dưới ngón tay.
 - Nhật ký, Hồ sơ, Provider và Sử dụng có bố cục mới, dễ đọc hơn trên màn hình nhỏ và khi chọn chữ lớn.
 - Biểu đồ Sử dụng dùng bộ màu mới, dễ phân biệt hơn.
+- Sửa lỗi bấm sang bot khác rồi quay lại ngay thì có lúc trang hiện nhầm cuộc trò chuyện.
+- "Thử lại" sau một lượt lỗi giờ trả lời đúng câu vừa hỏi, không quay về câu cũ.
 - Sửa lỗi thẻ xin duyệt có lúc vẫn hiện "đang chờ" dù bạn đã trả lời.
 - Sửa lỗi lịch tự chạy của bot thỉnh thoảng bị bỏ lỡ. Nếu đúng giờ đó có bot khác đang làm việc, bot đến lượt sẽ chạy sau khi bạn kia xong.
 - Nhờ Thyca hẹn giờ cho một bot mà lịch viết sai thì được báo ngay để sửa, thay vì được nhận rồi không bao giờ chạy.
 - Sửa lỗi Thyca có thể không mở được sau khi bạn chuyển hoặc đổi tên thư mục dữ liệu. Trí nhớ của các bot vẫn còn nguyên.
 - Nói chuyện dài một mạch rồi nghỉ, bot giờ đọc lại hết phần mới để ghi nhớ, không còn chỉ đọc đoạn cuối. Điều bạn nói ở đầu cuộc trò chuyện không bị sót nữa.
+- Nói chuyện liền nhiều giờ không nghỉ, bot vẫn ghi nhớ dần trong lúc đó mà không làm bạn phải chờ.
 - Khi rảnh, bot gọn cuộc trò chuyện dài bằng một bản tóm tắt thật thay vì cắt lấy một đoạn ngắn. Bạn nhắn đúng lúc đó thì bot trả lời trước, việc gọn để sau.
 - Các bot nhớ lâu hơn: ghi chú thường được một tháng, thói quen ba tháng, điều quan trọng sáu tháng. Điều nào bot còn mở ra đọc lại thì được nhớ tiếp.
 - Việc bạn chưa làm xong không bao giờ tự biến mất nữa. Việc đã xong được giữ thêm sáu tháng.
 - Việc có thể có hạn chót. Khi còn một tuần hoặc đã quá hạn, bot sẽ tự nhắc bạn một câu lúc trò chuyện riêng, mỗi ngày nhiều nhất một lần. Muốn lùi lại thì chỉ cần nói.
 - Nhờ bot nhắc một việc vào giờ cụ thể thì đúng giờ Thyca nhắn cho bạn trong chat riêng. Nếu lúc đó Thyca đang tắt, lời nhắc đến khi mở lại và nói rõ là nhắc trễ.
-- Kể một điều lâu dài về bạn (tên, sức khỏe, gia đình, nơi ở, công việc) cho một bot thì cả đội cùng biết. Muốn chỉ bot đó biết thì cứ nói. Bảo quên thì điều đó rời khỏi cả hồ sơ chung lẫn tìm kiếm.
+- Kể một điều lâu dài về bạn (tên, sức khỏe, gia đình, nơi ở, công việc) cho một bot thì cả đội cùng biết. Muốn chỉ bot đó biết thì cứ nói. Bảo quên thì điều đó rời khỏi cả hồ sơ chung lẫn tìm kiếm; dòng nào trong hồ sơ nói cùng ý bằng lời khác thì được chỉ ra để bạn quên nốt.
 - Bảo quên một thói quen thì nó rời khỏi ghi chú riêng của bot và hồ sơ chung, không tự quay lại. Thói quen cũ chỉ còn một dòng trong hồ sơ cũng quên được.
 - Thói quen bạn dặn chỉ một bot biết thì ở lại với bot đó. Đã lỡ vào hồ sơ chung thì chỉ cần dặn lại là nó rời đi.
 - Trang web lạ không còn gửi được tin, đổi cài đặt hay lấy khóa từ Thyca đang chạy trên máy bạn.
 - Không còn trò chuyện trong terminal, hãy dùng trang web. Các lệnh thyca serve, stop và update vẫn như cũ.
 - Đổi địa chỉ của một kết nối mà vẫn dùng khóa đã lưu thì cần mật khẩu két. Nhập lại khóa thì không cần.
+- Địa chỉ bị sửa ngoài trang cài đặt thì khóa đã lưu cũng không được gửi đi; Thyca nói rõ lý do và chỉ chỗ để bạn xác nhận.
+- Đổi lệnh chạy của một MCP server mà vẫn dùng bí mật đã lưu thì cũng cần mật khẩu két.
 - Khi két còn dùng mật khẩu mặc định, menu có một dòng nhắc bạn đổi.
 - Công cụ đã tắt trên thẻ của bot giờ bị chặn hẳn, kể cả với Thyca.
 - Nếu bạn tự viết kịch bản gửi dữ liệu vào Thyca: nhớ ghi kiểu dữ liệu là JSON và gọi đúng địa chỉ trên máy.

@@ -228,6 +228,17 @@ def transcript_parts(
     return parts
 
 
+def full_parts(
+    messages: list[Message],
+    *,
+    after_cursor: tuple[str, str, int] | None = None,
+) -> list[TranscriptPart]:
+    """Parts of ``transcript_parts`` without the last one.
+
+    The last part may still grow while the talk goes on, so it is left out."""
+    return transcript_parts(messages, after_cursor=after_cursor)[:-1]
+
+
 def _open_tasks_block(open_tasks) -> str:
     """Prompt block listing open memory tasks for task-linking."""
     lines = []

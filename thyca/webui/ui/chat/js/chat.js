@@ -787,6 +787,7 @@ function setDayDivider(detail) {
 }
 
 let loadedConversation = '', atEnd = true;
+function stayInConversation() { if (loadedConversation === currentConversation) nextChatNav(); }
 async function loadConversation(id, botId) {
   const parts = convParts(id);
   if (!parts) return;
@@ -796,6 +797,7 @@ async function loadConversation(id, botId) {
       : '?bot=' + encodeURIComponent(parts.bot_id), hash: '' });
   }
   if (currentConversation === id && (runs.has(id) || loadedConversation === id)) {
+    stayInConversation();
     updateComposer();
     updateCards();
     return;
@@ -849,7 +851,7 @@ async function loadConversation(id, botId) {
 async function selectBot(id) {
   const b = getBot(id); if (!b) return;
   if (window.ThycaRouter?.currentPage() === 'chat') ThycaRouter.updateCurrent({ search: '?bot=' + encodeURIComponent(id), hash: '' });
-  if (selectedBot === id && currentConversation === dmKey(id)) return;
+  if (selectedBot === id && currentConversation === dmKey(id)) { stayInConversation(); return; }
   const nav = nextChatNav();
   try {
     const detail = await getJson(`/api/bots/${encodeURIComponent(id)}/dm`);
@@ -1119,9 +1121,11 @@ async function finishTurn(token, detail) {
   if (currentConversation === token.conversationId) {
     try {
       const fresh = detail && detail.messages ? detail : await getJson(convDetailUrl(token.conversationId));
-      $('#message-list').innerHTML = renderTranscript(fresh);
-      void renderExchangeGroups(fresh);
-      void hydrateKeyBoxStates(fresh);
+      if (currentConversation === token.conversationId) {
+        $('#message-list').innerHTML = renderTranscript(fresh);
+        void renderExchangeGroups(fresh);
+        void hydrateKeyBoxStates(fresh);
+      }
       const tail = Array.isArray(fresh?.messages) ? fresh.messages.at(-1) : null;
       needsClarify = Boolean(tail && tail.role !== 'user' && tail.meta?.card?.type === 'question');
     } catch {  }

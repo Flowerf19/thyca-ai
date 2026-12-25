@@ -9,6 +9,7 @@ from thyca.vault.crypto import (
     encrypt_secret,
     generate_dek,
     generate_salt,
+    secret_aad,
     unwrap_dek,
     wipe_bytes,
     wrap_dek,
@@ -88,3 +89,57 @@ def test_wipe_bytes_zeroes_buffer_in_place() -> None:
     wipe_bytes(buf)
     assert all(b == 0 for b in buf)
     wipe_bytes(None)
+
+
+def test_secret_bound_to_extends_aad_only_when_non_empty() -> None:
+    base = secret_aad("provider", "system", "alpha")
+    assert base == b"v1|provider|system|alpha"
+    assert secret_aad("provider", "system", "alpha", bound_to="") == base
+    bound = '["https://a.example/v1"]'
+    assert secret_aad("provider", "system", "alpha", bound_to=bound) == base + b"|" + bound.encode()
+
+    dek = generate_dek()
+    nonce, ct = encrypt_secret(
+        dek,
+        "sk-bound",
+        scope="provider",
+        owner_bot_id="system",
+        key_id="alpha",
+        bound_to=bound,
+    )
+    assert decrypt_secret(
+        dek,
+        nonce,
+        ct,
+        scope="provider",
+        owner_bot_id="system",
+        key_id="alpha",
+        bound_to=bound,
+    ) == "sk-bound"
+    with pytest.raises(VaultCorruptError):
+        decrypt_secret(
+            dek, nonce, ct, scope="provider", owner_bot_id="system", key_id="alpha"
+        )
+    with pytest.raises(VaultCorruptError):
+        decrypt_secret(
+            dek,
+            nonce,
+            ct,
+            scope="provider",
+            owner_bot_id="system",
+            key_id="alpha",
+            bound_to='["https://evil.example/v1"]',
+        )
+
+    old_nonce, old_ct = encrypt_secret(
+        dek, "sk-old", scope="provider", owner_bot_id="system", key_id="alpha"
+    )
+    assert decrypt_secret(
+        dek,
+        old_nonce,
+        old_ct,
+        scope="provider",
+        owner_bot_id="system",
+        key_id="alpha",
+        bound_to="",
+    ) == "sk-old"

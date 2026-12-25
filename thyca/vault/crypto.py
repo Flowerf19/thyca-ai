@@ -109,9 +109,14 @@ def unwrap_dek(nonce: bytes, wrapped_dek: bytes, kek: bytes) -> bytes:
     return dek
 
 
-def secret_aad(scope: str, owner_bot_id: str, key_id: str) -> bytes:
+def secret_aad(
+    scope: str, owner_bot_id: str, key_id: str, bound_to: str = ""
+) -> bytes:
     """Canonical AAD tying ciphertext to its exact scope, owner, and key id."""
-    return f"v1|{scope}|{owner_bot_id}|{key_id}".encode()
+    base = f"v1|{scope}|{owner_bot_id}|{key_id}"
+    if bound_to:
+        base += "|" + bound_to
+    return base.encode()
 
 
 def encrypt_secret(
@@ -121,12 +126,13 @@ def encrypt_secret(
     scope: str,
     owner_bot_id: str,
     key_id: str,
+    bound_to: str = "",
 ) -> tuple[bytes, bytes]:
     """Encrypt one UTF-8 secret with AES-256-GCM bound to its identity AAD."""
     if len(dek) != DEK_BYTES:
         raise VaultCorruptError("invalid DEK length")
     nonce = os.urandom(NONCE_BYTES)
-    aad = secret_aad(scope, owner_bot_id, key_id)
+    aad = secret_aad(scope, owner_bot_id, key_id, bound_to)
     ciphertext = AESGCM(dek).encrypt(nonce, plaintext.encode("utf-8"), aad)
     return nonce, ciphertext
 
@@ -139,11 +145,12 @@ def decrypt_secret(
     scope: str,
     owner_bot_id: str,
     key_id: str,
+    bound_to: str = "",
 ) -> str:
     """Decrypt one secret; raises VaultCorruptError on tamper or AAD mismatch."""
     if len(dek) != DEK_BYTES or len(nonce) != NONCE_BYTES or not ciphertext:
         raise VaultCorruptError("malformed secret ciphertext")
-    aad = secret_aad(scope, owner_bot_id, key_id)
+    aad = secret_aad(scope, owner_bot_id, key_id, bound_to)
     try:
         raw = AESGCM(dek).decrypt(nonce, ciphertext, aad)
     except InvalidTag as exc:

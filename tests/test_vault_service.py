@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 from datetime import UTC, datetime, timedelta
@@ -19,6 +20,7 @@ from thyca.vault import (
     VaultLockedError,
     VaultService,
 )
+from thyca.vault.crypto import encrypt_secret
 
 _FAST_KDF = {"n": 1024, "r": 8, "p": 1, "dklen": 32}
 
@@ -42,11 +44,11 @@ def test_vault_starts_locked_unlocks_with_default_and_rotates_passphrase(tmp_pat
     assert st.legacy_auth_warning is False
 
     with pytest.raises(VaultLockedError):
-        vault.put_provider_key("muse", "sk-muse-123456789")
+        vault.put_provider_key("muse", "sk-muse-123456789", addresses=("https://muse.example/v1",))
 
     st2 = vault.unlock(DEFAULT_PASSPHRASE)
     assert st2.locked is False
-    vault.put_provider_key("muse", "sk-muse-123456789")
+    vault.put_provider_key("muse", "sk-muse-123456789", addresses=("https://muse.example/v1",))
     assert vault.get_provider_key("muse") == "sk-muse-123456789"
 
     raw_bytes = (tmp_path / "secrets.db").read_bytes()
@@ -446,3 +448,61 @@ def test_wrong_passphrase_applies_fail_delay_on_unlock_and_change(
     with pytest.raises(VaultAuthError):
         vault.change_passphrase("wrong-pass", "new-pass")
     assert sleeps == [0.25, 0.25]
+
+
+def _legacy_wildcard_row(vault: VaultService, pid: str, key: str) -> None:
+    dek = vault._require_dek()
+    nonce, ct = encrypt_secret(
+        dek, key, scope="provider", owner_bot_id="system", key_id=pid
+    )
+    vault._store.upsert_secret(
+        scope="provider",
+        owner_bot_id="system",
+        key_id=pid,
+        label=f"Provider {pid}",
+        allowed_targets=("*",),
+        nonce=nonce,
+        ciphertext=ct,
+        ttl_mode="persistent",
+        ttl_seconds=None,
+        expires_at=None,
+    )
+
+
+def test_bound_provider_key_roundtrip_and_legacy_wildcard(tmp_path: Path) -> None:
+    vault = VaultService(tmp_path, kdf_params=_FAST_KDF)
+    vault.unlock(DEFAULT_PASSPHRASE)
+    assert vault.bound_provider_key("missing") is None
+
+    vault.put_provider_key("p", "sk-p", addresses=())
+    assert vault.bound_provider_key("p") == ("sk-p", ())
+    assert vault.get_provider_key("p") == "sk-p"
+
+    vault.put_provider_key(
+        "p", "sk-p2", addresses=["https://a.example/v1", "https://b.example/v1"]
+    )
+    assert vault.bound_provider_key("p") == (
+        "sk-p2", ("https://a.example/v1", "https://b.example/v1")
+    )
+
+    _legacy_wildcard_row(vault, "old", "sk-old")
+    assert vault.bound_provider_key("old") == ("sk-old", None)
+    assert vault.get_provider_key("old") == "sk-old"
+
+
+def test_edited_allowed_targets_row_fails_integrity_check(tmp_path: Path) -> None:
+    vault = VaultService(tmp_path, kdf_params=_FAST_KDF)
+    vault.unlock(DEFAULT_PASSPHRASE)
+    vault.put_provider_key("p", "sk-p", addresses=("https://a.example/v1",))
+    tampered = json.dumps(["https://a.example/v1", "https://evil.example/v1"])
+    with sqlite3.connect(vault.db_path) as conn:
+        conn.execute(
+            "UPDATE secrets SET allowed_targets = ? "
+            "WHERE scope = 'provider' AND key_id = 'p'",
+            (tampered,),
+        )
+        conn.commit()
+    with pytest.raises(VaultCorruptError):
+        vault.bound_provider_key("p")
+    with pytest.raises(VaultCorruptError):
+        vault.get_provider_key("p")

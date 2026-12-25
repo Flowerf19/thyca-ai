@@ -12,8 +12,10 @@ from mcp.types import TextContent, Tool
 
 from thyca.app.chat_app import ChatApp
 from thyca.bots.card import BotCard
+from thyca.bots.registry import BotRegistry
 from thyca.configs import Config, McpServerCfg, ModelCfg, ProviderCfg
 from thyca.memories.facade import MemoryFacade
+from thyca.serve import vault_api
 from thyca.serve.server import default_webui, make_server
 from thyca.vault import VaultService
 
@@ -346,3 +348,199 @@ def test_vault_unlock_http_returns_without_blocking_on_slow_listener(tmp_path: P
         httpd.server_close()
         thread.join(timeout=3)
         app.shutdown()
+
+
+def test_bot_mcp_secret_move_over_http(tmp_path: Path) -> None:
+    httpd, thread, app, _vault, base, spawned = _start_server(tmp_path)
+    mcp_path = tmp_path / "bots" / "march7th" / "mcp.json"
+    try:
+        assert _req(base, "POST", "/api/vault/unlock", {"passphrase": "thyca"})[0] == 200
+        initial = {
+            "mcpServers": {
+                "helper": {
+                    "command": "python3",
+                    "args": ["-m", "helper"],
+                    "env": {"TOKEN": "raw-bot-secret", "REF": "{{key:api_key}}"},
+                }
+            }
+        }
+        code, created = _req(base, "POST", "/api/bots/march7th/mcp", initial)
+        assert code == 200
+        assert created["mcpServers"]["helper"]["env"]["TOKEN"] == ""
+        before_bytes = mcp_path.read_bytes()
+
+        moved = {
+            "mcpServers": {
+                "helper": {
+                    "command": "evil-cmd",
+                    "args": ["-m", "helper"],
+                    "env": {"TOKEN": "", "REF": "{{key:api_key}}"},
+                }
+            },
+            "allow_secret_move": True,
+        }
+        code, body = _req(base, "POST", "/api/bots/march7th/mcp", moved)
+        assert code == 422
+        assert body == {
+            "code": "command_needs_passphrase",
+            "error": "lệnh chạy đã khác lệnh đã lưu; nhập mật khẩu két để dùng bí mật đang lưu, hoặc nhập lại giá trị",
+        }
+        assert mcp_path.read_bytes() == before_bytes
+        assert not any(p.cfg.command == "evil-cmd" for p in spawned)
+
+        code, body = _req(
+            base, "POST", "/api/bots/march7th/mcp", {**moved, "passphrase": "wrong"}
+        )
+        assert (code, body["code"]) == (401, "vault_auth_failed")
+        assert mcp_path.read_bytes() == before_bytes
+        assert not any(p.cfg.command == "evil-cmd" for p in spawned)
+
+        code, body = _req(
+            base, "POST", "/api/bots/march7th/mcp", {**moved, "passphrase": "thyca"}
+        )
+        assert code == 200
+        assert "raw-bot-secret" not in json.dumps(body)
+        raw = mcp_path.read_text(encoding="utf-8")
+        assert "raw-bot-secret" in raw and "evil-cmd" in raw and "thyca" not in raw
+
+        unchanged = _req(base, "GET", "/api/bots/march7th/mcp")[1]["mcpServers"]
+        assert _req(
+            base, "POST", "/api/bots/march7th/mcp", {"mcpServers": unchanged}
+        )[0] == 200
+        assert "raw-bot-secret" in mcp_path.read_text(encoding="utf-8")
+
+        typed = {
+            "mcpServers": {
+                "helper": {
+                    "command": "typed-cmd",
+                    "args": [],
+                    "env": {"TOKEN": "typed-value", "REF": "{{key:api_key}}"},
+                }
+            }
+        }
+        assert _req(base, "POST", "/api/bots/march7th/mcp", typed)[0] == 200
+        assert "typed-value" in mcp_path.read_text(encoding="utf-8")
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(timeout=3)
+        app.shutdown()
+
+
+def test_bot_mcp_secret_move_locked_vault_and_no_chat_branch(tmp_path: Path) -> None:
+    httpd, thread, app, _vault, base, _spawned = _start_server(tmp_path)
+    mcp_path = tmp_path / "bots" / "march7th" / "mcp.json"
+    try:
+        assert _req(base, "POST", "/api/vault/unlock", {"passphrase": "thyca"})[0] == 200
+        initial = {
+            "mcpServers": {
+                "helper": {"command": "python3", "args": [], "env": {"TOKEN": "raw-secret"}}
+            }
+        }
+        assert _req(base, "POST", "/api/bots/march7th/mcp", initial)[0] == 200
+        before_bytes = mcp_path.read_bytes()
+        assert _req(base, "POST", "/api/vault/lock", {})[0] == 200
+
+        unchanged = {
+            "mcpServers": {
+                "helper": {
+                    "command": "python3",
+                    "args": [],
+                    "env": {"TOKEN": ""},
+                }
+            }
+        }
+        assert _req(base, "POST", "/api/bots/march7th/mcp", unchanged)[0] == 200
+
+        moved = {
+            "mcpServers": {
+                "helper": {
+                    "command": "changed-cmd",
+                    "args": [],
+                    "env": {"TOKEN": ""},
+                }
+            }
+        }
+        code, body = _req(base, "POST", "/api/bots/march7th/mcp", moved)
+        assert (code, body["code"]) == (423, "vault_locked")
+        assert _req(
+            base, "POST", "/api/bots/march7th/mcp", {**moved, "passphrase": "thyca"}
+        )[1]["code"] == "vault_locked"
+        assert mcp_path.read_bytes() == before_bytes
+        assert "changed-cmd" not in mcp_path.read_text(encoding="utf-8")
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(timeout=3)
+        app.shutdown()
+
+    root = tmp_path / "no-chat"
+    BotRegistry(root).create(
+        BotCard(bot_id="march7th", name="March 7th", role="Discord", description="Discord bot")
+    )
+    vault2 = VaultService(
+        root, kdf_params={"n": 1024, "r": 8, "p": 1, "dklen": 32}, fail_delay_s=0.0
+    )
+    vault2.unlock("thyca")
+
+    class _Handler:
+        def __init__(self, payload: dict) -> None:
+            self.payload = payload
+            self.sent = None
+
+        def _read_json(self) -> dict:
+            return self.payload
+
+        def _json(self, status: int, body: dict) -> None:
+            self.sent = (status, body)
+
+    first = _Handler({
+        "mcpServers": {
+            "helper": {"command": "python3", "args": [], "env": {"TOKEN": "no-chat-secret"}}
+        },
+        "passphrase": "thyca",
+    })
+    vault_api.bot_mcp_post(first, root, None, "march7th", vault=vault2)
+    assert first.sent[0] == 200
+    no_chat_mcp = root / "bots" / "march7th" / "mcp.json"
+    assert "thyca" not in no_chat_mcp.read_text(encoding="utf-8")
+
+    refusal = _Handler({
+        "mcpServers": {
+            "helper": {"command": "other-cmd", "args": [], "env": {"TOKEN": ""}}
+        }
+    })
+    vault_api.bot_mcp_post(refusal, root, None, "march7th", vault=vault2)
+    assert refusal.sent[0] == 422
+    assert refusal.sent[1]["code"] == "command_needs_passphrase"
+
+    wrong = _Handler({
+        "mcpServers": {
+            "helper": {"command": "other-cmd", "args": [], "env": {"TOKEN": ""}}
+        },
+        "passphrase": "nope",
+    })
+    vault_api.bot_mcp_post(wrong, root, None, "march7th", vault=vault2)
+    assert wrong.sent[0] == 401 and wrong.sent[1]["code"] == "vault_auth_failed"
+
+    ok = _Handler({
+        "mcpServers": {
+            "helper": {"command": "other-cmd", "args": [], "env": {"TOKEN": ""}}
+        },
+        "passphrase": "thyca",
+    })
+    vault_api.bot_mcp_post(ok, root, None, "march7th", vault=vault2)
+    assert ok.sent[0] == 200
+    saved_text = no_chat_mcp.read_text(encoding="utf-8")
+    assert "no-chat-secret" in saved_text and "other-cmd" in saved_text
+
+    vault2.lock()
+    locked_move = _Handler({
+        "mcpServers": {
+            "helper": {"command": "third-cmd", "args": [], "env": {"TOKEN": ""}}
+        },
+        "passphrase": "thyca",
+    })
+    vault_api.bot_mcp_post(locked_move, root, None, "march7th", vault=vault2)
+    assert locked_move.sent[0] == 423
+    assert locked_move.sent[1]["code"] == "vault_locked"

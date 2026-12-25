@@ -97,7 +97,8 @@ class BackgroundJobsService:
 
     async def _flush_bot_memory(self, bot_id: str, messages, turn_cfg,
                                 room_id: str | None = None, *,
-                                strict: bool = False) -> None:
+                                strict: bool = False,
+                                full_only: bool = False) -> None:
         """Extract memories from a bot transcript about to compact (CBE-4).
 
         Same machinery and order as the room idle sweep: the existing
@@ -110,6 +111,8 @@ class BackgroundJobsService:
         returns, in the caller. Best-effort: the runtime guards failures.
         ``strict`` is the idle job: a failed part raises, and a turn that
         queues for the bot stops the reading after the current part.
+        ``full_only`` reads only the full parts and leaves the growing last
+        part for later.
 
         Policy decision (lane plan, explicit): this is Thyca-managed,
         system-driven extraction tied to system compaction, so it runs
@@ -131,7 +134,11 @@ class BackgroundJobsService:
             except Exception:
                 binding = None
         after_cursor = binding.memory_cursor if binding is not None else None
-        parts = mem_jobs.transcript_parts(msg_list, after_cursor=after_cursor)
+        parts = (
+            mem_jobs.full_parts(msg_list, after_cursor=after_cursor)
+            if full_only
+            else mem_jobs.transcript_parts(msg_list, after_cursor=after_cursor)
+        )
         if not parts:
             return
 
@@ -342,12 +349,19 @@ class BackgroundJobsService:
                     last_ts = updated_at(sweep_item)
                 except Exception:
                     return None
-                if not mem_jobs.should_idle_sweep(last_ts, now_ts, idle_s):
+                messages = list(sweep_item.messages)
+                idle = mem_jobs.should_idle_sweep(last_ts, now_ts, idle_s)
+                if not idle and not mem_jobs.full_parts(
+                    messages, after_cursor=binding.memory_cursor
+                ):
                     return None
-                mark = _idle_watermark(list(sweep_item.messages), last_ts)
-                if self._idle_swept.get((bot_id, window_id)) == mark:
+                if idle and self._idle_swept.get((bot_id, window_id)) == (
+                    _idle_watermark(messages, last_ts)
+                ):
                     return None
-                entry = {"idle_since": last_ts}
+                entry: dict[str, Any] = (
+                    {"idle_since": last_ts} if idle else {"read_ahead": True}
+                )
                 try:
                     flush_kwargs: dict[str, Any] = {"room_id": window_id}
                     try:
@@ -359,10 +373,14 @@ class BackgroundJobsService:
                             flush_kwargs["strict"] = True
                     except (TypeError, ValueError):
                         pass
+                    if not idle:
+                        flush_kwargs.update(strict=True, full_only=True)
                     await self._flush_bot_memory(
-                        bot_id, list(sweep_item.messages), bot_cfg,
+                        bot_id, messages, bot_cfg,
                         **flush_kwargs,
                     )
+                    if not idle:
+                        return f"{bot_id}:{conversation_id}", entry
                     sweep_manager.load(conversation_id)
                     entry["compacted"] = await self._compact_idle(
                         card, bot_cfg, sweep_manager)

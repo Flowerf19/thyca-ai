@@ -6,6 +6,7 @@ from typing import Any
 
 from thyca.bots.mcp_config import (
     BotMcpError,
+    BotMcpSecretMoveError,
     bot_mcp_to_public_dict,
     parse_bot_mcp_payload,
     read_bot_mcp,
@@ -14,6 +15,7 @@ from thyca.bots.mcp_config import (
 from thyca.bots.mcp_requests import McpRequestStore
 from thyca.bots.registry import BotRegistry, RegistryError
 from thyca.serve.errors import _with_json
+from thyca.serve.secret_move import _key_may_move
 from thyca.vault import (
     KeyAccessDeniedError,
     KeyExpiredError,
@@ -436,17 +438,59 @@ def bot_mcp_get(handler: Any, root: Path, chat: Any, bot_id: str) -> None:
     handler._json(200, payload)
 
 
-def bot_mcp_post(handler: Any, root: Path, chat: Any, bot_id: str) -> None:
+def _mcp_move_password_ok(
+    handler: Any, vault: VaultService | None, passphrase: object
+) -> bool:
+    if vault is not None:
+        try:
+            locked = vault.is_locked()
+        except VaultError as exc:
+            _send_vault_error(handler, exc)
+            return False
+        if locked:
+            handler._json(423, {
+                "code": "vault_locked",
+                "error": "két bí mật đang khóa; mở khóa két trước khi lưu cấu hình",
+            })
+            return False
+    return _key_may_move(handler, vault, passphrase, mcp_only=True)
+
+
+def bot_mcp_post(
+    handler: Any,
+    root: Path,
+    chat: Any,
+    bot_id: str,
+    vault: VaultService | None = None,
+) -> None:
     def run(payload: dict) -> None:
         try:
             if chat is not None and callable(getattr(chat, "update_bot_mcp", None)):
-                result = chat.update_bot_mcp(bot_id, payload)
+                try:
+                    result = chat.update_bot_mcp(bot_id, payload)
+                except BotMcpSecretMoveError:
+                    if not _mcp_move_password_ok(
+                        handler, vault, payload.get("passphrase")
+                    ):
+                        return
+                    result = chat.update_bot_mcp(
+                        bot_id, payload, allow_secret_move=True
+                    )
             else:
                 _require_bot(root, bot_id)
                 if "mcpServers" not in payload:
                     raise BotMcpError("payload must include mcpServers")
                 existing = read_bot_mcp(root, bot_id)
-                parsed = parse_bot_mcp_payload(payload["mcpServers"], existing)
+                try:
+                    parsed = parse_bot_mcp_payload(payload["mcpServers"], existing)
+                except BotMcpSecretMoveError:
+                    if not _mcp_move_password_ok(
+                        handler, vault, payload.get("passphrase")
+                    ):
+                        return
+                    parsed = parse_bot_mcp_payload(
+                        payload["mcpServers"], existing, allow_secret_move=True
+                    )
                 saved = write_bot_mcp(root, bot_id, parsed)
                 result = {
                     "bot_id": bot_id,

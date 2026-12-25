@@ -403,8 +403,9 @@ function wirePage() {
       const { title } = splitHeading(leaf);
       if (!confirm(`Quên “${title || 'trang này'}” khỏi bộ nhớ?`)) return;
       btn.disabled = true;
-      await mutate('/api/memory/forget', { memory_id: sid }, 'Đã quên trang.');
+      const res = await mutate('/api/memory/forget', { memory_id: sid }, 'Đã quên trang.');
       btn.disabled = false;
+      if (res?.profile_lines?.length) alert(`Hồ sơ của bạn từng có một dòng lấy từ trang này, nhưng dòng đó đã được viết lại hoặc bỏ đi. Xem giúp còn dòng nào nói về chuyện này không, nếu còn thì xóa trong hồ sơ:\n\n${res.profile_lines.map(line => `• ${line}`).join('\n')}`);
       return;
     }
     if (btn.dataset.act === 'reinforce') {

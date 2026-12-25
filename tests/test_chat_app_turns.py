@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass, field, replace
 from io import StringIO
 from pathlib import Path
@@ -13,8 +14,10 @@ from tests.test_cli import FakeLLM
 from thyca.app.chat_app import ChatApp, ConnectFactory
 from thyca.app.turn_options import InvalidTurnOption
 from thyca.bots.card import BotCard
+from thyca.bots.room_context import fingerprint, public_room_messages
 from thyca.configs import McpServerCfg, ModelCfg, ProviderEntry, default_config, load, save
 from thyca.conversations.runtime import ConversationManager
+from thyca.conversations.runtime.wire import is_group_reading
 from thyca.core.protocol import Message, ToolCall
 from thyca.llms.llm_base import ChatReply, LLMError
 from thyca.tools.mcp import StartupDiagnostic
@@ -376,3 +379,265 @@ def test_turn_in_a_group_is_saved_there(tmp_path: Path) -> None:
         app.shutdown()
     reloaded = ConversationManager(tmp_path / "sessions").load(group_id)
     assert [m.content for m in reloaded.messages][-1] == "in-group"
+
+class _ScriptedLLM:
+    def __init__(self) -> None:
+        self.replies: list[object] = []
+        self.requests: list[list[Message]] = []
+
+    async def chat(self, messages, tools=None):
+        self.requests.append(list(messages))
+        item = self.replies.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+
+def _fail_early_in_runtime(monkeypatch, state: dict) -> None:
+    def create(api, provider):
+        if state["failures_left"] > 0:
+            state["calls_in_attempt"] = state.get("calls_in_attempt", 0) + 1
+            if state["calls_in_attempt"] == 1:
+                return None
+            state["failures_left"] -= 1
+            state["calls_in_attempt"] = 0
+            raise RuntimeError("vault locked")
+        return state["llm"]
+
+    monkeypatch.setattr(ConnectFactory, "create", create)
+
+
+def _log_rows(app: ChatApp, bot_id: str, room_id: str):
+    return app._runtime.internal_conversation(bot_id, room_id).messages
+
+
+def test_dm_retry_answers_new_question_missing_from_log(tmp_path: Path, monkeypatch) -> None:
+    llm = _ScriptedLLM()
+    llm.replies.extend([ChatReply(content="answer one"), ChatReply(content="answer two")])
+    state = {"failures_left": 0, "llm": llm}
+    _fail_early_in_runtime(monkeypatch, state)
+    app = _app(tmp_path, None)
+    try:
+        dm = app.bot_dm("thyca")["conversation_id"]
+        assert app.turn(dm, "ping")["reply"] == "answer one"
+
+        time.sleep(1.05)
+        state["failures_left"] = 1
+        with pytest.raises(RuntimeError, match="vault locked"):
+            app.turn(dm, "ping")
+
+        room_users_before = [
+            m for m in app._conversations.store.load(dm).messages if m.role == "user"
+        ]
+        log_before = _log_rows(app, "thyca", dm)
+        assert [m.content for m in log_before if m.role == "user"] == ["ping"]
+        assert [m.content for m in log_before if m.role == "assistant"] == ["answer one"]
+        assert app._runtime.has_question("thyca", dm, room_users_before[-1]) is False
+
+        assert app.turn(dm, retry=True)["reply"] == "answer two"
+        prompt = llm.requests[-1]
+        users_in_prompt = [m.content for m in prompt if m.role == "user"]
+        assert users_in_prompt[-1] == "ping"
+        assert users_in_prompt.count("ping") == 2
+
+        room_users = [m for m in app._conversations.store.load(dm).messages if m.role == "user"]
+        assert [m.content for m in room_users] == ["ping", "ping"]
+        log = _log_rows(app, "thyca", dm)
+        assert [m.content for m in log if m.role == "user"] == ["ping", "ping"]
+        assert [m.content for m in log if m.role == "assistant"] == ["answer one", "answer two"]
+    finally:
+        app.shutdown()
+
+
+def test_dm_retry_fails_early_again_then_succeeds_once(tmp_path: Path, monkeypatch) -> None:
+    llm = _ScriptedLLM()
+    llm.replies.append(ChatReply(content="final answer"))
+    state = {"failures_left": 1, "llm": llm}
+    _fail_early_in_runtime(monkeypatch, state)
+    app = _app(tmp_path, None)
+    try:
+        dm = app.bot_dm("thyca")["conversation_id"]
+        with pytest.raises(RuntimeError, match="vault locked"):
+            app.turn(dm, "only question")
+
+        before_files = sorted(p for p in tmp_path.rglob("*") if p.is_file())
+        room_user = [
+            m for m in app._conversations.store.load(dm).messages if m.role == "user"
+        ][-1]
+        assert app._runtime.has_question("thyca", dm, room_user) is False
+        after_files = sorted(p for p in tmp_path.rglob("*") if p.is_file())
+        assert after_files == before_files
+
+        state["failures_left"] = 1
+        with pytest.raises(RuntimeError, match="vault locked"):
+            app.turn(dm, retry=True)
+        room_users = [m for m in app._conversations.store.load(dm).messages if m.role == "user"]
+        assert [m.content for m in room_users] == ["only question"]
+
+        assert app.turn(dm, retry=True)["reply"] == "final answer"
+        assert [m.content for m in llm.requests[-1] if m.role == "user"][-1] == "only question"
+        room_users = [m for m in app._conversations.store.load(dm).messages if m.role == "user"]
+        assert [m.content for m in room_users] == ["only question"]
+        log = _log_rows(app, "thyca", dm)
+        assert [m.content for m in log if m.role == "user"] == ["only question"]
+        assert [m.content for m in log if m.role == "assistant"] == ["final answer"]
+    finally:
+        app.shutdown()
+
+
+def test_dm_retry_of_answered_or_post_log_failure_unchanged(tmp_path: Path, monkeypatch) -> None:
+    llm = _ScriptedLLM()
+    llm.replies.extend([
+        ChatReply(content="first answer"),
+        ChatReply(content="second answer"),
+        RuntimeError("provider down"),
+        ChatReply(content="recovered"),
+    ])
+    state = {"failures_left": 0, "llm": llm}
+    _fail_early_in_runtime(monkeypatch, state)
+    app = _app(tmp_path, None)
+    try:
+        dm = app.bot_dm("thyca")["conversation_id"]
+        app.turn(dm, "question one")
+        app.turn(dm, retry=True)
+        log = _log_rows(app, "thyca", dm)
+        assert [m.content for m in log if m.role == "user"] == ["question one"]
+        assert [m.content for m in log if m.role == "assistant"] == ["second answer"]
+
+        with pytest.raises(RuntimeError, match="provider down"):
+            app.turn(dm, "question two")
+        log_after_fail = _log_rows(app, "thyca", dm)
+        assert [m.content for m in log_after_fail if m.role == "user"][-1] == "question two"
+        app.turn(dm, retry=True)
+
+        prompt_users = [m.content for m in llm.requests[-1] if m.role == "user"]
+        assert prompt_users[-1] == "question two"
+        assert prompt_users.count("question two") == 1
+        log_final = _log_rows(app, "thyca", dm)
+        assert [m.content for m in log_final if m.role == "user"] == [
+            "question one", "question two",
+        ]
+        assert [m.content for m in log_final if m.role == "assistant"] == [
+            "second answer", "recovered",
+        ]
+    finally:
+        app.shutdown()
+
+
+def test_group_retry_without_log_row_delivers_question_once_and_unread_before_it(
+    tmp_path: Path, monkeypatch
+) -> None:
+
+    llm = _ScriptedLLM()
+    llm.replies.extend([
+        ChatReply(content="thyca answer"),
+        ChatReply(content="coder answer"),
+        ChatReply(content="retried answer"),
+        ChatReply(content="next answer"),
+    ])
+    state = {"failures_left": 0, "llm": llm}
+    _fail_early_in_runtime(monkeypatch, state)
+    app = _app(tmp_path, None)
+    try:
+        app._bots.create(BotCard(
+            bot_id="coder", name="Coder", role="Coder", description="Codes.",
+            persona="You code.",
+        ))
+        room_id = app.create(bots=["thyca", "coder"])["conversation_id"]
+        app.turn(room_id, "@thyca opening")
+        app.turn(room_id, "@coder side task")
+
+        state["failures_left"] = 1
+        with pytest.raises(RuntimeError, match="vault locked"):
+            app.turn(room_id, "@thyca unique question")
+
+        before_retry = list(app._conversations.store.load(room_id).messages)
+        asked = [m for m in before_retry if m.role == "user"][-1]
+        asked_index = next(
+            i for i in range(len(before_retry) - 1, -1, -1)
+            if before_retry[i].role == "user"
+        )
+        prior_public = public_room_messages(before_retry[:asked_index], "thyca")
+
+        assert app.turn(room_id, retry=True)["reply"] == "retried answer"
+        prompt = llm.requests[-1]
+        group_rows = [m for m in prompt if is_group_reading(m)]
+        plain_users = [
+            m.content for m in prompt if m.role == "user" and not is_group_reading(m)
+        ]
+        joined_new_group = group_rows[-1].content or ""
+        assert "side task" in joined_new_group
+        assert "coder answer" in joined_new_group
+        assert "unique question" not in joined_new_group
+        assert plain_users[-1] == "@thyca unique question"
+        assert plain_users.count("@thyca unique question") == 1
+
+        expected_cursor = (
+            len(prior_public) + 1,
+            fingerprint({
+                "ts": asked.ts, "speaker": "user", "content": asked.content,
+            }),
+        )
+        assert app._runtime.room_cursor("thyca", room_id) == expected_cursor
+
+        room_users = [
+            m.content for m in app._conversations.store.load(room_id).messages
+            if m.role == "user"
+        ]
+        assert room_users == ["@thyca opening", "@coder side task", "@thyca unique question"]
+        log = _log_rows(app, "thyca", room_id)
+        assert [m.content for m in log if m.role == "user" and not is_group_reading(m)] == [
+            "@thyca opening", "@thyca unique question",
+        ]
+
+        app.turn(room_id, "@thyca follow-up")
+        next_group_rows = [m for m in llm.requests[-1] if is_group_reading(m)]
+        assert len(next_group_rows) == len(group_rows)
+        assert "unique question" not in "\n".join(m.content or "" for m in next_group_rows)
+    finally:
+        app.shutdown()
+
+
+def test_group_retry_by_another_bot_runs_normal_turn_for_it(tmp_path: Path, monkeypatch) -> None:
+
+    llm = _ScriptedLLM()
+    llm.replies.extend([
+        ChatReply(content="thyca first"),
+        ChatReply(content="thyca takes over"),
+    ])
+    state = {"failures_left": 0, "llm": llm}
+    _fail_early_in_runtime(monkeypatch, state)
+    app = _app(tmp_path, None)
+    try:
+        app._bots.create(BotCard(
+            bot_id="coder", name="Coder", role="Coder", description="Codes.",
+            persona="You code.",
+        ))
+        room_id = app.create(bots=["thyca", "coder"])["conversation_id"]
+        app.turn(room_id, "@thyca intro")
+
+        state["failures_left"] = 1
+        with pytest.raises(RuntimeError, match="vault locked"):
+            app.turn(room_id, "@coder only coder saw this")
+
+        app._bots.set_paused("coder", True)
+        assert app.turn(room_id, retry=True)["reply"] == "thyca takes over"
+
+        prompt = llm.requests[-1]
+        plain_users = [
+            m.content for m in prompt if m.role == "user" and not is_group_reading(m)
+        ]
+        assert plain_users[-1] == "@coder only coder saw this"
+        assert plain_users.count("@coder only coder saw this") == 1
+        room_users = [
+            m.content for m in app._conversations.store.load(room_id).messages
+            if m.role == "user"
+        ]
+        assert room_users == ["@thyca intro", "@coder only coder saw this"]
+        thyca_log = _log_rows(app, "thyca", room_id)
+        assert [m.content for m in thyca_log if m.role == "user" and not is_group_reading(m)] == [
+            "@thyca intro", "@coder only coder saw this",
+        ]
+        assert not any(m.role == "assistant" for m in _log_rows(app, "coder", room_id))
+    finally:
+        app.shutdown()

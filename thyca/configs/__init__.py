@@ -32,7 +32,7 @@ from .defaults import (
     PROVIDER_APIS,
     REASONING_EFFORTS,
 )
-from .errors import ConfigError
+from .errors import ConfigError, KeyAddressError
 from .limits import LimitsCfg
 from .mcp import McpServerCfg
 from .models import ModelCfg, _model_to_dict
@@ -42,10 +42,13 @@ from .providers import ProviderCfg, ProviderEntry
 from .root import Config, resolve_model_base_url
 from .schema import config_schema
 from .secrets import (
+    bind_stored_keys,
     merge_saved_keys,
     merge_saved_mcp_env,
     merge_vault_keys,
+    moved_key_providers,
     same_address,
+    stored_env_moves,
     stored_key_moves,
 )
 from .store import (
@@ -83,6 +86,7 @@ __all__ = [
     "Config",
     "ConfigError",
     "FileLock",
+    "KeyAddressError",
     "LimitsCfg",
     "McpServerCfg",
     "ModelCfg",
@@ -93,6 +97,7 @@ __all__ = [
     "_model_to_dict",
     "_parse_dict",
     "atomic_write_text",
+    "bind_stored_keys",
     "config_path",
     "config_schema",
     "default_config",
@@ -102,9 +107,11 @@ __all__ = [
     "merge_saved_keys",
     "merge_saved_mcp_env",
     "merge_vault_keys",
+    "moved_key_providers",
     "resolve_model_base_url",
     "same_address",
     "save",
+    "stored_env_moves",
     "stored_key_moves",
     "write_config_guide",
 ]

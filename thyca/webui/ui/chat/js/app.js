@@ -146,9 +146,10 @@ ThycaRouter.register('chat', { title: 'Sổ trò chuyện', stylesheet: '/ui/cha
         if (currentConversation !== groupKey(group)) {
           const g = groups.find(x => x.id === group);
           loadConversation(groupKey(group), primaryGroupBotId(g));
-        }
+        } else stayInConversation();
       } else if (bot && getBot(bot)) {
         if (currentConversation !== dmKey(bot)) selectBot(bot);
+        else stayInConversation();
       }
     },
   };

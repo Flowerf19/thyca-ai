@@ -365,3 +365,40 @@ def test_m13_after_a_pause_a_summary_of_the_model_stands_for_the_old_messages(
         assert "TÓM TẮT: đã kể nhiều chuyện" in seen and "chuyện số 0:" not in seen
     finally:
         life.app.shutdown()
+
+
+def test_m6_a_reworded_line_is_named_when_its_note_is_forgotten(life: Life) -> None:
+    life.say("mình dị ứng tôm", note(FACT, about_user=True), bot="coder")
+    life.pause()
+    life.say("ghi gọn lại", ("profile_update", {"lines": ["Không ăn được hải sản có vỏ"]}))
+    told = life.answer_of("memory_forget", {"memory_id": life.note()})
+    assert "Không ăn được hải sản có vỏ" in told and "profile_update" in told
+    assert "hải sản" in (life.root / "USER.md").read_text(encoding="utf-8")
+
+
+def reading(life: Life, since: int = 0) -> list[str]:
+    """What the memory job was asked to read, without what it had read before."""
+    return [prompt.rsplit("NEW TRANSCRIPT:", 1)[-1] for prompt in life.model.prompts[since:]
+            if prompt.startswith("You extract durable memories")]
+
+
+def test_m14_a_talk_without_a_pause_is_read_while_it_goes_on(life: Life) -> None:
+    said = [f"chuyện số {number}: " + "dài dòng " * 430 for number in range(9)]
+    for text in said:
+        life.say(text)
+    assert reading(life) == []
+    life.minute()
+    first = "\n".join(reading(life))
+    assert all(first.count(f"chuyện số {number}:") == 1 for number in range(5))
+    seen = len(life.model.prompts)
+    life.minute()
+    assert reading(life, seen) == []
+    life.pause()
+    everything = "\n".join(reading(life))
+    assert all(everything.count(f"chuyện số {number}:") == 1 for number in range(9))
+
+
+def test_m14_a_short_talk_waits_for_its_pause(life: Life) -> None:
+    life.say("chào bạn")
+    life.minute()
+    assert reading(life) == []

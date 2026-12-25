@@ -21,7 +21,7 @@ const WIRE_API_MAP = {
   openai_responses: 'openai_responses',
 };
 const state = {
-  schema: null, values: null, meta: {}, loading: true, saving: false, reloading: false,
+  schema: null, values: null, meta: {}, movedAddresses: [], loading: true, saving: false, reloading: false,
   editingProvider: '', providerBaseline: null, modelBaseline: null, editorBaseline: null, cleanStatus: '',
   connectionFingerprint: null, verifying: false, verifyGeneration: 0,
   connectionRevision: 0,
@@ -135,9 +135,19 @@ function modelSnapshot() {
   const snapshot = [$('#m-picker').value, effortChecksKey(), $('#m-context').value, $('#m-max').value, $('#m-in').value, $('#m-cache').value, $('#m-out').value];
   return snapshot;
 }
+function addressWasMoved(id) { return state.movedAddresses.includes(id); }
+function movedAddressNote(id) { return `Địa chỉ của kết nối “${id}” đã khác lúc lưu key. Kiểm tra URL API, rồi nhập mật khẩu két để dùng key đã lưu, hoặc nhập lại API key.`; }
+function needsPassphrase(error) { return error?.data?.code === 'address_needs_passphrase'; }
+function askPassphrase() {
+  const id = state.movedAddresses.find(moved => moved !== state.editingProvider);
+  if (id && !storedKeyMoves()) return new FieldError(`${movedAddressNote(id)} Hãy mở kết nối đó trước.`, '#connection-tabs');
+  $('#pv-pass-field').hidden = false;
+  return new FieldError(movedAddressNote(state.editingProvider), '#pv-pass');
+}
 function storedKeyMoves() {
   const id = state.editingProvider;
   if (!id || !providerHasStoredKey(id) || $('#pv-key').value.trim()) return false;
+  if (addressWasMoved(id)) return true;
   try { return new URL(parseBaseUrl($('#pv-base-url').value)).href !== new URL(parseBaseUrl(state.values.providers[id].baseUrl)).href; }
   catch { return false; }
 }
@@ -149,13 +159,13 @@ function syncPassphraseField() {
 function draftPassphrase() {
   if (!storedKeyMoves()) return '';
   const passphrase = $('#pv-pass').value;
-  if (!passphrase) throw new FieldError('Địa chỉ đã đổi. Nhập mật khẩu két để dùng key đã lưu, hoặc nhập lại API key.', '#pv-pass');
+  if (!passphrase && !addressWasMoved(state.editingProvider)) throw new FieldError('Địa chỉ đã đổi. Nhập mật khẩu két để dùng key đã lưu, hoặc nhập lại API key.', '#pv-pass');
   return passphrase;
 }
-function providerIsDirty() { return !!state.providerBaseline && JSON.stringify(providerSnapshot()) !== JSON.stringify(state.providerBaseline); }
+function providerIsDirty() { return !!$('#pv-pass').value || !!state.providerBaseline && JSON.stringify(providerSnapshot()) !== JSON.stringify(state.providerBaseline); }
 function modelIsDirty() { return !!state.modelBaseline && JSON.stringify(modelSnapshot()) !== JSON.stringify(state.modelBaseline); }
 function editorSnapshot() { return [providerSnapshot(), modelSnapshot()]; }
-function editorIsDirty() { return !!state.editorBaseline && JSON.stringify(editorSnapshot()) !== JSON.stringify(state.editorBaseline); }
+function editorIsDirty() { return !!$('#pv-pass').value || !!state.editorBaseline && JSON.stringify(editorSnapshot()) !== JSON.stringify(state.editorBaseline); }
 function syncDirtyStatus() {
   if (!state.values || state.loading || state.saving || state.reloading) return;
   const dirty = editorIsDirty();
@@ -175,6 +185,7 @@ function applyConfig(payload) {
     state.connectionRevision++; invalidateDiscovery('Kết nối đã thay đổi. Tải lại danh sách model.');
   }
   state.connectionFingerprint = fingerprint; state.schema = payload.schema || {}; state.values = values; state.meta = meta;
+  state.movedAddresses = Array.isArray(payload.movedAddresses) ? payload.movedAddresses : [];
   state.loading = false; renderAll(); refreshBusyState();
 }
 async function refreshConfig() { const payload = await getJson('/api/config'); applyConfig(payload); return payload; }
@@ -576,7 +587,7 @@ function fillConnection(id, { initial = false } = {}) {
     ? state.values.defaultModel : (ids.includes(state.values?.defaultModel) ? state.values.defaultModel : '');
   setModelFields(preferred);
   state.providerBaseline = providerSnapshot(); state.modelBaseline = modelFieldsSnapshot();
-  renderAll(); state.editorBaseline = editorSnapshot(); syncDirtyStatus(); setFormStatus('');
+  renderAll(); state.editorBaseline = editorSnapshot(); syncDirtyStatus(); setFormStatus(addressWasMoved(id) ? movedAddressNote(id) : '', 'warn');
   setDiscoveryStatus('');
 }
 function openNewConnection() {
@@ -625,6 +636,7 @@ async function verifyQuick() {
     return true;
   } catch (error) {
     if (state.activeVerify !== snapshot || snapshot.generation !== state.verifyGeneration) return false;
+    if (needsPassphrase(error)) { setDiscoveryStatus(''); fail(askPassphrase()); return false; }
     setDiscoveryStatus(`Không tải được model: ${error.message}`, 'error'); return false;
   } finally {
     if (state.activeVerify === snapshot) { state.activeVerify = null; state.verifying = false; refreshBusyState(); }
@@ -734,6 +746,7 @@ async function commitValues(buildValues, { note = '', onPosted = null, passphras
   } catch (error) {
     if (error instanceof CancelOperation) return false;
     if (error instanceof FieldError) fail(error);
+    else if (needsPassphrase(error)) { setSaveStatus('Chưa lưu', 'error'); fail(askPassphrase()); }
     else {
       setSaveStatus('Chưa lưu', 'error');
       setFormStatus(`Chưa lưu được: ${error.message}`, 'error');

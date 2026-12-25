@@ -644,10 +644,24 @@ def _forget_spec(facade: MemoryFacade) -> ToolSpec:
         if habit:
             facade.forget_habit(habit)
             return "forgotten"
-        left = facade.forget(memory_id)
-        if left:
-            return f"forgotten; the task still has other cards: {', '.join(left)}"
-        return "forgotten"
+        result = facade.forget(memory_id)
+        answer = (
+            f"forgotten; the task still has other cards: {', '.join(result.cards)}"
+            if result.cards
+            else "forgotten"
+        )
+        if result.profile_lines:
+            answer += (
+                "\na line that came from this note is no longer in the shared profile word for word: "
+                "it was reworded or taken out. Check whether one of these still says it:"
+            )
+            answer += "".join(f"\n- {line}" for line in result.profile_lines)
+            answer += (
+                "\nIf so, take it out with profile_update."
+                if current_bot_id() == "thyca"
+                else "\nIf so, tell the user; only Thyca can take it out."
+            )
+        return answer
 
     return ToolSpec(
         name="memory_forget",

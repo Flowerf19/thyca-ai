@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
@@ -48,7 +49,12 @@ from thyca.memories.ledger_common import (
     today_entries as _today_entries,
 )
 from thyca.memories.other_ledger import append_other_journal as _append_other_journal
-from thyca.memories.profile import remove_profile_lines
+from thyca.memories.profile import (
+    line_hash,
+    parse_profile_lines,
+    read_user_file,
+    remove_profile_lines,
+)
 from thyca.memories.reader import (
     canonical_files as _canonical_files,
 )
@@ -76,6 +82,12 @@ from thyca.memories.task_ledger import (
 from thyca.memories.task_state import change_tasks, read_task_cards, settle_tasks
 from thyca.memories.visibility import current_memory_view
 from thyca.memories.writer import MemoryWriter
+
+
+@dataclass(frozen=True)
+class Forgotten:
+    cards: list[str]
+    profile_lines: list[str]
 
 
 class MemoryFacade:
@@ -335,20 +347,23 @@ class MemoryFacade:
         located = locate_visible_block(self, memory_id, now)
         return located[0] if located is not None else None
 
-    def forget(self, memory_id: str, now: datetime | None = None) -> list[str]:
+    def forget(self, memory_id: str, now: datetime | None = None) -> Forgotten:
         """Delete one entry, and first what the shared profile and a habit line have from it.
 
-        Returns the other cards of its task that the caller may edit."""
+        Returns the other cards of its task that the caller may edit and any profile lines to check."""
         self._check_mutate(memory_id, "forget", now)
         with self.writer.mutation_lock():
+            left: list[list[str]] = []
             meta = self.writer.forget(
-                memory_id, before=lambda meta: self._forget_lines(memory_id, meta, now)
+                memory_id,
+                before=lambda meta: left.append(self._forget_lines(memory_id, meta, now)),
             )
             self._refresh_index(now)
-            if meta.task is None:
-                return []
-            cards = read_task_cards(self.writer).get(meta.task, [])
-            return [card.memory_id for card in cards if self._may_mutate(card.memory_id, now)]
+            cards = read_task_cards(self.writer).get(meta.task, []) if meta.task is not None else []
+            return Forgotten(
+                [card.memory_id for card in cards if self._may_mutate(card.memory_id, now)],
+                left[0] if left else [],
+            )
 
     def forget_habit(self, label: str, now: datetime | None = None) -> None:
         """Forget a habit whose entries have expired: the lines that outlived them.
@@ -369,10 +384,11 @@ class MemoryFacade:
                 raise ArchiveError(f"habit not found: {label}")
             self._refresh_index(now)
 
-    def _forget_lines(self, memory_id: str, meta: HeadingMeta, now: datetime | None) -> None:
-        self.leave_profile(meta)
+    def _forget_lines(self, memory_id: str, meta: HeadingMeta, now: datetime | None) -> list[str]:
+        lines = self.leave_profile(meta)
         if meta.kind == "habit" and meta.habit:
             settle_habit(self, meta.habit, meta.bots, "forgotten", memory_id=memory_id, now=now)
+        return lines
 
     def settle_habit_mark(
         self, memory_id: str, about_user: bool | None, now: datetime | None = None
@@ -383,12 +399,17 @@ class MemoryFacade:
             outcome: Outcome = "shared" if about_user else "private"
             settle_habit(self, meta.habit, meta.bots, outcome, memory_id=memory_id, now=now)
 
-    def leave_profile(self, meta: HeadingMeta) -> None:
-        """Take out of the shared profile every line that came from this entry."""
-        if meta.prof:
-            remove_profile_lines(
-                self.thyca_dir / "USER.md", set(meta.prof), lock_for=self.writer.lock_for
-            )
+    def leave_profile(self, meta: HeadingMeta) -> list[str]:
+        """Take this entry's lines out of the shared profile and name auto lines left when one was lost."""
+        if not meta.prof:
+            return []
+        path = self.thyca_dir / "USER.md"
+        with self.writer.lock_for(path):
+            before = {line_hash(line) for line in parse_profile_lines(read_user_file(path))}
+            remove_profile_lines(path, set(meta.prof), lock_for=self.writer.lock_for)
+            if all(h in before for h in meta.prof):
+                return []
+            return parse_profile_lines(read_user_file(path))
 
     def update(
         self,

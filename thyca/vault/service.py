@@ -1,6 +1,7 @@
 """VaultService: lifecycle, RAM DEK session, ephemeral cache, Owner/Share auth, and audit."""
 from __future__ import annotations
 
+import json
 import sys
 import threading
 import time
@@ -519,20 +520,30 @@ class VaultService:
         self.ensure_initialized()
         return self.status()
 
-    def put_provider_key(self, provider_id: str, value: str) -> None:
+    def put_provider_key(
+        self, provider_id: str, value: str, *, addresses: Iterable[str]
+    ) -> None:
+        """Store a provider key bound to ``addresses`` (empty means no address)."""
         pid = _check_provider_id(provider_id)
         if not isinstance(value, str) or not value.strip():
             raise VaultError("provider apiKey must be a non-empty string")
+        address_list = list(addresses)
+        bound_to = json.dumps(address_list, ensure_ascii=False)
         dek = self._require_dek()
         nonce, ciphertext = encrypt_secret(
-            dek, value.strip(), scope="provider", owner_bot_id="system", key_id=pid
+            dek,
+            value.strip(),
+            scope="provider",
+            owner_bot_id="system",
+            key_id=pid,
+            bound_to=bound_to,
         )
         self._store.upsert_secret(
             scope="provider",
             owner_bot_id="system",
             key_id=pid,
             label=f"Provider {pid}",
-            allowed_targets=("*",),
+            allowed_targets=tuple(address_list),
             nonce=nonce,
             ciphertext=ciphertext,
             ttl_mode="persistent",
@@ -549,20 +560,34 @@ class VaultService:
             ok=True,
         )
 
-    def get_provider_key(self, provider_id: str) -> str | None:
+    def bound_provider_key(
+        self, provider_id: str
+    ) -> tuple[str, tuple[str, ...] | None] | None:
+        """Return ``(key, addresses)``; ``None`` addresses marks an unbound legacy row."""
         pid = _check_provider_id(provider_id)
         dek = self._require_dek()
         record = self._store.get_secret("provider", "system", pid)
         if record is None:
             return None
-        return decrypt_secret(
+        addresses = None if record.allowed_targets == ("*",) else record.allowed_targets
+        bound_to = (
+            "" if addresses is None
+            else json.dumps(list(addresses), ensure_ascii=False)
+        )
+        value = decrypt_secret(
             dek,
             record.nonce,
             record.ciphertext,
             scope="provider",
             owner_bot_id="system",
             key_id=pid,
+            bound_to=bound_to,
         )
+        return value, addresses
+
+    def get_provider_key(self, provider_id: str) -> str | None:
+        found = self.bound_provider_key(provider_id)
+        return found[0] if found is not None else None
 
     def delete_provider_key(self, provider_id: str) -> bool:
         pid = _check_provider_id(provider_id)

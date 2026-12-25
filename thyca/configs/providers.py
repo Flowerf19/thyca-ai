@@ -15,8 +15,8 @@ from .defaults import (
     PROVIDER_APIS,
     REASONING_EFFORTS,
 )
-from .errors import ConfigError
-from .secrets import _resolve_api_key
+from .errors import ConfigError, KeyAddressError
+from .secrets import _resolve_api_key, same_address
 from .validation import _integer, _text
 
 if TYPE_CHECKING:
@@ -27,6 +27,7 @@ def _provider_to_dict(entry: ProviderEntry) -> dict[str, Any]:
     """Wire form without secrets: keys live in secrets.db, never config.json."""
     data = asdict(entry)
     data.pop("apiKey", None)
+    data.pop("keyAddresses", None)
     return data
 
 
@@ -87,8 +88,17 @@ class _ApiKeyMixin:
 
     apiKey: str | None
     apiKeyEnv: str
+    baseUrl: str
+    keyAddresses: tuple[str, ...] | None
 
     def api_key(self) -> str:
+        """Resolve the key, refusing a stored key at an unbound address."""
+        if (
+            self.apiKey
+            and self.keyAddresses is not None
+            and not any(same_address(url, self.baseUrl) for url in self.keyAddresses)
+        ):
+            raise KeyAddressError()
         return _resolve_api_key(self.apiKey, self.apiKeyEnv)
 
 
@@ -99,6 +109,7 @@ class ProviderEntry(_ApiKeyMixin):
     baseUrl: str = DEFAULT_PROVIDER_BASE_URL
     apiKeyEnv: str = DEFAULT_PROVIDER_API_KEY_ENV
     apiKey: str | None = field(default=None, repr=False)
+    keyAddresses: tuple[str, ...] | None = field(default=None, repr=False, compare=False)
     reasoningEffort: str = DEFAULT_PROVIDER_REASONING_EFFORT
     api: str = DEFAULT_PROVIDER_API
 
@@ -120,6 +131,7 @@ class ProviderCfg(_ApiKeyMixin):
     baseUrl: str = DEFAULT_PROVIDER_BASE_URL
     apiKeyEnv: str = DEFAULT_PROVIDER_API_KEY_ENV
     apiKey: str | None = field(default=None, repr=False)
+    keyAddresses: tuple[str, ...] | None = field(default=None, repr=False, compare=False)
     reasoningEffort: str = DEFAULT_PROVIDER_REASONING_EFFORT
     api: str = DEFAULT_PROVIDER_API
     model: str = DEFAULT_PROVIDER_MODEL
@@ -170,6 +182,7 @@ def resolve(
         baseUrl=_base_url_for(entry.baseUrl, model_cfg),
         apiKeyEnv=entry.apiKeyEnv,
         apiKey=entry.apiKey,
+        keyAddresses=entry.keyAddresses,
         reasoningEffort=effort,
         api=entry.api,
         model=model_id,

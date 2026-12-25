@@ -29,8 +29,9 @@ from memory_world import (
 
 from thyca.memories import jobs
 from thyca.memories.habits import PROFILE_AUTO_END, PROFILE_AUTO_START
-from thyca.memories.profile import line_hash, profile_block_lines
+from thyca.memories.profile import line_hash, profile_block_lines, update_profile_block
 from thyca.memories.user_facts import Fact, merge_answer, read_user_notes
+from thyca.serve.memory import memory_endpoint
 
 OWN = "# User\n\nTên tôi là Minh.\n"
 
@@ -534,3 +535,104 @@ async def test_the_day_of_a_fact_is_the_day_of_the_user(tmp_path: Path, zone: st
         assert state["days"] == {line_hash("Dị ứng tôm"): today}
     finally:
         app.shutdown()
+
+
+async def reworded_note(tmp_path: Path, other_line: str | None = None,
+                        bot: str = "thyca") -> tuple[str, str]:
+    model = MergeModel(add_each)
+    if other_line is not None:
+        def two(facts: dict[str, str], present: dict[str, str]) -> dict:
+            key = next(iter(facts))
+            return {"add": [{"line": line, "from": [key], "replaces": []}
+                            for line in ("Dị ứng tôm", other_line)]}
+        model = MergeModel(two)
+    app = open_app(tmp_path, model)
+    try:
+        sid = await note(app._memory_facade, "Sức khỏe", "Dị ứng tôm", bot=bot)
+        await in_thread(sweep, app)
+    finally:
+        app.shutdown()
+    lines = ["Dị ứng hải sản nặng"] + ([other_line] if other_line else [])
+    profile(tmp_path, *lines)
+    return sid, "Dị ứng hải sản nặng"
+
+
+async def test_reworded_profile_line_is_reported_to_thyca_without_touching_it(tmp_path: Path) -> None:
+    sid, reworded = await reworded_note(tmp_path)
+    answer = await call(open_memory(tmp_path), "memory_forget", memory_id=sid, bot="thyca")
+    assert answer == (
+        "forgotten\n"
+        "a line that came from this note is no longer in the shared profile word for word: "
+        "it was reworded or taken out. Check whether one of these still says it:\n"
+        f"- {reworded}\n"
+        "If so, take it out with profile_update."
+    )
+    assert lines_of(tmp_path) == [reworded]
+
+
+async def test_reworded_profile_line_is_reported_to_another_bot_and_to_none(tmp_path: Path) -> None:
+    for bot in ("coder", None):
+        root = tmp_path / str(bot)
+        sid, reworded = await reworded_note(root, bot=bot or "thyca")
+        answer = await call(open_memory(root), "memory_forget", memory_id=sid, bot=bot)
+        assert answer == (
+            "forgotten\n"
+            "a line that came from this note is no longer in the shared profile word for word: "
+            "it was reworded or taken out. Check whether one of these still says it:\n"
+            f"- {reworded}\n"
+            "If so, tell the user; only Thyca can take it out."
+        )
+        assert lines_of(root) == [reworded]
+
+
+async def test_reworded_profile_line_is_returned_by_the_forget_api(tmp_path: Path) -> None:
+    sid, reworded = await reworded_note(tmp_path)
+    status, body = memory_endpoint(open_memory(tmp_path), "forget", {"memory_id": sid})
+    assert (status, body) == (200, {"ok": True, "profile_lines": [reworded]})
+    assert lines_of(tmp_path) == [reworded]
+
+
+async def test_untouched_profile_line_is_removed_with_the_old_answer(tmp_path: Path) -> None:
+    app = open_app(tmp_path, MergeModel(add_each))
+    try:
+        facade = app._memory_facade
+        first = await note(facade, "Sức khỏe", "Dị ứng tôm")
+        second = await note(facade, "Nhà", "Sống ở Huế")
+        await in_thread(sweep, app)
+        result = facade.forget(first)
+        assert result.cards == [] and result.profile_lines == []
+        assert await call(facade, "memory_forget", memory_id=second) == "forgotten"
+    finally:
+        app.shutdown()
+    assert lines_of(tmp_path) == []
+
+
+async def test_two_profile_lines_one_reworded_removes_the_other_and_lists_the_rest(tmp_path: Path) -> None:
+    sid, reworded = await reworded_note(tmp_path, other_line="Sống ở Hà Nội")
+    assert set(lines_of(tmp_path)) == {reworded, "Sống ở Hà Nội"}
+    answer = await call(open_memory(tmp_path), "memory_forget", memory_id=sid)
+    assert lines_of(tmp_path) == [reworded]
+    assert f"- {reworded}\nIf so, take it out with profile_update." in answer
+    assert "Sống ở Hà Nội" not in answer
+
+
+async def test_note_without_prof_keeps_the_old_answer(tmp_path: Path) -> None:
+    facade = open_memory(tmp_path)
+    plain = await note(facade, "Sức khỏe", "Hôm nay đau đầu", about_user=None)
+    assert await call(facade, "memory_forget", memory_id=plain) == "forgotten"
+    sid = await note(facade, "Nhà", "Sống ở Huế", about_user=None)
+    assert memory_endpoint(facade, "forget", {"memory_id": sid}) == (200, {"ok": True})
+
+
+async def test_profile_empty_after_the_line_was_taken_out_gives_no_hint(tmp_path: Path) -> None:
+    app = open_app(tmp_path, MergeModel(add_each))
+    try:
+        facade = app._memory_facade
+        sid = await note(facade, "Sức khỏe", "Dị ứng tôm")
+        await in_thread(sweep, app)
+        update_profile_block(facade.thyca_dir / "USER.md", [], lock_for=facade.writer.lock_for)
+        assert lines_of(tmp_path) == []
+        assert await call(facade, "memory_forget", memory_id=sid) == "forgotten"
+    finally:
+        app.shutdown()
+    assert lines_of(tmp_path) == []

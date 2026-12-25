@@ -11,6 +11,7 @@ import os
 import secrets as _secrets
 import sys
 import traceback
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -20,21 +21,26 @@ from thyca.configs import (
     DEFAULT_PROVIDER_API,
     PROVIDER_APIS,
     ConfigError,
+    KeyAddressError,
     _parse_dict,
     atomic_write_text,
+    bind_stored_keys,
     config_path,
     config_schema,
     load,
     merge_saved_keys,
     merge_saved_mcp_env,
+    moved_key_providers,
     resolve_model_base_url,
     same_address,
     save,
+    stored_env_moves,
     stored_key_moves,
 )
 from thyca.configs.coordination import CoordinationError, hold
 from thyca.serve.errors import _with_json
-from thyca.vault import VaultAuthError, VaultError, VaultLockedError
+from thyca.serve.secret_move import _key_may_move
+from thyca.vault import VaultCorruptError, VaultError, VaultLockedError
 from thyca.vault.handles import has_handles
 
 if TYPE_CHECKING:
@@ -81,7 +87,7 @@ def _parse_config_payload(payload: dict, cfg):
 def _load_config(config_file: Path | None, *, vault: VaultService | None = None):
     try:
         return load(config_file, vault=vault) if config_file else load(vault=vault)
-    except ConfigError:
+    except (ConfigError, VaultCorruptError):
         return None
 
 
@@ -144,6 +150,7 @@ def config_get(
                 "schema": config_schema(),
                 "values": _config_values(cfg),
                 "meta": meta,
+                "movedAddresses": moved_key_providers(cfg),
                 "revision": revision,
             })
     except (CoordinationError, VaultError) as exc:
@@ -319,27 +326,6 @@ def _check_model_removal(root: Path, removed: list[str]) -> tuple[int, dict] | N
     }
 
 
-def _key_may_move(handler, vault: VaultService | None, passphrase: object) -> bool:
-    """Whether a stored key may go to a new address; when not, the answer is already sent.
-
-    SECURITY: only the vault passphrase of this very request opens the way."""
-    if vault is None or passphrase in (None, ""):
-        handler._json(422, {
-            "code": "address_needs_passphrase",
-            "error": "địa chỉ khác địa chỉ đã lưu; nhập mật khẩu két để dùng key đang lưu, hoặc nhập lại API key",
-        })
-        return False
-    try:
-        vault.confirm_passphrase(passphrase, "move_provider_key")
-    except VaultAuthError as exc:
-        handler._json(401, {"code": exc.code, "error": "mật khẩu két không đúng"})
-        return False
-    except VaultError as exc:
-        handler._json(503, {"code": exc.code, "error": "vault unavailable"})
-        return False
-    return True
-
-
 def _apply_config_post(
     handler,
     config_file: Path | None,
@@ -347,6 +333,9 @@ def _apply_config_post(
     payload: dict,
     vault: VaultService | None = None,
 ) -> None:
+    if "providers" in payload and not isinstance(payload["providers"], dict):
+        handler._json(422, {"error": "providers must be an object"})
+        return
     if vault is not None and vault.is_locked():
         handler._json(423, {
             "code": "vault_locked",
@@ -378,8 +367,22 @@ def _apply_config_post(
     except ConfigError as exc:
         handler._json(422, {"error": str(exc)})
         return
-    if stored_key_moves(payload, cfg, updated) and not _key_may_move(handler, vault, passphrase):
-        return
+    updated = bind_stored_keys(payload, cfg, updated)
+    key_moves = stored_key_moves(updated)
+    mcp_moves = stored_env_moves(payload.get("mcpServers"), cfg.mcpServers)
+    if key_moves or mcp_moves:
+        if not _key_may_move(
+            handler, vault, passphrase, mcp_only=mcp_moves and not key_moves
+        ):
+            return
+        if key_moves:
+            updated = replace(
+                updated,
+                providers={
+                    pid: replace(entry, keyAddresses=None)
+                    for pid, entry in updated.providers.items()
+                },
+            )
     removed = [name for name in cfg.models if name not in updated.models]
     if removed:
         verdict = _check_model_removal(root, removed)
@@ -484,12 +487,19 @@ def onboarding_verify(
                 handler._json(404, {"error": "provider not found"})
                 return
             try:
-                api_key = entry.api_key()
+                api_key = replace(entry, keyAddresses=None).api_key()
             except ConfigError:
                 handler._json(422, {"error": "chưa có API key"})
                 return
-            if same_address(base_url, entry.baseUrl):
-                base_url = entry.baseUrl
+            allowed = (
+                entry.keyAddresses if entry.keyAddresses is not None else (entry.baseUrl,)
+            )
+            matched = next(
+                (address for address in allowed if same_address(base_url, address)),
+                None,
+            )
+            if matched is not None:
+                base_url = matched
             elif not _key_may_move(handler, vault, payload.get("passphrase")):
                 return
             resolved_api = resolved_api or entry.api
@@ -540,7 +550,10 @@ def providers_test(
         model = model.strip()
         base_url = resolve_model_base_url(entry.baseUrl, cfg.models.get(model))
         try:
-            key = entry.api_key()
+            key = replace(entry, baseUrl=base_url).api_key()
+        except KeyAddressError as exc:
+            handler._json(422, {"code": "address_needs_passphrase", "error": str(exc)})
+            return
         except ConfigError:
             print(
                 f"provider test provider={provider_id} model={model} "

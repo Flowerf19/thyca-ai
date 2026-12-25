@@ -76,17 +76,19 @@ class Config:
             and registered.provider in self.providers
         ):
             return registered.provider
-        return self.defaultProvider
+        if self.defaultProvider in self.providers:
+            return self.defaultProvider
+        if self.providers:
+            return next(iter(self.providers))
+        return ""
 
     def effective_provider_for(self, model_id: str) -> ProviderCfg:
         """Resolved connection for one model: its provider's URL/key plus model overrides."""
         entry = self.providers.get(self.provider_id_for(model_id))
         if entry is None:
-            if not self.providers:
-                raise ConfigError(
-                    f"chưa cấu hình provider cho model {model_id!r}"
-                )
-            entry = next(iter(self.providers.values()))
+            raise ConfigError(
+                f"chưa cấu hình provider cho model {model_id!r}"
+            )
         return resolve(entry, model_id, self.models.get(model_id))
 
     def effective_provider(self) -> ProviderCfg:

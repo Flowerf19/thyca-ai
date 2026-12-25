@@ -5,7 +5,7 @@ Read the project guidance in this order before planning, editing, or reviewing:
 1. `FEATURE_MAP.md` — feature IDs, entrypoints/routes/CLI, owning modules, invariants, and verification flows.
 2. `PROJECT_CONTEXT.md` — current runtime state at HEAD, canonical storage, data-safety constraints, and open gaps.
 3. `AGENT_RULES.md` — project-specific release status, CHANGELOG rules, architectural boundaries, and accepted WebUI decisions.
-4. Relevant decisions under `decisions/`; read `decisions/2026-08-15-l2-hybrid-v1.md` and `decisions/2026-12-25-memory-rules.md` before changing memory contracts.
+4. Relevant decisions under `decisions/`; read `decisions/2026-08-15-l2-hybrid-v1.md` and `decisions/2026-12-25-memory-rules.md` before changing memory contracts, and `decisions/2026-12-25-key-address.md` before changing where a stored secret may go.
 5. Archived plans live under `plans/done/`. Do not treat archived plans as current guidance; live code, tests, `FEATURE_MAP.md`, and `PROJECT_CONTEXT.md` are the source of truth.
 
 ## Current Package Snapshot

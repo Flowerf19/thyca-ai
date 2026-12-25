@@ -496,3 +496,78 @@ def test_x22_scheme_check_stays_first() -> None:
         _request_json("ftp://x", "/models", "k", body=None, timeout=1.0, model="  ")
     with pytest.raises(ProviderProbeError, match="cần model để test"):
         _request_json("https://x", "/models", "k", body=None, timeout=1.0, model="  ")
+
+
+@pytest.mark.parametrize("code", [301, 302, 303, 307, 308])
+def test_probe_refuses_redirects_and_never_forwards_key(code: int) -> None:
+    seen: list[tuple[str, str | None]] = []
+
+    class Target(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            seen.append((self.path, self.headers.get("Authorization")))
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    target = ThreadingHTTPServer(("127.0.0.1", 0), Target)
+    target_thread = threading.Thread(target=target.serve_forever, daemon=True)
+    target_thread.start()
+    target_url = f"http://127.0.0.1:{target.server_address[1]}"
+
+    class Source(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(code)
+            self.send_header("Location", f"{target_url}/stolen")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    source = ThreadingHTTPServer(("127.0.0.1", 0), Source)
+    source_thread = threading.Thread(target=source.serve_forever, daemon=True)
+    source_thread.start()
+    source_url = f"http://127.0.0.1:{source.server_address[1]}"
+
+    try:
+        with pytest.raises(ProviderProbeError) as excinfo:
+            validate_provider(source_url, "sk-secret")
+        assert str(excinfo.value) == (
+            "nhà cung cấp chuyển hướng sang địa chỉ khác; hãy nhập thẳng địa chỉ cuối"
+        )
+        assert seen == []
+
+        class SameHostRedirect(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                if self.path == "/v1/models":
+                    self.send_response(code)
+                    self.send_header("Location", "/models")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                seen.append((self.path, self.headers.get("Authorization")))
+                self.send_response(200)
+                self.send_header("Content-Length", "15")
+                self.end_headers()
+                self.wfile.write(b'{"data": []}  ')
+
+            def log_message(self, format: str, *args: object) -> None:
+                return
+
+        same = ThreadingHTTPServer(("127.0.0.1", 0), SameHostRedirect)
+        same_thread = threading.Thread(target=same.serve_forever, daemon=True)
+        same_thread.start()
+        try:
+            same_url = f"http://127.0.0.1:{same.server_address[1]}/v1"
+            with pytest.raises(ProviderProbeError) as same_exc:
+                validate_provider(same_url, "sk-secret")
+            assert str(same_exc.value) == str(excinfo.value)
+            assert seen == []
+        finally:
+            _stop(same, same_thread)
+    finally:
+        _stop(source, source_thread)
+        _stop(target, target_thread)

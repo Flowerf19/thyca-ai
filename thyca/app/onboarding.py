@@ -13,7 +13,7 @@ import time
 from dataclasses import replace as _replace
 from http.client import InvalidURL
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import httpx
 
@@ -29,6 +29,17 @@ _PROBE_TIMEOUT_S = 10.0
 _TEST_TIMEOUT_S = 20.0
 _TEST_MESSAGE = "ping"
 _HTTP_STATUS_RE = re.compile(r"provider HTTP (\d+)")
+
+
+class _NoRedirectHandler(HTTPRedirectHandler):
+    """Refuse redirects so the provider key is never forwarded elsewhere."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_opener = build_opener(_NoRedirectHandler)
+urlopen = _opener.open
 
 
 def _is_timeout_reason(reason: object) -> bool:
@@ -62,6 +73,10 @@ def _map_network_error(exc: Exception, timeout: float, *, model: str | None = No
     if isinstance(exc, (InvalidURL, TypeError, UnicodeError, ValueError)):
         return ProviderProbeError("baseUrl không hợp lệ")
     if isinstance(exc, HTTPError):
+        if 300 <= exc.code < 400:
+            return ProviderProbeError(
+                "nhà cung cấp chuyển hướng sang địa chỉ khác; hãy nhập thẳng địa chỉ cuối"
+            )
         if exc.code in (401, 403):
             return ProviderProbeError(f"API key bị từ chối (HTTP {exc.code})")
         if exc.code == 404 and model is not None:

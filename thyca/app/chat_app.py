@@ -69,7 +69,7 @@ from thyca.bots.room_context import room_delta
 from thyca.bots.runtime import BotRuntime, filtered_tool_schemas
 from thyca.bots.settings import SettingsError
 from thyca.bots.status import AgentStatusTracker, workspace_status
-from thyca.configs import Config, ConfigError, McpServerCfg, load
+from thyca.configs import Config, ConfigError, KeyAddressError, McpServerCfg, load
 from thyca.configs.coordination import CoordinationError, hold
 from thyca.conversations.runtime import ConversationManager, ConversationRuntime
 from thyca.conversations.runtime.models import is_blank
@@ -1012,14 +1012,18 @@ class ChatApp:
             "action": resolved.action,
         }
 
-    def update_bot_mcp(self, bot_id: str, payload: dict) -> dict:
+    def update_bot_mcp(
+        self, bot_id: str, payload: dict, *, allow_secret_move: bool = False
+    ) -> dict:
         """Replace one bot's ``bots/<bot_id>/mcp.json`` and converge its MCP processes."""
         with self._mcp_op_lock:
             self._bots.require(bot_id)
             if not isinstance(payload, dict) or "mcpServers" not in payload:
                 raise BotMcpError("payload must include mcpServers")
             existing = read_bot_mcp(self._root, bot_id)
-            parsed = parse_bot_mcp_payload(payload["mcpServers"], existing)
+            parsed = parse_bot_mcp_payload(
+                payload["mcpServers"], existing, allow_secret_move=allow_secret_move
+            )
             saved = write_bot_mcp(self._root, bot_id, parsed)
         self.sync_bot_mcp()
         return {
@@ -1286,8 +1290,34 @@ class ChatApp:
             store=self._conversations.store,
         )
         conversations.load(conversation_id)
-        if retry and not conversations.truncate_to_last_user(actor=bot_id):
+        room_row_exists = retry and conversations.truncate_to_last_user(actor=bot_id)
+        if retry and not room_row_exists:
             raise InvalidTurnOption("no user")
+        prior = list(conversations.current.messages)
+        asked = None
+        asked_index = None
+        log_has_question = False
+        if retry:
+            asked_index = next(
+                (
+                    index for index in range(len(prior) - 1, -1, -1)
+                    if prior[index].role == "user"
+                ),
+                None,
+            )
+            if asked_index is not None:
+                asked = prior[asked_index]
+                log_has_question = self._runtime.has_question(
+                    bot_id, conversation_id, asked
+                )
+        new_turn = not retry or (
+            room_row_exists and asked is not None and not log_has_question
+        )
+        runtime_text = (
+            asked.content
+            if (retry and new_turn and asked is not None)
+            else text
+        )
         provider = resolve_bot_provider(turn_cfg, card, effort_override=effort)
         connect = self._injected_connect or ConnectFactory.create(
             provider.api, provider
@@ -1296,7 +1326,7 @@ class ChatApp:
         room_context, room_cursor, room_after = "", None, None
         current_msg = None
         is_dm = self._room_dm_owner(conversation_id) is not None
-        if not retry:
+        if new_turn and not room_row_exists:
 
             _ev = current_channel_event()
             _row_meta = None
@@ -1316,14 +1346,23 @@ class ChatApp:
         if not is_dm:
             try:
 
-                prior = list(conversations.current.messages)
+                if new_turn and retry and asked_index is not None:
+                    delta_prior = prior[:asked_index]
+                    current_row = asked
+                else:
+                    delta_prior = prior
+                    current_row = current_msg
                 room_context, room_cursor = self._room_delta_for(
-                    bot_id, conversation_id, prior)
-                if current_msg is not None and text.strip():
+                    bot_id, conversation_id, delta_prior)
+                if (
+                    current_row is not None
+                    and current_row.content
+                    and current_row.content.strip()
+                ):
                     room_after = (
-                        len(_prm(prior, bot_id)) + 1,
-                        _fp({"ts": current_msg.ts, "speaker": "user",
-                             "content": text}),
+                        len(_prm(delta_prior, bot_id)) + 1,
+                        _fp({"ts": current_row.ts, "speaker": "user",
+                             "content": current_row.content}),
                     )
                 else:
                     room_after = room_cursor
@@ -1344,7 +1383,7 @@ class ChatApp:
             )
             trace_id = new_trace_id()
             span_id = new_span_id()
-            if not retry:
+            if new_turn and not room_row_exists:
                 early_room = ConversationManager(
                     limits=turn_cfg.effective_limits(),
                     timezone_name=turn_cfg.timeline.timezone,
@@ -1364,7 +1403,7 @@ class ChatApp:
                     scope=scope,
                     card=card,
                     room_id=conversation_id,
-                    text=text,
+                    text=runtime_text,
                     turn_cfg=operation_cfg,
                     event_sink=event_sink,
                     trace_id=trace_id,
@@ -1372,13 +1411,20 @@ class ChatApp:
                     room_text=room_context,
                     room_cursor_after=room_after,
                     workspace_claimed=True,
-                    retry=retry,
+                    retry=retry and not new_turn,
                     model_override=model_override,
                     effort=effort,
                     diagnostic_sink=diagnostic_sink,
                 )
                 reply = result.reply
             except asyncio.CancelledError:
+                raise
+            except KeyAddressError as exc:
+                try:
+                    conversations.load(conversation_id)
+                    conversations.mark_turn_error("key_address_changed", str(exc), actor=bot_id)
+                except Exception:
+                    pass
                 raise
             except LLMError as exc:
                 try:

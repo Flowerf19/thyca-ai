@@ -14,7 +14,12 @@ from dataclasses import asdict
 from pathlib import Path
 
 from thyca.bots.settings import _check_bot_id, _real_bot_dir
-from thyca.configs import ConfigError, McpServerCfg, atomic_write_text
+from thyca.configs import (
+    ConfigError,
+    McpServerCfg,
+    atomic_write_text,
+    stored_env_moves,
+)
 from thyca.vault import has_handles
 
 MCP_FILENAME = "mcp.json"
@@ -24,6 +29,10 @@ _ALLOWED_SERVER_KEYS = frozenset({"command", "args", "env"})
 
 class BotMcpError(RuntimeError):
     """Per-bot MCP configuration could not be validated, read, or written."""
+
+
+class BotMcpSecretMoveError(BotMcpError):
+    """Stored plain env values would move to a changed command or args."""
 
 
 def mcp_path(root: Path, bot_id: str) -> Path:
@@ -109,7 +118,10 @@ def write_bot_mcp(
 
 
 def parse_bot_mcp_payload(
-    raw_servers: object, existing: dict[str, McpServerCfg]
+    raw_servers: object,
+    existing: dict[str, McpServerCfg],
+    *,
+    allow_secret_move: bool = False,
 ) -> dict[str, McpServerCfg]:
     """Parse an API ``mcpServers`` dict while preserving masked non-handle env values."""
     if not isinstance(raw_servers, dict):
@@ -129,7 +141,10 @@ def parse_bot_mcp_payload(
                     next_env[k] = prev.env[k]
             item["env"] = next_env
         merged[name] = item
-    return _parse_servers(merged)
+    parsed = _parse_servers(merged)
+    if not allow_secret_move and stored_env_moves(raw_servers, existing):
+        raise BotMcpSecretMoveError("stored MCP env values need the vault passphrase")
+    return parsed
 
 
 def bot_mcp_to_public_dict(servers: dict[str, McpServerCfg]) -> dict[str, dict[str, object]]:

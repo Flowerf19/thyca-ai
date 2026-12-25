@@ -12,12 +12,14 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
+from test_serve_config import _call, _start, _stop
 
 import thyca
 import thyca.configs as cfgmod
 from thyca.configs import (
     Config,
     ConfigError,
+    KeyAddressError,
     LimitsCfg,
     McpServerCfg,
     ModelCfg,
@@ -32,11 +34,13 @@ from thyca.configs import (
     resolve_model_base_url,
     save,
     store,
+    stored_env_moves,
 )
 from thyca.configs.defaults import DEFAULT_MODEL_MAX_TOKENS, LIMIT_RANGES
 from thyca.configs.store import _atomic_write_json, atomic_write_text
 from thyca.configs.validation import _optional_int
 from thyca.vault import DEFAULT_PASSPHRASE, VaultLockedError, VaultService
+from thyca.vault.crypto import encrypt_secret
 
 
 def test_default_config_valid(tmp_path: Path) -> None:
@@ -627,7 +631,7 @@ def test_vault_key_wins_over_inline_key(tmp_path: Path) -> None:
 
     vault = VaultService(tmp_path, kdf_params={"n": 1024, "r": 8, "p": 1, "dklen": 32})
     vault.unlock(DEFAULT_PASSPHRASE)
-    vault.put_provider_key("default", "sk-vault")
+    vault.put_provider_key("default", "sk-vault", addresses=("https://a.example/v1",))
     p = tmp_path / "config.json"
     p.write_text(
         json.dumps(
@@ -1137,3 +1141,309 @@ def test_save_with_locked_vault_fails_closed_even_without_secret_changes(tmp_pat
     with pytest.raises(VaultLockedError):
         save(updated, cfg_path, vault=vault)
     assert cfg_path.read_text(encoding="utf-8") == before
+
+
+def test_stored_env_moves_rule_and_wrong_types() -> None:
+    saved = {
+        "srv": McpServerCfg(command="python3", args=["-m", "srv"], env={"TOKEN": "plain", "REF": "{{key:k}}"}),
+        "plain_only": McpServerCfg(command="python3", env={"A": "b"}),
+    }
+    base = {"command": "python3", "args": ["-m", "srv"], "env": {"TOKEN": "", "REF": "{{key:k}}"}}
+    assert stored_env_moves({"srv": base}, saved) is False
+    assert stored_env_moves({"srv": {**base, "command": "other"}}, saved) is True
+    assert stored_env_moves({"srv": {**base, "args": ["-m", "other"]}}, saved) is True
+    assert stored_env_moves({"srv": {"command": "python3", "env": {"TOKEN": ""}}}, saved) is True
+    assert stored_env_moves({"plain_only": {"command": "python3", "env": {"A": ""}}}, saved) is False
+    assert stored_env_moves({"srv": {**base, "env": {"TOKEN": "typed"}}}, saved) is False
+    assert stored_env_moves({"srv": {**base, "command": "other", "env": {"REF": ""}}}, saved) is False
+    assert stored_env_moves({"new": {**base, "command": "other"}}, saved) is False
+
+    for bad in (None, [], "x", 1, {"srv": None}, {"srv": []}, {"srv": {"env": []}}):
+        assert stored_env_moves(bad, saved) is False
+    assert stored_env_moves({"srv": {**base, "command": ["python3"]}}, saved) is True
+    assert stored_env_moves({"srv": {**base, "args": "bad"}}, saved) is True
+
+
+def test_config_post_mcp_secret_move_needs_vault_password(tmp_path: Path) -> None:
+    httpd, thread = _start(tmp_path)
+    try:
+        values = _call(httpd, "/api/config")[1]["values"]
+        values["mcpServers"] = {
+            "echo": {
+                "command": "python3",
+                "args": ["-m", "echo"],
+                "env": {"TOKEN": "plain-mcp-secret", "REF": "{{key:tok}}"},
+            }
+        }
+        assert _call(httpd, "/api/config", method="POST", data=values)[0] == 200
+        config_path = tmp_path / "config.json"
+        stored_before = config_path.read_bytes()
+
+        masked = _call(httpd, "/api/config")[1]["values"]
+        assert masked["mcpServers"]["echo"]["env"]["TOKEN"] == ""
+        moved_args = {
+            **masked,
+            "mcpServers": {
+                "echo": {
+                    "command": "python3",
+                    "args": ["-m", "other"],
+                    "env": {"TOKEN": "", "REF": "{{key:tok}}"},
+                }
+            },
+        }
+        status, body = _call(httpd, "/api/config", method="POST", data=moved_args)
+        assert status == 422
+        assert body == {
+            "code": "command_needs_passphrase",
+            "error": "lệnh chạy đã khác lệnh đã lưu; nhập mật khẩu két để dùng bí mật đang lưu, hoặc nhập lại giá trị",
+        }
+        assert config_path.read_bytes() == stored_before
+
+        wrong = {**moved_args, "passphrase": "wrong-password"}
+        status, body = _call(httpd, "/api/config", method="POST", data=wrong)
+        assert (status, body["code"]) == (401, "vault_auth_failed")
+        assert config_path.read_bytes() == stored_before
+
+        moved_cmd = {
+            **moved_args,
+            "mcpServers": {
+                "echo": {
+                    "command": "other-cmd",
+                    "args": ["-m", "echo"],
+                    "env": {"TOKEN": "", "REF": "{{key:tok}}"},
+                }
+            },
+        }
+        assert _call(httpd, "/api/config", method="POST", data=moved_cmd)[0] == 422
+        bad_type = {
+            **moved_cmd,
+            "mcpServers": {"echo": {"command": ["other"], "env": {"TOKEN": ""}}},
+        }
+        status, body = _call(httpd, "/api/config", method="POST", data=bad_type)
+        assert status == 422
+        assert body.get("code") != "command_needs_passphrase"
+
+        ok = {**moved_cmd, "passphrase": "thyca"}
+        assert _call(httpd, "/api/config", method="POST", data=ok)[0] == 200
+        raw_text = config_path.read_text(encoding="utf-8")
+        assert "plain-mcp-secret" in raw_text and "other-cmd" in raw_text
+        assert "thyca" not in json.dumps(json.loads(raw_text)["mcpServers"])
+
+        unchanged = _call(httpd, "/api/config")[1]["values"]
+        assert _call(httpd, "/api/config", method="POST", data=unchanged)[0] == 200
+        typed = {
+            **unchanged,
+            "mcpServers": {
+                "echo": {
+                    "command": "third-cmd",
+                    "args": [],
+                    "env": {"TOKEN": "typed-secret", "REF": "{{key:tok}}"},
+                }
+            },
+        }
+        assert _call(httpd, "/api/config", method="POST", data=typed)[0] == 200
+        assert "typed-secret" in config_path.read_text(encoding="utf-8")
+    finally:
+        _stop(httpd, thread)
+
+
+def test_config_post_both_key_and_mcp_move_answer_address_needs_passphrase(tmp_path: Path) -> None:
+    httpd, thread = _start(tmp_path)
+    try:
+        values = _call(httpd, "/api/config")[1]["values"]
+        pid = "default"
+        values["defaultProvider"] = "default"
+        values["defaultModel"] = "m-1"
+        values["models"] = {
+            "m-1": {"provider": "default", "input": 0, "cache": 0, "output": 0}
+        }
+        values["providers"] = {
+            pid: {
+                "api": "openai_chat",
+                "baseUrl": "https://home.example/v1",
+                "apiKey": "sk-bound-key",
+                "apiKeyEnv": "THYCA_NO_SUCH_KEY",
+            }
+        }
+        values["mcpServers"] = {
+            "echo": {"command": "python3", "args": [], "env": {"TOKEN": "raw-mcp-secret"}}
+        }
+        assert _call(httpd, "/api/config", method="POST", data=values)[0] == 200
+
+        masked = _call(httpd, "/api/config")[1]["values"]
+        masked["providers"][pid]["baseUrl"] = "https://away.example/v1"
+        masked["mcpServers"]["echo"]["command"] = "other-cmd"
+        status, body = _call(httpd, "/api/config", method="POST", data=masked)
+        assert (status, body["code"]) == (422, "address_needs_passphrase")
+
+        masked["passphrase"] = "thyca"
+        assert _call(httpd, "/api/config", method="POST", data=masked)[0] == 200
+        saved = json.loads((tmp_path / "config.json").read_text(encoding="utf-8"))
+        assert saved["mcpServers"]["echo"]["env"]["TOKEN"] == "raw-mcp-secret"
+    finally:
+        _stop(httpd, thread)
+
+
+KEY_MSG = (
+    "Địa chỉ của nhà cung cấp đã khác lúc lưu key. Mở menu, vào Provider, "
+    "nhập mật khẩu két hoặc nhập lại API key"
+)
+
+
+def _bound_vault(tmp_path: Path) -> VaultService:
+    vault = VaultService(
+        tmp_path, kdf_params={"n": 1024, "r": 8, "p": 1, "dklen": 32}
+    )
+    vault.unlock(DEFAULT_PASSPHRASE)
+    return vault
+
+
+def _put_unbound_row(vault: VaultService, pid: str, key: str) -> None:
+    dek = vault._require_dek()
+    nonce, ct = encrypt_secret(
+        dek, key, scope="provider", owner_bot_id="system", key_id=pid
+    )
+    vault._store.upsert_secret(
+        scope="provider",
+        owner_bot_id="system",
+        key_id=pid,
+        label=f"Provider {pid}",
+        allowed_targets=("*",),
+        nonce=nonce,
+        ciphertext=ct,
+        ttl_mode="persistent",
+        ttl_seconds=None,
+        expires_at=None,
+    )
+
+
+def test_legacy_wildcard_key_binds_once_on_first_load_then_refuses_edit(tmp_path: Path) -> None:
+    vault = _bound_vault(tmp_path)
+    _put_unbound_row(vault, "p1", "sk-one")
+    _put_unbound_row(vault, "gone", "sk-gone")
+    p = tmp_path / "config.json"
+    save(
+        Config(
+            providers={"p1": ProviderEntry(baseUrl="https://a.example/v1")},
+            defaultProvider="p1",
+            defaultModel="m",
+        ),
+        p,
+    )
+    first = load(p, vault=vault)
+    assert first.providers["p1"].apiKey == "sk-one"
+    assert first.providers["p1"].keyAddresses == ("https://a.example/v1",)
+    assert vault.bound_provider_key("p1") == ("sk-one", ("https://a.example/v1",))
+    assert vault.bound_provider_key("gone") == ("sk-gone", ())
+
+    raw = json.loads(p.read_text(encoding="utf-8"))
+    raw["providers"]["p1"]["baseUrl"] = "https://evil.example/v1"
+    p.write_text(json.dumps(raw), encoding="utf-8")
+
+    second = load(p, vault=vault)
+    assert second.providers["p1"].keyAddresses == ("https://a.example/v1",)
+    with pytest.raises(KeyAddressError, match=re.escape(KEY_MSG)):
+        second.providers["p1"].api_key()
+    with pytest.raises(KeyAddressError):
+        second.effective_provider_for("m").api_key()
+    assert vault.bound_provider_key("p1") == ("sk-one", ("https://a.example/v1",))
+
+
+def test_save_without_password_raises_and_leaves_config_and_vault_unchanged(tmp_path: Path) -> None:
+    vault = _bound_vault(tmp_path)
+    p = tmp_path / "config.json"
+    save(
+        Config(
+            providers={"p1": ProviderEntry(baseUrl="https://a.example/v1", apiKey="sk-one")},
+            defaultProvider="p1",
+            defaultModel="m",
+        ),
+        p,
+        vault=vault,
+    )
+    loaded = load(p, vault=vault)
+    moved = replace(
+        loaded,
+        providers={"p1": replace(loaded.providers["p1"], baseUrl="https://b.example/v1")},
+    )
+    before_file = p.read_bytes()
+    before_key = vault.bound_provider_key("p1")
+    with pytest.raises(KeyAddressError, match=re.escape(KEY_MSG)):
+        save(moved, p, vault=vault)
+    assert p.read_bytes() == before_file
+    assert vault.bound_provider_key("p1") == before_key
+    again = load(p, vault=vault).providers["p1"]
+    assert again.baseUrl == "https://a.example/v1"
+    assert again.api_key() == "sk-one"
+
+
+def test_key_addresses_check_empty_tuple_and_api_key_only() -> None:
+    bound = ProviderEntry(
+        baseUrl="https://a.example/v1",
+        apiKey="sk-one",
+        keyAddresses=("https://a.example/v1/",),
+    )
+    assert bound.api_key() == "sk-one"
+    none_allowed = replace(bound, keyAddresses=())
+    with pytest.raises(KeyAddressError, match=re.escape(KEY_MSG)):
+        none_allowed.api_key()
+    env_key = ProviderEntry(
+        baseUrl="https://other.example/v1",
+        apiKey=None,
+        keyAddresses=("https://a.example/v1",),
+    )
+    with pytest.raises(ConfigError, match="not set"):
+        env_key.api_key()
+
+
+def test_empty_default_provider_falls_back_to_first_provider_everywhere(tmp_path: Path) -> None:
+    cfg = Config(
+        providers={
+            "first": ProviderEntry(baseUrl="https://one.example/v1", apiKey="sk-1"),
+            "second": ProviderEntry(baseUrl="https://two.example/v1", apiKey="sk-2"),
+        },
+        defaultProvider="",
+        defaultModel="m",
+        models={"m": ModelCfg(baseUrl="https://model.example/v1")},
+    )
+    assert cfg.provider_id_for("m") == "first"
+    assert cfg.provider_id_for("unregistered") == "first"
+    assert cfg.effective_provider_for("m").baseUrl == "https://model.example/v1"
+    bound_first = replace(
+        cfg.providers["first"], keyAddresses=("https://one.example/v1",)
+    )
+    moved_cfg = replace(cfg, providers={"first": bound_first})
+    assert store.stored_key_moves(moved_cfg) is True
+    vault = _bound_vault(tmp_path)
+    save(cfg, tmp_path / "config.json", vault=vault)
+    assert vault.bound_provider_key("first") == (
+        "sk-1", ("https://one.example/v1", "https://model.example/v1")
+    )
+
+    unknown_default = replace(cfg, defaultProvider="missing")
+    assert unknown_default.provider_id_for("unregistered") == "first"
+    empty = Config(providers={}, defaultProvider="")
+    assert empty.provider_id_for("m") == ""
+    with pytest.raises(ConfigError, match="chưa cấu hình provider"):
+        empty.effective_provider_for("m")
+
+
+def test_key_addresses_never_written_or_read_as_config_key(tmp_path: Path) -> None:
+    vault = _bound_vault(tmp_path)
+    p = tmp_path / "config.json"
+    cfg = Config(
+        providers={"p1": ProviderEntry(baseUrl="https://a.example/v1", apiKey="sk-one")},
+        defaultProvider="p1",
+        defaultModel="m",
+    )
+    save(cfg, p, vault=vault)
+    assert "keyAddresses" not in p.read_text(encoding="utf-8")
+    raw = json.loads(p.read_text(encoding="utf-8"))
+    raw["providers"]["p1"]["keyAddresses"] = ["https://evil.example/v1"]
+    p.write_text(json.dumps(raw), encoding="utf-8")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        loaded = load(p)
+    assert loaded.providers["p1"].keyAddresses is None
+    parsed = _parse_dict({"providers": {"p1": {"keyAddresses": ["x"]}}})
+    assert parsed.providers["p1"].keyAddresses is None

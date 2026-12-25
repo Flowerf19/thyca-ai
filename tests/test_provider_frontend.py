@@ -1064,6 +1064,56 @@ def test_a_saved_key_goes_to_a_new_address_only_with_the_vault_password(node: st
     assert "passphrase" not in out["verify"][1] and out["verify"][1]["apiKey"] == "mock-new"
 
 
+def test_an_address_changed_outside_the_page_asks_for_the_vault_password(node: str) -> None:
+    out = _run(
+        node,
+        f"""
+        {_mock_fetch(_config() | {"movedAddresses": ["alpha"]}, models=["owned-alpha"])}
+        await __controller.ready; await tick(10);
+        const type = (id, value) => {{ $(id).value = value; $(id).dispatchEvent(new Event('input')); }};
+        fillConnection('beta'); renderAll();
+        const elsewhere = [!$('#pv-pass-field').hidden, askPassphrase().fieldId, askPassphrase().message];
+        fillConnection('alpha'); renderAll();
+        const shown = [!$('#pv-pass-field').hidden, $('#editor-status').textContent, $('#save-use').disabled];
+        type('#pv-pass', 'mock-pass');
+        syncDirtyStatus(); const ready = $('#save-use').disabled;
+        serverConfig = {{...serverConfig, movedAddresses: []}};
+        const saved = await submitEditor(null);
+        return {{elsewhere, shown, ready, saved, posts: configPosts.map(post => post.passphrase ?? null),
+                 after: [!$('#pv-pass-field').hidden, $('#pv-pass').value, $('#save-use').disabled]}};
+    """,
+        via="provider",
+    )
+    assert out["elsewhere"][:2] == [False, "#connection-tabs"] and "alpha" in out["elsewhere"][2]
+    assert out["shown"][0] is True and "alpha" in out["shown"][1] and out["shown"][2] is True
+    assert out["ready"] is False and out["saved"] is True and out["posts"] == ["mock-pass"]
+    assert out["after"] == [False, "", True]
+
+
+def test_a_refusal_of_the_server_opens_the_password_field(node: str) -> None:
+    out = _run(
+        node,
+        f"""
+        {_mock_fetch(_config(), models=["owned-alpha"])}
+        await __controller.ready; await tick(10);
+        const open = window.fetch;
+        window.fetch = globalThis.fetch = async (url, opts = {{}}) => {{
+            if (opts.method !== 'POST') return open(url, opts);
+            const data = {{code: 'address_needs_passphrase', error: 'x'}};
+            return {{ok: false, status: 422, json: async () => data, text: async () => JSON.stringify(data)}};
+        }};
+        fillConnection('alpha'); renderAll(); chooseModel('owned-alpha');
+        state.movedAddresses = ['alpha'];
+        $('#m-context').value = '64000'; syncDirtyStatus();
+        const saved = await submitEditor(null);
+        return {{saved, field: !$('#pv-pass-field').hidden, text: $('#editor-status').textContent, invalid: $('#pv-pass').getAttribute('aria-invalid')}};
+    """,
+        via="provider",
+    )
+    assert out["saved"] is False and out["field"] is True and out["invalid"] == "true"
+    assert "alpha" in out["text"] and "mật khẩu két" in out["text"]
+
+
 def test_post_failure_preserves_draft_and_post_success_refresh_failure_is_committed(
     node: str,
 ) -> None:

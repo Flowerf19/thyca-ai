@@ -413,7 +413,9 @@ def make_handler(
                 if vault_svc is None:
                     self._json(503, {"error": "vault unavailable"})
                     return
-                vault_api.bot_mcp_post(self, vault_svc.root, chat, match.group(1))
+                vault_api.bot_mcp_post(
+                    self, vault_svc.root, chat, match.group(1), vault=vault_svc
+                )
                 return
             match = _DM_TURN_RE.fullmatch(path)
             if match:

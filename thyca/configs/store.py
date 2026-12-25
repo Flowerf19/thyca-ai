@@ -16,10 +16,10 @@ from filelock import Timeout as FileLockTimeout
 
 from thyca.vault import VaultLockedError, VaultService
 
-from .errors import ConfigError
+from .errors import ConfigError, KeyAddressError
 from .parsing import _parse_dict, _unknown_keys
 from .root import Config
-from .secrets import merge_vault_keys
+from .secrets import _addresses, merge_vault_keys, stored_key_moves
 from .timeline import TimelineCfg, _system_timezone
 
 GUIDE_NAME = "read_before_config.md"
@@ -138,6 +138,8 @@ def save(
         raise TypeError(f"save() got unexpected keyword arguments: {', '.join(kwargs)}")
     if config is None:
         raise TypeError("save() missing required argument: 'config'")
+    if stored_key_moves(config):
+        raise KeyAddressError()
     target = path or config_path()
     temporary = _tmp_path(target)
     lock_path = _lock_path(target)
@@ -153,8 +155,19 @@ def save(
                     raise VaultLockedError("vault is locked; unlock before saving config")
                 existing_ids = set(vault.provider_key_presence())
                 for pid, entry in config.providers.items():
-                    if entry.apiKey and vault.get_provider_key(pid) != entry.apiKey:
-                        vault.put_provider_key(pid, entry.apiKey)
+                    if not entry.apiKey:
+                        continue
+                    desired = _addresses(config, pid)
+                    current = vault.bound_provider_key(pid)
+                    if (
+                        current is None
+                        or current[0] != entry.apiKey
+                        or current[1] is None
+                        or set(current[1]) != set(desired)
+                    ):
+                        vault.put_provider_key(
+                            pid, entry.apiKey, addresses=desired
+                        )
                 for removed_pid in existing_ids - set(config.providers):
                     vault.delete_provider_key(removed_pid)
             _atomic_write_json(target, config.to_dict())

@@ -7,6 +7,7 @@ cannot drift.
 """
 from __future__ import annotations
 
+from thyca.configs import KeyAddressError
 from thyca.conversations.runtime import (
     ConversationBusy,
     ConversationCorrupt,
@@ -46,9 +47,9 @@ def public_turn_error(exc: Exception) -> tuple[int, str, str]:
     """Map a turn exception to a public ``(status, code, message)``.
 
     Shared by ``/turn`` and ``/turn/stream`` so the two cannot drift. Never
-    leaks stack/path/secret: unexpected errors and :class:`ConfigError` always
-    map to the constant ``chat unavailable``; :class:`LLMError` keeps its
-    provider-redacted/capped text.
+    leaks stack/path/secret: unexpected errors and :class:`ConfigError` (except
+    :class:`KeyAddressError`) map to the constant ``chat unavailable``;
+    :class:`LLMError` and :class:`KeyAddressError` keep their safe text.
     """
     from thyca.app.chat_app import InvalidTurnOption, InvalidTurnText, TurnCancelled  # noqa: PLC0415 -- reason: serve/ lazy app import boundary
 
@@ -76,6 +77,8 @@ def public_turn_error(exc: Exception) -> tuple[int, str, str]:
         if getattr(exc, "scope", "global") == "local":
             return 404, "conversation_not_found", "conversation not found"
         return 503, "conversation_unavailable", "conversation unavailable"
+    if isinstance(exc, KeyAddressError):
+        return 503, "key_address_changed", str(exc)
     if isinstance(exc, LLMError):
         return 503, "llm_error", str(exc)
     return 503, "chat_unavailable", "chat unavailable"

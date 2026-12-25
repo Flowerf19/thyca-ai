@@ -18,6 +18,7 @@ from .errors import ConfigError
 if TYPE_CHECKING:
     from thyca.vault import VaultService
 
+    from .mcp import McpServerCfg
     from .root import Config
 
 
@@ -40,15 +41,26 @@ def _resolve_api_key(apiKey: str | None, apiKeyEnv: str) -> str:
 
 
 def merge_vault_keys(config: Config, vault: VaultService) -> Config:
-    """Overlay unlocked vault provider keys onto in-memory config entries."""
+    """Overlay unlocked vault provider keys and their address bindings.
+
+    Legacy unbound records are bound once here to their current addresses (or to
+    no address when their provider is gone) and persisted in the vault.
+    """
     if vault.is_locked():
         return config
     providers = dict(config.providers)
     changed = False
-    for pid, entry in providers.items():
-        key = vault.get_provider_key(pid)
-        if key and entry.apiKey != key:
-            providers[pid] = replace(entry, apiKey=key)
+    for pid in vault.provider_key_presence():
+        bound = vault.bound_provider_key(pid)
+        if bound is None:
+            continue
+        key, addresses = bound
+        if addresses is None:
+            addresses = tuple(_addresses(config, pid)) if pid in config.providers else ()
+            vault.put_provider_key(pid, key, addresses=addresses)
+        if pid in config.providers and key:
+            entry = providers[pid]
+            providers[pid] = replace(entry, apiKey=key, keyAddresses=addresses)
             changed = True
     return replace(config, providers=providers) if changed else config
 
@@ -93,30 +105,78 @@ def _address(url: str) -> tuple:
             parts.path.rstrip("/"), parts.query, parts.fragment)
 
 
-def stored_key_moves(payload: dict, saved: Config, updated: Config) -> bool:
-    """Whether a stored key would go to an address that its provider did not have.
-
-    A key typed in the same settings payload takes the place of the stored one,
-    and a model's own address counts as well."""
+def moved_key_providers(updated: Config) -> list[str]:
+    """Sorted ids of providers whose addresses fall outside their key binding."""
+    moved = []
     for pid, entry in updated.providers.items():
+        if entry.keyAddresses is None:
+            continue
+        if any(
+            not any(same_address(url, allowed) for allowed in entry.keyAddresses)
+            for url in _addresses(updated, pid)
+        ):
+            moved.append(pid)
+    return sorted(moved)
+
+
+def stored_key_moves(updated: Config) -> bool:
+    """Whether a bound stored key would go to an address it was not saved for."""
+    return bool(moved_key_providers(updated))
+
+
+def bind_stored_keys(payload: dict, saved: Config, updated: Config) -> Config:
+    """Carry saved key bindings onto a parsed POST payload for untyped keys."""
+    providers = dict(updated.providers)
+    raw_providers = payload.get("providers")
+    for pid, entry in providers.items():
         stored = saved.providers.get(pid)
         if "providers" in payload:
-            typed = (payload["providers"].get(pid) or {}).get("apiKey")
+            raw_entry = (
+                raw_providers.get(pid)
+                if isinstance(raw_providers, dict) else None
+            )
+            typed = raw_entry.get("apiKey") if isinstance(raw_entry, dict) else None
         else:
             typed = entry.apiKey
         if stored is None or not stored.apiKey or typed:
+            providers[pid] = replace(entry, keyAddresses=None)
             continue
-        known = _addresses(saved, pid)
-        if any(not any(same_address(url, old) for old in known)
-               for url in _addresses(updated, pid)):
-            return True
-    return False
+        addresses = (
+            stored.keyAddresses if stored.keyAddresses is not None
+            else tuple(_addresses(saved, pid))
+        )
+        providers[pid] = replace(entry, keyAddresses=addresses)
+    return replace(updated, providers=providers)
 
 
 def _addresses(config: Config, provider_id: str) -> list[str]:
     own = [model.baseUrl for name, model in config.models.items()
            if model.baseUrl and config.provider_id_for(name) == provider_id]
-    return [config.providers[provider_id].baseUrl, *own]
+    return list(dict.fromkeys([config.providers[provider_id].baseUrl, *own]))
+
+
+def stored_env_moves(servers: object, saved: dict[str, McpServerCfg]) -> bool:
+    """Whether masked env values from ``saved`` would go to a changed command or args."""
+    if not isinstance(servers, dict):
+        return False
+    for name, entry in servers.items():
+        if not isinstance(name, str) or not isinstance(entry, dict):
+            continue
+        stored = saved.get(name)
+        raw_env = entry.get("env")
+        if stored is None or not isinstance(raw_env, dict):
+            continue
+        fills = any(
+            value == "" and key in stored.env and not has_handles(stored.env[key])
+            for key, value in raw_env.items()
+            if isinstance(key, str)
+        )
+        if fills and (
+            entry.get("command") != stored.command
+            or entry.get("args", []) != stored.args
+        ):
+            return True
+    return False
 
 
 def merge_saved_mcp_env(payload: dict, config: Config) -> dict:

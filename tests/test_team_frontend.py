@@ -1907,6 +1907,58 @@ def test_load_conversation_renders_and_drops_stale_answers(node: str) -> None:
     assert out["followed"] == ["group:" + "group-" + "2" * 32]
 
 
+_SLOW_DM = """
+        const say = (bot, text) => ({ kind: 'dm', bot_id: bot, messages: [{ role: 'assistant', content: text, ts: 1, meta: { bot_id: bot } }] });
+        const waiting = {};
+        installFetch(url => {
+            const dm = url.match(/^\\/api\\/bots\\/(\\w+)\\/dm$/);
+            if (dm && slow.has(dm[1])) return new Promise(done => { waiting[dm[1]] = () => done(say(dm[1], 'phòng ' + dm[1])); });
+            if (dm) return say(dm[1], 'phòng ' + dm[1]);
+            if (url === '/api/conversations') return { conversations: [] };
+            return {};
+        });
+        const shown = () => ({ conversation: currentConversation, text: $('#message-list').textContent });
+"""
+
+
+@pytest.mark.parametrize("back", [
+    "selectBot('coder')",
+    "loadConversation('dm:coder')",
+    "__controller.onRoute({ search: '?bot=coder', hash: '' })",
+])
+def test_going_back_before_the_other_talk_arrives_keeps_the_open_talk(node: str, back: str) -> None:
+    """Open A, choose B, return to A before B has loaded: B's late answer must not replace A."""
+    out = _run(node, _APP_SEED + "const slow = new Set(['thyca']);" + _SLOW_DM + f"""
+        currentConversation = ''; await selectBot('coder');
+        const leaving = selectBot('thyca');
+        await tick();
+        await {back};
+        waiting.thyca();
+        await leaving; await tick();
+        return shown();
+    """, via="app")
+    assert out["conversation"] == "dm:coder"
+    assert "phòng coder" in out["text"] and "phòng thyca" not in out["text"]
+
+
+def test_a_turn_that_ends_after_leaving_does_not_paint_over_the_new_talk(node: str) -> None:
+    """The finished turn reloads its own talk; if the user moved on meanwhile, the open talk stays."""
+    out = _run(node, _APP_SEED + "const slow = new Set();" + _SLOW_DM + """
+        currentConversation = ''; await selectBot('thyca');
+        const token = { botId: 'thyca', conversationId: 'dm:thyca', node: document.createElement('article'), participants: new Set(['thyca']), timers: [], tools: [] };
+        runs.set('dm:thyca', token);
+        slow.add('thyca');
+        const ending = finishTurn(token);
+        await tick();
+        await selectBot('coder');
+        waiting.thyca();
+        await ending; await tick();
+        return shown();
+    """, via="app")
+    assert out["conversation"] == "dm:coder"
+    assert "phòng coder" in out["text"] and "phòng thyca" not in out["text"]
+
+
 def test_select_bot_resolves_dm_get_only(node: str) -> None:
     """selectBot opens the fixed DM via GET /api/bots/<id>/dm — never a POST —
     then paints header identity, eyebrow and transcript; failures toast."""

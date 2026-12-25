@@ -2,11 +2,15 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime
+import threading
+import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from memory_world import Model, open_app
 
+from thyca.conversations.runtime import ConversationManager
 from thyca.core.protocol import Message, ToolCall
 from thyca.llms.llm_base import ChatReply
 from thyca.memories import jobs
@@ -749,3 +753,218 @@ def test_apply_memory_tool_calls_respects_force_new_on_exact_title(tmp_path: Pat
     )
     assert len(out["written"]) == 1
     assert len(facade.tasks(status="open")["tasks"]) == 2
+
+
+def _live_talk(app, bot_id: str, room_id: str) -> ConversationManager:
+    internal = app._runtime.internal_conversation(bot_id, room_id)
+    window = app._runtime._window_for_room(room_id)
+    manager = ConversationManager(
+        store=app._runtime._canonical_store(bot_id, window, internal.conversation_id)
+    )
+    manager.load(internal.conversation_id)
+    return manager
+
+
+def _now_stamp(offset_s: int = 0) -> str:
+    return (datetime.now(UTC) + timedelta(seconds=offset_s)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _seed_live_rows(app, bot_id: str, room_id: str, count: int, size: int) -> None:
+    manager = _live_talk(app, bot_id, room_id)
+    start = len(manager.current.messages)
+    for number in range(start, start + count):
+        marker = f"MARK-{number} "
+        manager.append(
+            Message(
+                role="user" if number % 2 == 0 else "assistant",
+                content=marker + "x" * (size - len(marker)),
+                ts=_now_stamp(number - 100),
+            )
+        )
+
+
+def _talk_messages(app, bot_id: str, room_id: str) -> list[Message]:
+    return list(_live_talk(app, bot_id, room_id).current.messages)
+
+
+def _binding_cursor(app, bot_id: str, room_id: str):
+    return app._runtime.workspaces.store.get_binding(bot_id, room_id).memory_cursor
+
+
+def _extract_prompts(model: Model) -> list[str]:
+    return [p for p in model.prompts if p.startswith("You extract durable memories")]
+
+
+def _new_text(prompt: str) -> str:
+    return prompt.split("\n\nTRANSCRIPT:\n", 1)[1].split("\n\nNEW TRANSCRIPT:\n", 1)[-1]
+
+
+def _bot_key(app, bot_id: str, room_id: str) -> str:
+    internal_id = app._runtime.internal_conversation(bot_id, room_id).conversation_id
+    return f"{bot_id}:{internal_id}"
+
+
+def test_not_idle_talk_with_less_than_one_full_part_is_not_read(tmp_path: Path) -> None:
+    model = Model()
+    app = open_app(tmp_path, model)
+    try:
+        room = app.bot_dm("thyca")["conversation_id"]
+        _seed_live_rows(app, "thyca", room, count=1, size=11_000)
+        messages = _talk_messages(app, "thyca", room)
+        assert jobs.transcript_parts(messages)
+        assert jobs.full_parts(messages) == []
+
+        report = app.sweep_idle_conversations()
+
+        assert report["bots"] == {}
+        assert _extract_prompts(model) == []
+        assert _binding_cursor(app, "thyca", room) is None
+    finally:
+        app.shutdown()
+
+
+def test_not_idle_talk_reads_full_parts_once_then_idle_reads_the_rest(tmp_path: Path) -> None:
+    model = Model()
+    app = open_app(tmp_path, model)
+    try:
+        room = app.bot_dm("thyca")["conversation_id"]
+        _seed_live_rows(app, "thyca", room, count=6, size=7_000)
+        messages = _talk_messages(app, "thyca", room)
+        full = jobs.full_parts(messages)
+        tail = jobs.transcript_parts(messages)[len(full):]
+        assert len(full) >= 2 and tail
+        expected_full = [part.text.split("\n\nNEW TRANSCRIPT:\n")[-1] for part in full]
+
+        first = app.sweep_idle_conversations()["bots"][_bot_key(app, "thyca", room)]
+        prompts_after_first = _extract_prompts(model)
+
+        assert first == {"read_ahead": True}
+        assert [_new_text(p) for p in prompts_after_first] == expected_full
+        assert _binding_cursor(app, "thyca", room) == full[-1].cursor
+        assert app._background_jobs._idle_swept == {}
+        assert app._runtime._reinject_pending == set()
+
+        second = app.sweep_idle_conversations()["bots"]
+        assert second == {}
+        assert _extract_prompts(model) == prompts_after_first
+
+        model.prompts.clear()
+        idle_entry = app.sweep_idle_conversations(idle_s=0)["bots"][_bot_key(app, "thyca", room)]
+        rest = [_new_text(p) for p in _extract_prompts(model)]
+
+        assert idle_entry.get("read_ahead") is not True
+        assert rest
+        after_idle = "\n".join(rest)
+        for part in tail:
+            new_lines = part.text.split("\n\nNEW TRANSCRIPT:\n")[-1]
+            for line in new_lines.splitlines():
+                assert line in after_idle
+        for line in "\n".join(expected_full).splitlines():
+            assert line not in after_idle
+
+        model.prompts.clear()
+        app.sweep_idle_conversations(idle_s=0)
+        assert _extract_prompts(model) == []
+    finally:
+        app.shutdown()
+
+
+def test_a_waiting_turn_stops_read_ahead_after_the_current_part(tmp_path: Path) -> None:
+    entered = threading.Event()
+    release = threading.Event()
+
+    class BlockingModel(Model):
+        async def chat(self, messages, tools=None) -> object:
+            prompt = "\n".join(str(message.content or "") for message in messages)
+            if prompt.startswith("You extract durable memories") and not entered.is_set():
+                entered.set()
+                await asyncio.to_thread(release.wait, 10)
+            return await super().chat(messages, tools)
+
+    model = BlockingModel()
+    app = open_app(tmp_path, model)
+    try:
+        room = app.bot_dm("thyca")["conversation_id"]
+        _seed_live_rows(app, "thyca", room, count=6, size=7_000)
+        messages = _talk_messages(app, "thyca", room)
+        full = jobs.full_parts(messages)
+        assert len(full) >= 3
+
+        swept: list[dict] = []
+        thread = threading.Thread(
+            target=lambda: swept.append(app.sweep_idle_conversations()["bots"]),
+            daemon=True,
+        )
+        thread.start()
+        assert entered.wait(10)
+        turn_thread = threading.Thread(
+            target=lambda: app.turn(room, "xin chào giữa chừng"), daemon=True
+        )
+        turn_thread.start()
+        deadline = time.monotonic() + 10
+        while not app._runtime.workspaces.wanted("thyca") and time.monotonic() < deadline:
+            time.sleep(0.01)
+        release.set()
+        thread.join(timeout=10)
+        turn_thread.join(timeout=10)
+
+        assert not thread.is_alive() and not turn_thread.is_alive()
+        assert swept == [{_bot_key(app, "thyca", room): {"read_ahead": True, "turn_waiting": True}}]
+        first_prompts = _extract_prompts(model)
+        assert 1 <= len(first_prompts) < len(full)
+        read_texts = [_new_text(p) for p in first_prompts]
+        all_parts = jobs.transcript_parts(messages)
+        assert read_texts == [
+            part.text.split("\n\nNEW TRANSCRIPT:\n")[-1]
+            for part in all_parts[: len(read_texts)]
+        ]
+        done_cursor = all_parts[len(read_texts) - 1].cursor
+        assert _binding_cursor(app, "thyca", room) == done_cursor
+        remaining = [
+            part.text.split("\n\nNEW TRANSCRIPT:\n")[-1]
+            for part in jobs.full_parts(messages, after_cursor=done_cursor)
+        ]
+
+        model.prompts.clear()
+        after = app.sweep_idle_conversations()["bots"]
+        next_prompts = _extract_prompts(model)
+
+        assert next(iter(after.values())) == {"read_ahead": True}
+        assert [_new_text(p) for p in next_prompts] == remaining
+    finally:
+        release.set()
+        app.shutdown()
+
+
+def test_a_failing_model_reports_error_and_keeps_cursor_before_failed_part(tmp_path: Path) -> None:
+    calls = 0
+
+    def answer(prompt: str):
+        nonlocal calls
+        if prompt.startswith("You extract durable memories"):
+            calls += 1
+            if calls == 2:
+                return RuntimeError("provider down")
+        return "vâng ạ"
+
+    model = Model(answer)
+    app = open_app(tmp_path, model)
+    try:
+        room = app.bot_dm("thyca")["conversation_id"]
+        _seed_live_rows(app, "thyca", room, count=6, size=7_000)
+        messages = _talk_messages(app, "thyca", room)
+        full = jobs.full_parts(messages)
+        assert len(full) >= 2
+
+        entry = app.sweep_idle_conversations()["bots"][_bot_key(app, "thyca", room)]
+
+        assert entry["read_ahead"] is True
+        assert entry["error"] == "ExtractionError"
+        assert "turn_waiting" not in entry and "compacted" not in entry
+        assert calls == 2
+        assert _binding_cursor(app, "thyca", room) == full[0].cursor
+        last_line = full[1].text.split("\n\nNEW TRANSCRIPT:\n")[-1].splitlines()[-1]
+        assert last_line not in _new_text(_extract_prompts(model)[0])
+        assert last_line in _new_text(_extract_prompts(model)[1])
+    finally:
+        app.shutdown()

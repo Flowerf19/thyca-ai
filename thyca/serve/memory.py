@@ -30,8 +30,11 @@ def memory_endpoint(facade: MemoryFacade, kind: str, payload: dict) -> tuple[int
     sid = sid.strip()
     try:
         if kind == "forget":
-            facade.forget(sid)
-            return 200, {"ok": True}
+            result = facade.forget(sid)
+            body = {"ok": True}
+            if result.profile_lines:
+                body["profile_lines"] = result.profile_lines
+            return 200, body
         if kind == "reinforce":
             importance = payload.get("importance")
             try:

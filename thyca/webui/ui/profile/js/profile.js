@@ -995,6 +995,7 @@ function renderBotMcpBody(botId) {
         </div>
         <label class="field"><span>Tham số (args — mỗi đối số cách nhau dấu cách hoặc mảng JSON)</span><input id="bot-mcp-args" type="text" autocomplete="off" placeholder="-m thyca_discord_mcp"></label>
         <label class="field"><span>Biến môi trường (JSON object, hỗ trợ {{key:...}})</span><textarea id="bot-mcp-env" rows="3" spellcheck="false" placeholder='{"DISCORD_TOKEN": "{{key:discord_token}}"}'></textarea></label>
+        <label class="field" id="bot-mcp-pass-field" hidden><span>Mật khẩu két</span><input id="bot-mcp-pass" type="password" autocomplete="off" maxlength="200" placeholder="Nhập mật khẩu két"></label>
         <p class="page-status" id="bot-mcp-form-status" role="status" hidden></p>
         <div class="inline-row"><button type="submit" class="primary-action" id="bot-mcp-save-btn">Lưu MCP</button></div>
       </form>
@@ -1526,12 +1527,14 @@ el.root.addEventListener('submit', async e => {
     if (btn) btn.disabled = true;
     setStatus(stEl, 'Đang lưu cấu hình MCP…');
     try {
-      await postJson(`/api/bots/${encodeURIComponent(state.tab)}/mcp`, { mcpServers: next });
+      const passphrase = $('#bot-mcp-pass')?.value || '';
+      await postJson(`/api/bots/${encodeURIComponent(state.tab)}/mcp`, { mcpServers: next, ...(passphrase && { passphrase }) });
       toast(`Đã lưu MCP riêng “${name}”.`);
       await loadBotSecurity(state.tab);
       scheduleRosterSync();
     } catch (err) {
       setStatus(stEl, err?.message || 'Lưu MCP thất bại.', 's-error');
+      if (err?.data?.code === 'command_needs_passphrase') { $('#bot-mcp-pass-field').hidden = false; $('#bot-mcp-pass').focus(); }
     } finally {
       if (btn) btn.disabled = false;
     }

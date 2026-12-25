@@ -88,7 +88,7 @@ def build_task_catalog(
         limit = max(1, min(limit, 50))
         if limit != requested_limit:
             warnings.append(f"limit clamped from {requested_limit} to {limit}")
-    facade._ensure_rollover_indexed(now)
+    facade._ensure_indexed(now)
     now_ts = format_ts(utc_now(now))
     reader = current_bot_id()
     rows = facade.archive.store.task_memory_rows(now_ts, reader=reader)

@@ -50,3 +50,24 @@ def test_register_profile_tools_idempotent(tmp_path: Path) -> None:
     register_profile_tools(registry, facade)
     assert registry.get("profile_update") is not None
     assert len(registry.to_openai_schema()) == 1
+
+
+def test_a_line_that_left_the_profile_is_found_no_more(tmp_path: Path) -> None:
+    """Whoever changes USER.md, a search and a read by id show the file as it is now."""
+    user = tmp_path / "USER.md"
+    user.write_text("# User\n", encoding="utf-8")
+    facade = MemoryFacade(tmp_path)
+    spec = profile_update_spec(facade)
+
+    def found(word: str) -> tuple[bool, bool]:
+        hits = facade.search(word).hits
+        return any(word in hit.snippet for hit in hits), word in facade.get(memory_id="canonical#user")
+
+    asyncio.run(spec.handler({"lines": ["Con gai ten Khoailang", "Song o Danang"]}))
+    assert found("Khoailang") == (True, True)
+    asyncio.run(spec.handler({"lines": ["Song o Danang"]}))
+    assert found("Khoailang") == (False, False)
+    assert found("Danang") == (True, True)
+    user.write_text("# User\n- Song o Hue\n", encoding="utf-8")
+    assert found("Danang") == (False, False)
+    assert found("Hue") == (True, True)

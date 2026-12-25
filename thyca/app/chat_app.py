@@ -1062,7 +1062,7 @@ class ChatApp:
 
     def _on_day_close(self, _closed: str) -> None:
         try:
-            self._memory_facade._ensure_rollover_indexed()
+            self._memory_facade._ensure_indexed()
         except Exception:
             pass
 

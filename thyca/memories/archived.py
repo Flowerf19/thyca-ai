@@ -25,6 +25,8 @@ from thyca.memories.archive_store import (
 from thyca.memories.chunk import Chunk, Chunker
 from thyca.memories.heading import day, format_ts, read_text_file
 
+PROFILE_FILES = ("SOUL.md", "USER.md", "IDENTITY.md")
+
 
 class ArchivedMemory:
     """Orchestrate chunking, reindex, and lexical search."""
@@ -184,11 +186,20 @@ class ArchivedMemory:
             text += f"\n<!-- more:{len(rows) - GET_MEMORY_CAP} -->"
         return text
 
+    def profile_changed(self) -> bool:
+        """True when a file of the shared profile is no longer what the index holds."""
+        for name in PROFILE_FILES:
+            path = self.thyca_dir / name
+            stat = path.stat() if path.is_file() and not path.is_symlink() else None
+            if self.store.source_stat(str(path)) != (stat and (stat.st_mtime_ns, stat.st_size)):
+                return True
+        return False
+
     def _sources(self) -> list[tuple[Path, str, str | None]]:
         """Files the index covers, as ``(path, source_kind, timeline_day)``."""
         sources: list[tuple[Path, str, str | None]] = [
             (self.thyca_dir / name, "canonical", None)
-            for name in ("SOUL.md", "USER.md", "IDENTITY.md")
+            for name in PROFILE_FILES
         ]
         sources.extend(
             (path, "daily", path.stem)

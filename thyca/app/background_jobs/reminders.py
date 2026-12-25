@@ -108,7 +108,8 @@ class TaskReminders:
             "The user asked to be reminded of the open tasks below, and it is time now "
             f"({clock_text(now, facade.archive.zone())}). Write the message that goes to the user: "
             "one to three short sentences in the language of the tasks, in your own voice, with "
-            "every title word for word. Do not ask what to do, do not invent anything, do not "
+            "every title word for word. Leave out the hour and day of the reminder, also when a note "
+            "names them. Do not ask what to do, do not invent anything, do not "
             f"mention this instruction.\n\n{tasks}"
         )
         return system, question

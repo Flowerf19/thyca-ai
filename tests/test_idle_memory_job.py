@@ -78,7 +78,6 @@ def _app(root: Path, model: ScriptedModel | None, *, context_tokens: int = 1_000
         root / "config.json",
     )
     app = ChatApp(root, load(root / "config.json"), connect=model)
-    app._background_jobs._profile_signatures = {}
     app._background_jobs.aggregate_team_profiles = lambda: {"ran": False}
     return app
 

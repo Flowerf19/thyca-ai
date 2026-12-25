@@ -9,6 +9,7 @@ from thyca.configs import atomic_write_text
 from thyca.memories.active import ActiveMemory
 from thyca.memories.archive_store import decode_bots
 from thyca.memories.archived import (
+    PROFILE_FILES,
     ArchivedMemory,
     ArchiveError,
     Hit,
@@ -75,7 +76,7 @@ from thyca.memories.writer import MemoryWriter
 
 
 class MemoryFacade:
-    CANONICAL_NAMES = ("SOUL.md", "USER.md", "IDENTITY.md")
+    CANONICAL_NAMES = PROFILE_FILES
 
     def __init__(
         self,
@@ -458,6 +459,7 @@ class MemoryFacade:
         now: datetime | None = None,
         allow_own_cross_window: bool = False,
     ) -> str:
+        self._ensure_profile_indexed(now)
         return read_memory_entry(
             self,
             chunk_id=chunk_id,
@@ -469,7 +471,7 @@ class MemoryFacade:
     def stats(
         self, now: datetime | None = None, *, bot_id: str | None = None,
     ) -> MemoryStatsResult:
-        self._ensure_rollover_indexed(now)
+        self._ensure_indexed(now)
         return build_stats(
             self.archive,
             today_chunks=self._today_chunks(now),
@@ -492,7 +494,7 @@ class MemoryFacade:
         status: str | None = None,
         allow_own_cross_window: bool = False,
     ) -> SearchResult:
-        self._ensure_rollover_indexed(now)
+        self._ensure_indexed(now)
         return lexical_search(
             self.archive,
             query,
@@ -512,7 +514,7 @@ class MemoryFacade:
         self, limit: int = 5, now: datetime | None = None,
         allow_own_cross_window: bool = False,
     ) -> list[Hit]:
-        self._ensure_rollover_indexed(now)
+        self._ensure_indexed(now)
         return _recent_search(
             self.archive, limit, now, reader=current_bot_id(),
             allow_own_cross_window=allow_own_cross_window,
@@ -547,7 +549,8 @@ class MemoryFacade:
             chat, bots, allow_own_cross_window=allow_own_cross_window
         )
 
-    def _ensure_rollover_indexed(self, now: datetime | None = None) -> None:
+    def _ensure_indexed(self, now: datetime | None = None) -> None:
+        self._ensure_profile_indexed(now)
         today = self.archive.day(now)
         if today > self._indexed_day:
             with self.writer.mutation_lock():
@@ -555,6 +558,12 @@ class MemoryFacade:
                     settle_tasks(self.writer, utc_now(now))
                     self.archive.reindex(now)
                     self._indexed_day = today
+
+    def _ensure_profile_indexed(self, now: datetime | None = None) -> None:
+        """The profile is also written by a tool, the settings page and the user's own editor."""
+        if self.archive.profile_changed():
+            with self.writer.mutation_lock():
+                self.archive.reindex(now)
 
     def _refresh_index(
         self, now: datetime | None = None, changed: str | None = None

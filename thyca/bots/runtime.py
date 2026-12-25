@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import json
 from dataclasses import dataclass as _dataclass
 from datetime import datetime
 from pathlib import Path
@@ -47,7 +48,7 @@ from thyca.conversations.runtime import ConversationManager, calibration_factor
 from thyca.conversations.runtime.errors import ConversationNotFound
 from thyca.conversations.runtime.store import ConversationStore
 from thyca.conversations.runtime.summary import SUMMARY_MAX_CHARS
-from thyca.core.channel import WORK_REF_RE, WindowRef
+from thyca.core.channel import WORK_REF_RE, ChannelEvent, WindowRef
 from thyca.core.channel import WindowRef as _PrivateWindow
 from thyca.core.context import BACKSTOP_RATIO
 from thyca.core.protocol import Message as _Msg
@@ -316,6 +317,36 @@ def _aggregate_turn_meta(messages: list) -> tuple[str | None, dict | None, float
     return model, usage, cost, latency, requests, tool_calls
 
 
+def _user_is_present(event: ChannelEvent | None, window: WindowRef | None) -> bool:
+    """True for a turn that answers the user in their private chat with one bot."""
+    return (
+        event is not None
+        and event.actor.kind == "user"
+        and window is not None
+        and window.kind == "dm"
+        and event.window_id == window.window_id
+    )
+
+
+def _written_tasks(messages: list) -> set[str]:
+    """Ids of the tasks that ``memory_task`` calls among ``messages`` have written."""
+    calls = {
+        call.id
+        for message in messages
+        for call in message.tool_calls or []
+        if call.name == "memory_task"
+    }
+    written = set()
+    for message in messages:
+        if message.role != "tool" or message.tool_call_id not in calls:
+            continue
+        try:
+            written.add(json.loads(message.content or "")["task_id"])
+        except (ValueError, TypeError, KeyError):
+            continue
+    return written
+
+
 def _aggregate_turn_rounds(messages: list) -> int:
     return sum(
         1
@@ -333,6 +364,7 @@ class BotRuntime:
     memory_flush: Any = None
     memory_searcher: Any = None
     memory_task_catalog: Any = None
+    task_mentions: Any = None
 
     def __init__(
         self,
@@ -673,6 +705,7 @@ class BotRuntime:
             )
             raise
         owns = scope.injected_connect is None
+        mentions = None
         try:
             owned_mcp: frozenset[str] = frozenset()
             foreign_mcp: frozenset[str] = frozenset()
@@ -736,6 +769,14 @@ class BotRuntime:
                         catalog_rows = tuple(rows or ())
                 except Exception:
                     catalog_rows = ()
+            if (
+                self.task_mentions is not None
+                and parent_span_id is None
+                and not private_invocation
+                and _user_is_present(current_channel_event(), _window)
+            ):
+                mentions = self.task_mentions.take(list(catalog_rows))
+                catalog_rows = tuple(mentions.rows)
             reinject_key = (card.bot_id, room_id)
             recall_armed = (
                 reinject_key in self._reinject_pending
@@ -937,6 +978,11 @@ class BotRuntime:
                     ),
                     None,
                 )
+                if mentions is not None:
+                    if agg_status is None and reply:
+                        mentions.answered(_written_tasks(new_messages))
+                    else:
+                        mentions.failed()
                 self._status.finish_turn(card.bot_id, own_span, "done")
                 _res_channel = getattr(
                     _window, "channel_id", None) or "webui" if _window else None
@@ -994,11 +1040,15 @@ class BotRuntime:
                 reset_bot_id(bot_token)
         except asyncio.CancelledError:
             self._status.finish_turn(card.bot_id, own_span, "cancelled")
+            if mentions is not None:
+                mentions.failed()
             raise
         except Exception as exc:
             self._status.finish_turn(
                 card.bot_id, own_span, "error", code=type(exc).__name__
             )
+            if mentions is not None:
+                mentions.failed()
             raise
         finally:
             if owns:

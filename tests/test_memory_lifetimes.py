@@ -11,72 +11,24 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
+from memory_world import (
+    START,
+    TASK,
+    TZ,
+    call,
+    card,
+    days_left,
+    headings,
+    open_ids,
+    open_memory,
+    stamp,
+    write_day,
+)
 
 from thyca.memories.archive_store import ArchiveError
-from thyca.memories.facade import MemoryFacade
-from thyca.memories.heading import TTL_DAYS, HeadingMeta, parse_heading
+from thyca.memories.heading import TTL_DAYS
 from thyca.memories.identity import bind_bot_id, reset_bot_id
 from thyca.serve.memory import memory_endpoint
-from thyca.tools.memory_tools import (
-    bind_chat_conversation,
-    register_memory_tools,
-    reset_chat_conversation,
-)
-from thyca.tools.registry import ToolRegistry
-
-TZ_NAME = "Asia/Ho_Chi_Minh"
-TZ = ZoneInfo(TZ_NAME)
-START = datetime(2026, 3, 2, 9, 0, tzinfo=TZ)
-TASK = "task-0123abcd"
-
-
-def open_memory(root: Path, tz: str = TZ_NAME) -> MemoryFacade:
-    return MemoryFacade(root, timezone_name=tz)
-
-
-async def call(facade: MemoryFacade, tool: str, bot: str = "thyca",
-               chat: str = "dm-1", **args) -> str:
-    registry = ToolRegistry()
-    register_memory_tools(registry, facade)
-    bot_token, chat_token = bind_bot_id(bot), bind_chat_conversation(chat)
-    try:
-        return await registry.get(tool).handler(args)
-    finally:
-        reset_chat_conversation(chat_token)
-        reset_bot_id(bot_token)
-
-
-def headings(root: Path) -> dict[str, HeadingMeta]:
-    return {
-        f"{path.stem}#{meta.entry_id}": meta
-        for path in sorted((root / "memory").glob("*.md"))
-        for line in path.read_text(encoding="utf-8").splitlines()
-        if (meta := parse_heading(line)) is not None
-    }
-
-
-def stamp(moment: datetime) -> str:
-    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def days_left(meta: HeadingMeta) -> float:
-    end = datetime.strptime(meta.expires_at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
-    return round((end - datetime.now(UTC)).total_seconds() / 86400, 1)
-
-
-def write_day(root: Path, day: str, body: str, *, newline: str = "\n") -> Path:
-    path = root / "memory" / f"{day}.md"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(f"# {day}\n{body}".replace("\n", newline).encode())
-    return path
-
-
-def card(time: str, title: str, text: str, **meta) -> str:
-    return f"## {time} — {title} <!-- thyca {json.dumps(meta, separators=(',', ':'))} -->\n- {text}\n"
-
-
-def open_ids(facade: MemoryFacade, now: datetime) -> list[str]:
-    return [row["task_id"] for row in facade.tasks(status="open", now=now)["tasks"]]
 
 
 @pytest.mark.parametrize(("importance", "days"), [(1, 3), (2, 7), (3, 30), (4, 90), (5, 180)])

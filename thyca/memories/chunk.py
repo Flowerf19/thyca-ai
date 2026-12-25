@@ -53,6 +53,9 @@ class Chunk:
     status: str | None = None
     habit: str | None = None
     habit_explicit: bool = False
+    due: str | None = None
+    remind_at: str | None = None
+    said: str | None = None
 
     @property
     def in_first_entry(self) -> bool:
@@ -110,6 +113,9 @@ class Chunker:
                         status=session.get("status"),
                         habit=session.get("habit"),
                         habit_explicit=bool(session.get("habit_explicit")),
+                        due=session.get("due"),
+                        remind_at=session.get("remind_at"),
+                        said=session.get("said"),
                     )
                 )
         return chunks
@@ -160,6 +166,9 @@ def _sessions(
                 "status": meta.status,
                 "habit": meta.habit,
                 "habit_explicit": meta.habit_explicit,
+                "due": meta.due,
+                "remind_at": meta.remind_at,
+                "said": meta.said,
             }
         )
     return sessions

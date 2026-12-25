@@ -7,6 +7,7 @@ writes only headings; text, day and time of a card stay as they are.
 """
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
@@ -72,12 +73,38 @@ def task_status(members: list[TaskCard]) -> str:
     )
 
 
+def newest_card(members: list[TaskCard]) -> TaskCard:
+    return next((card for card in reversed(members) if card.first_of_id), members[-1])
+
+
+def change_tasks(
+    writer: MemoryWriter, change: Callable[[HeadingMeta], HeadingMeta]
+) -> None:
+    """Write ``change`` of the heading of every card; an equal result is not written."""
+    _write_headings(
+        writer,
+        ((card, change(card.meta)) for cards in read_task_cards(writer).values() for card in cards),
+    )
+
+
+def _write_headings(
+    writer: MemoryWriter, changes: Iterable[tuple[TaskCard, HeadingMeta]]
+) -> None:
+    wanted: dict[Path, dict[int, HeadingMeta]] = {}
+    for card, meta in changes:
+        if meta != card.meta:
+            wanted.setdefault(card.path, {})[card.line] = meta
+    for path, headings in wanted.items():
+        writer.replace_headings(path, headings)
+
+
 def settle_tasks(
     writer: MemoryWriter, now: datetime, changed: str | None = None
 ) -> None:
-    """Give all cards of each task one status and one kind of lifetime.
+    """Give all cards of each task one state and one kind of lifetime.
 
-    ``changed`` is the card that was just written: its status counts for the
+    The state is status, due date, reminder and the last day of a mention.
+    ``changed`` is the card that was just written: its state counts for the
     whole task, and a closed task then lives its full time from ``now``. Without
     a change the newest card decides, and a closed card keeps its expiry. While
     a day file cannot be read, the newest card is unknown and nothing changes;
@@ -86,11 +113,12 @@ def settle_tasks(
         cards = read_task_cards(writer)
     except ArchiveError:
         return
-    wanted: dict[Path, dict[int, HeadingMeta]] = {}
+    settled: list[tuple[TaskCard, HeadingMeta]] = []
     for task, members in cards.items():
         written = next(
             (card for card in members if card.first_of_id and card.memory_id == changed), None
         )
+        source = written or newest_card(members)
         status = (written.meta.status if written is not None else None) or task_status(members)
         closed = status in CLOSED_STATUSES
         full = lifetime_ts(task, status, members[-1].meta.importance, now)
@@ -98,12 +126,12 @@ def settle_tasks(
         for card in members:
             meta = card.meta
             expires_at = full if not closed or written is not None else meta.expires_at or kept
-            settled = replace(
+            settled.append((card, replace(
                 meta,
                 status=status if closed or meta.status else None,
+                due=source.meta.due,
+                remind_at=None if closed else source.meta.remind_at,
+                said=source.meta.said,
                 expires_at=expires_at,
-            )
-            if settled != meta:
-                wanted.setdefault(card.path, {})[card.line] = settled
-    for path, headings in wanted.items():
-        writer.replace_headings(path, headings)
+            )))
+    _write_headings(writer, settled)

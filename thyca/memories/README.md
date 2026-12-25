@@ -64,6 +64,13 @@ Việc còn mở không có `exp`, nên không bao giờ hết hạn. Đóng ho�
 
 Một việc có thể có nhiều thẻ, ở nhiều cuộc trò chuyện hoặc của nhiều bot. Mọi thẻ mang cùng một trạng thái (`task_state.py`, `settle_tasks`): sau khi ghi thì theo thẻ vừa ghi; lúc mở Thyca, sang ngày hoặc sau khi sửa tay thì theo thẻ mới nhất. Việc này đọc thẳng `.md`, chạy trước khi xóa mục hết hạn, và chỉ sửa dòng tiêu đề.
 
+## Hạn và giờ nhắc của việc
+
+Thẻ việc có thể mang `due` (`YYYY-MM-DD` hoặc `YYYY-MM-DDTHH:MM`), `remind_at` (`YYYY-MM-DDTHH:MM`) và `said` (ngày gần nhất việc được nhắc tới). Tất cả là giờ trên đồng hồ của người dùng (`timeline.timezone` trong config), không kèm múi giờ. `memory_task` đặt, đổi, xóa (`""`) và từ chối ngày giờ không có thật hoặc giờ nhắc đã qua (`task_dates.py`). Ba giá trị này đi cùng trạng thái: mọi thẻ của một việc luôn giống nhau.
+
+- `<memory_tasks>` trong prompt: việc quá hạn hoặc còn tối đa 7 ngày đứng trước, gần nhất trước; rồi tới việc có động tĩnh trong 7 ngày. Tối đa 8 dòng.
+- Nhắc trong lúc trò chuyện (`task_mentions.py`): trong chat riêng với người dùng, việc gần hạn chưa ai nhắc hôm nay có thêm chữ `mention today`. Bot trả lời xong thì ghi `said` là hôm nay, nên cả đội chỉ nhắc một lần mỗi ngày, kể cả sau khi mở lại. Lượt lỗi thì nhường cho lượt sau. Không nhắc trong nhóm, lượt chạy theo lịch và khi bot làm việc cho bot khác.
+
 ## Một leaf xuyên ba lớp
 
 ```md

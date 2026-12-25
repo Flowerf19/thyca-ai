@@ -31,6 +31,17 @@ from thyca.memories.ledger_common import (
     validate_entry_fields,
 )
 from thyca.memories.search import _absolute_proj
+from thyca.memories.task_dates import (
+    NEAR_DAYS,
+    check_due,
+    check_remind_at,
+    days_left,
+    is_overdue,
+    last_minute,
+    local_minute,
+    nearest,
+)
+from thyca.memories.task_state import newest_card, read_task_cards, task_status
 
 _GENERIC_TASK_TOPICS = frozenset(
     {"update", "progress", "checkpoint", "status", "task", "task update"}
@@ -46,7 +57,7 @@ def build_task_catalog(
     status: str | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
-    limit: int = 20,
+    limit: int | None = 20,
     now: datetime | None = None,
     allow_own_cross_window: bool = False,
     owner: str | None = None,
@@ -56,7 +67,8 @@ def build_task_catalog(
     Returns ``{"tasks": [...], "warnings": [...]}``. A child bot
     only sees entries it may read, so a task made solely of another
     bot's entries never appears for it. ``owner`` keeps only the tasks
-    that :func:`belongs_to` gives to that bot, before ``limit`` cuts."""
+    that :func:`belongs_to` gives to that bot, before ``limit`` cuts.
+    Open tasks with a date come first, nearest first; then the latest touched."""
     warnings: list[str] = []
     if status is not None and status not in TASK_STATUSES:
         raise ValueError(
@@ -67,14 +79,15 @@ def build_task_catalog(
             not isinstance(value, str) or DATE_RE.fullmatch(value) is None
         ):
             raise ValueError(f"{name} must be YYYY-MM-DD, got {value!r}")
-    requested_limit = limit
-    try:
-        limit = int(limit)
-    except (TypeError, ValueError):
-        limit = 20
-    limit = max(1, min(limit, 50))
-    if limit != requested_limit:
-        warnings.append(f"limit clamped from {requested_limit} to {limit}")
+    if limit is not None:
+        requested_limit = limit
+        try:
+            limit = int(limit)
+        except (TypeError, ValueError):
+            limit = 20
+        limit = max(1, min(limit, 50))
+        if limit != requested_limit:
+            warnings.append(f"limit clamped from {requested_limit} to {limit}")
     facade._ensure_rollover_indexed(now)
     now_ts = format_ts(utc_now(now))
     reader = current_bot_id()
@@ -105,6 +118,9 @@ def build_task_catalog(
             "status": row["status"],
             "bots": row["bots"],
             "chat": origin,
+            "due": row["due"],
+            "remind_at": row["remind_at"],
+            "said": row["said"],
         }
         if row_text is not None:
             member["summary"] = first_summary_line(row_text)
@@ -164,7 +180,11 @@ def build_task_catalog(
                 "bots": encode_bots(first.bots),
                 "chat": getattr(first, "chat_session", None),
                 "summary": first_summary_line(first.text_raw),
+                "due": first.due,
+                "remind_at": first.remind_at,
+                "said": first.said,
             }
+    minute = local_minute(now, facade.archive.zone())
     grouped: dict[str, list] = {}
     for member in members_by_session.values():
         grouped.setdefault(member["task"], []).append(member)
@@ -226,10 +246,69 @@ def build_task_catalog(
                 "bots": sorted(owners_set),
                 "chat": latest.get("chat"),
                 "summary": latest_summary,
+                "due": latest["due"],
+                "days_left": days_left(latest["due"], minute) if latest["due"] else None,
+                "overdue": bool(latest["due"]) and is_overdue(latest["due"], minute),
+                "remind_at": latest["remind_at"],
+                "said": latest["said"],
             }
         )
     catalog.sort(key=lambda item: item["last_day"], reverse=True)
+    catalog.sort(key=_date_order)
     return {"tasks": catalog[:limit], "warnings": warnings}
+
+
+def _date_order(row: dict) -> tuple[bool, str]:
+    """Open rows by their nearest date, before every row without one."""
+    moment = nearest(row["due"], row["remind_at"]) if row["status"] == "open" else None
+    return (moment is None, moment or "")
+
+
+def near_tasks(entries: list[dict], limit: int = HOT_TASK_PROMPT_LIMIT) -> list[dict]:
+    """Open tasks that are overdue or due within a week, nearest first."""
+    near = [
+        entry
+        for entry in entries
+        if entry.get("due")
+        and entry.get("status") not in CLOSED_STATUSES
+        and (entry["overdue"] or entry["days_left"] <= NEAR_DAYS)
+    ]
+    return sorted(near, key=lambda entry: last_minute(entry["due"]))[:limit]
+
+
+def task_dates_for_write(
+    facade,
+    task: str | None,
+    status: str | None,
+    due: str | None,
+    remind_at: str | None,
+    now: datetime | None,
+) -> tuple[str | None, str | None, str | None]:
+    """Checked ``(due, remind_at, said)`` for a new card; what is omitted comes from the task."""
+    if task is None:
+        if due is not None or remind_at is not None:
+            raise ValueError("due and remind_at need a task")
+        return None, None, None
+    members = read_task_cards(facade.writer).get(task)
+    known = newest_card(members).meta if members else None
+    closed = (status or (task_status(members) if members else "open")) in CLOSED_STATUSES
+    _check_dates(facade, due, remind_at, closed, now)
+    if known is not None:
+        due = known.due if due is None else due
+        remind_at = known.remind_at if remind_at is None else remind_at
+    return due or None, remind_at or None, known.said if known is not None else None
+
+
+def _check_dates(
+    facade, due: str | None, remind_at: str | None, closed: bool, now: datetime | None
+) -> None:
+    zone = facade.archive.zone()
+    if due:
+        check_due(due, zone, now)
+    if remind_at:
+        if closed:
+            raise ValueError("a closed task cannot remind; reopen it with status='open' first")
+        check_remind_at(remind_at, zone, now)
 
 
 def _find_task_members(
@@ -335,6 +414,8 @@ def upsert_task_card(
     proj: str | None = None,
     now: datetime | None = None,
     target_memory_id: str | None = None,
+    due: str | None = None,
+    remind_at: str | None = None,
 ) -> str:
     """Update an existing task card in-place or create a new checkpoint card."""
     effective_importance = (
@@ -368,6 +449,8 @@ def upsert_task_card(
             and same_window
             and facade._may_mutate(target_memory_id, now)
         ):
+            closed = (status or existing_meta.status or "open") in CLOSED_STATUSES
+            _check_dates(facade, due, remind_at, closed, now)
             moment = utc_now(now)
             hour = moment.astimezone(facade.archive.zone()).strftime("%H:%M")
             today_str = facade.archive.day(now)
@@ -406,6 +489,8 @@ def upsert_task_card(
                 kind=new_kind,
                 status=new_status,
                 importance=max(existing_meta.importance, effective_importance),
+                due=due,
+                remind_at=remind_at,
                 now=now,
             )
             facade._refresh_index(now, changed=target_memory_id)
@@ -425,6 +510,8 @@ def upsert_task_card(
             cont=cont,
             kind="checkpoint",
             status=status or (None if closed_before else "open"),
+            due=due,
+            remind_at=remind_at,
         )
 
 
@@ -437,10 +524,12 @@ def format_task_catalog(
 ) -> str:
     """Render open memory tasks as prompt index lines (phase 1C).
 
-    One line per hot open task: ``- <task_id>: <title ≤80 chars> · last active
-    <last_day> · bots <a, b> [<latest_memory_id>] — <summary>``.
+    One line per open task: ``- <task_id>: <title ≤80 chars> [· due ...] ·
+    last active <last_day> · bots <a, b> [<latest_memory_id>] — <summary>``.
+    Tasks that are overdue or due within a week come first, nearest first,
+    however long nobody touched them; then the other rows in the given order.
     Closed (done/cancelled) rows are omitted. When ``reference_day`` is given,
-    open tasks idle longer than ``max_age_days`` (or beyond ``limit``) are
+    the other tasks idle longer than ``max_age_days`` (or beyond ``limit``) are
     folded into a single footer line so dormant tasks never bloat the prompt.
     """
     cap = max(0, limit)
@@ -451,43 +540,65 @@ def format_task_catalog(
             cutoff_day = (ref - timedelta(days=max(0, max_age_days))).isoformat()
         except ValueError:
             cutoff_day = None
-    lines: list[str] = []
-    dormant_count = 0
-    for entry in entries:
-        if not isinstance(entry, dict):
-            continue
-        if entry.get("status") in ("done", "cancelled"):
-            continue
-        last_day = str(entry.get("last_day") or "")
-        if cutoff_day is not None and last_day and last_day < cutoff_day:
-            dormant_count += 1
-            continue
-        if len(lines) >= cap:
-            dormant_count += 1
-            continue
-        title = str(entry.get("title", ""))
-        if len(title) > 80:
-            title = title[:79].rstrip() + "…"
-        bots = entry.get("bots") or []
-        line = (
-            f"- {entry.get('task_id', '?')}: {title} · "
-            f"last active {entry.get('last_day', '?')} · "
-            f"bots {', '.join(str(b) for b in bots)}"
+    open_rows = [
+        entry
+        for entry in entries
+        if isinstance(entry, dict) and entry.get("status") not in CLOSED_STATUSES
+    ]
+    near = near_tasks(open_rows, len(open_rows))
+    near_ids = {id(entry) for entry in near}
+    others = [entry for entry in open_rows if id(entry) not in near_ids]
+    active = [
+        entry
+        for entry in others
+        if cutoff_day is None or not entry.get("last_day") or str(entry["last_day"]) >= cutoff_day
+    ]
+    shown = [*near, *active][:cap]
+    lines = [_task_line(entry) for entry in shown]
+    hidden_near = max(0, len(near) - cap)
+    if hidden_near:
+        lines.append(
+            f"(+{hidden_near} more tasks due soon or overdue — call memory_search(scope='tasks'))"
         )
-        latest_id = entry.get("latest_memory_id")
-        if isinstance(latest_id, str) and latest_id:
-            line += f" [{latest_id}]"
-        summary = " ".join(str(entry.get("summary") or "").split())
-        if summary:
-            if len(summary) > 120:
-                summary = summary[:119].rstrip() + "…"
-            line += f" — {summary}"
-        lines.append(line)
+    dormant_count = len(open_rows) - len(shown) - hidden_near
     if dormant_count > 0:
         lines.append(
             f"(+{dormant_count} older open tasks — call memory_search(scope='tasks') if user brings them up)"
         )
     return "\n".join(lines)
+
+
+def _task_line(entry: dict) -> str:
+    title = str(entry.get("title", ""))
+    if len(title) > 80:
+        title = title[:79].rstrip() + "…"
+    parts = [f"- {entry.get('task_id', '?')}: {title}"]
+    if entry.get("due"):
+        parts.append(_due_text(entry))
+    if entry.get("remind_at"):
+        parts.append(f"reminder {entry['remind_at']}")
+    if entry.get("mention"):
+        parts.append("mention today")
+    parts.append(f"last active {entry.get('last_day', '?')}")
+    parts.append(f"bots {', '.join(str(bot) for bot in entry.get('bots') or [])}")
+    line = " · ".join(parts)
+    latest_id = entry.get("latest_memory_id")
+    if isinstance(latest_id, str) and latest_id:
+        line += f" [{latest_id}]"
+    summary = " ".join(str(entry.get("summary") or "").split())
+    if len(summary) > 120:
+        summary = summary[:119].rstrip() + "…"
+    return f"{line} — {summary}" if summary else line
+
+
+def _due_text(entry: dict) -> str:
+    left = entry["days_left"]
+    if left < 0:
+        return f"OVERDUE by {-left} day{'s' if left < -1 else ''}, was due {entry['due']}"
+    if entry["overdue"]:
+        return f"OVERDUE since today, was due {entry['due']}"
+    when = "today" if left == 0 else "tomorrow" if left == 1 else f"in {left} days"
+    return f"due {entry['due']} ({when})"
 
 
 def match_open_tasks(

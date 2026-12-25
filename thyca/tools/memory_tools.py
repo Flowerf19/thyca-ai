@@ -22,6 +22,7 @@ from thyca.memories.heading import (
 from thyca.memories.identity import current_bot_id
 from thyca.memories.ledger_common import DuplicateCandidateError
 from thyca.memories.search import list_day_entries
+from thyca.memories.task_dates import clock_text
 from thyca.memories.task_ledger import match_open_tasks
 from thyca.tools.registry import ToolRegistry, ToolSpec
 
@@ -146,7 +147,12 @@ def _search_spec(facade: MemoryFacade) -> ToolSpec:
                 filtered = _filter_tasks_by_query(catalog.get("tasks", []), query_text)
                 cap = max(1, min(requested_limit, 50))
                 catalog = {**catalog, "tasks": filtered[:cap]}
-            return json.dumps(catalog, ensure_ascii=False)
+            tasks = [
+                {key: value for key, value in task.items() if key != "said"}
+                for task in catalog["tasks"]
+            ]
+            now = clock_text(None, facade.archive.zone())
+            return json.dumps({**catalog, "tasks": tasks, "now": now}, ensure_ascii=False)
         if not query_text:
             if day is not None:
                 listed = list_day_entries(
@@ -182,7 +188,8 @@ def _search_spec(facade: MemoryFacade) -> ToolSpec:
             "the answer is already in <today> or <memory_tasks>. For keyword search, pass 2-6 "
             "specific keywords (never generic words like 'note' or 'memory'); if empty, retry at "
             "most once with alternate keywords then admit miss. For older/closed tasks, call "
-            "scope='tasks' first (optional query filters titles/summaries). Only call memory_get "
+            "scope='tasks' first (optional query filters titles/summaries); its answer also gives "
+            "now, the user's present date and time. Only call memory_get "
             "on 1-3 relevant hits where has_more=true or snippet is truncated; use snippet "
             "directly when has_more=false."
         ),
@@ -267,6 +274,25 @@ def _flag(args: dict, name: str) -> bool | None:
     if value is not None and not isinstance(value, bool):
         raise ValueError(f"{name} must be true or false, got {value!r}")
     return value
+
+
+def _text(args: dict, name: str) -> str | None:
+    """An optional text argument, trimmed; None when it was left out."""
+    value = args.get(name)
+    if value is not None and not isinstance(value, str):
+        raise ValueError(f"{name} must be a string, got {value!r}")
+    return value.strip() if value is not None else None
+
+
+def _task_answer(facade: MemoryFacade, payload: dict[str, object]) -> str:
+    """Answer of a task write: the ids, the dates the task now has, and the clock."""
+    meta = facade.entry_meta(str(payload["memory_id"]))
+    for name in ("due", "remind_at"):
+        value = getattr(meta, name)
+        if value:
+            payload[name] = value
+    payload["now"] = clock_text(None, facade.archive.zone())
+    return json.dumps(payload, ensure_ascii=False)
 
 
 def _note_spec(facade: MemoryFacade) -> ToolSpec:
@@ -438,6 +464,7 @@ def _task_spec(facade: MemoryFacade) -> ToolSpec:
         target_id = args.get("memory_id")
         if target_id is not None and (not isinstance(target_id, str) or not target_id.strip()):
             raise ValueError("memory_id must be a non-empty string")
+        dates = {name: _text(args, name) for name in ("due", "remind_at")}
         chat = _chat_conversation_id.get()
         force_new = args.get("force_new") is True
 
@@ -465,8 +492,10 @@ def _task_spec(facade: MemoryFacade) -> ToolSpec:
                         status=status,
                         chat=chat,
                         target_memory_id=matched.get("latest_memory_id"),
+                        **dates,
                     )
-                    return json.dumps(
+                    return _task_answer(
+                        facade,
                         {
                             "memory_id": sid,
                             "task_id": matched_tid,
@@ -478,7 +507,6 @@ def _task_spec(facade: MemoryFacade) -> ToolSpec:
                                 f"Pass task={matched_tid!r} next time."
                             ),
                         },
-                        ensure_ascii=False,
                     )
                 candidates = exact if len(exact) > 1 else similar
                 if candidates:
@@ -510,10 +538,10 @@ def _task_spec(facade: MemoryFacade) -> ToolSpec:
                 task=new_tid,
                 kind="checkpoint",
                 status=status or "open",
+                **dates,
             )
-            return json.dumps(
-                {"memory_id": sid, "task_id": new_tid, "created": True},
-                ensure_ascii=False,
+            return _task_answer(
+                facade, {"memory_id": sid, "task_id": new_tid, "created": True}
             )
 
         effective_topic = topic.strip() if isinstance(topic, str) and topic.strip() else "Update"
@@ -525,23 +553,27 @@ def _task_spec(facade: MemoryFacade) -> ToolSpec:
             status=status,
             chat=chat,
             target_memory_id=target_id.strip() if isinstance(target_id, str) else None,
+            **dates,
         )
-        return json.dumps(
-            {"memory_id": sid, "task_id": task, "created": False},
-            ensure_ascii=False,
-        )
+        return _task_answer(facade, {"memory_id": sid, "task_id": task, "created": False})
 
     return ToolSpec(
         name="memory_task",
         description=(
-            "Open, update, close, cancel, or reopen a multi-step L2 task card (not for one-turn "
-            "Q&A or hypothetical ideas). Check <memory_tasks> first; only call "
+            "Open, update, close, cancel, or reopen an L2 task card: a multi-step goal, or anything "
+            "the user has to do later or asks to be reminded of (not for one-turn Q&A or "
+            "hypothetical ideas). Check <memory_tasks> first; only call "
             "memory_search(scope='tasks') if the user references an older/closed task missing "
             "from <memory_tasks>. Omit task to open a new task; pass task=<task_id> to update "
             "in-place or change status (open/done/cancelled). Use content for structured delta "
             "(- done / - processing / - next / - decisions) without repeating summary. Close as "
             "done on completion (including natural acks) or cancelled when abandoned; never close "
-            "merely on a topic switch. Only opener/coordinator/user may close a task."
+            "merely on a topic switch. Only opener/coordinator/user may close a task. Set due when "
+            "the user gives a deadline and remind_at only when the user wants a message at a "
+            "certain time: Thyca then sends it by itself, once. Both are on the user's clock; the "
+            "answer gives now, and so does memory_search(scope='tasks'): work out the date from it, "
+            "never guess, and tell the user the date you saved. To postpone, change the dates on the "
+            "same task."
         ),
         parameters={
             "type": "object",
@@ -566,6 +598,14 @@ def _task_spec(facade: MemoryFacade) -> ToolSpec:
                     "type": "string",
                     "enum": list(TASK_STATUSES),
                     "description": "open (default on new), done when finished, cancelled when abandoned.",
+                },
+                "due": {
+                    "type": "string",
+                    "description": "Deadline: 'YYYY-MM-DD' or 'YYYY-MM-DDTHH:MM'. '' clears it; omit to keep it.",
+                },
+                "remind_at": {
+                    "type": "string",
+                    "description": "When Thyca shall write to the user: 'YYYY-MM-DDTHH:MM', not in the past. '' clears it; omit to keep it.",
                 },
                 "memory_id": {
                     "type": "string",

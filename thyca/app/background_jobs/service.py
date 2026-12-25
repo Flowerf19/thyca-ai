@@ -36,6 +36,7 @@ from thyca.memories.facade import MemoryFacade
 from thyca.memories.habits import habit_observations
 from thyca.memories.identity import bind_bot_id, reset_bot_id
 from thyca.memories.profile import format_card_line
+from thyca.memories.task_mentions import TaskMentions
 from thyca.memories.visibility import MemoryView, bound_memory_view, current_memory_view
 
 if TYPE_CHECKING:
@@ -89,6 +90,7 @@ class BackgroundJobsService:
     def __init__(self, deps: BackgroundJobsDeps) -> None:
         self._deps = deps
         self._job_facade = deps.facade
+        self.task_mentions = TaskMentions(self.job_facade)
         self._profile_signatures = None
         self._profile_last_run = 0.0
         self._idle_swept: dict[tuple[str, str], tuple[str, int, str, str]] = {}
@@ -272,17 +274,17 @@ class BackgroundJobsService:
         ]
 
     def _memory_task_rows(self, bot_id: str) -> list:
-        """Raw open-task catalog rows for one bot (WS-3 projection)."""
+        """Every open task the bot may read here, latest touched first (WS-3 projection)."""
 
         token = bind_bot_id(bot_id)
         try:
-            catalog = self.job_facade().tasks(status="open")
+            rows = self.job_facade().tasks(status="open", limit=None)["tasks"]
         finally:
             reset_bot_id(token)
-        return list(catalog.get("tasks", []))
+        return sorted(rows, key=lambda row: row["last_day"], reverse=True)
 
     def owned_tasks(self, bot_id: str, status: str, limit: int) -> list[dict]:
-        """Saved tasks of one status that ``bot_id`` itself owns, latest day first."""
+        """Saved tasks of one status that ``bot_id`` itself owns, nearest date first, then latest day."""
         return self.job_facade().tasks(status=status, owner=bot_id, limit=limit)["tasks"]
 
     def job_facade(self):

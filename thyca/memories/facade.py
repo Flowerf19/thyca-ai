@@ -1,6 +1,7 @@
 """Memory facade: remember / forget / reinforce / get / 3-ledger dispatch."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -62,11 +63,12 @@ from thyca.memories.task_ledger import (
     build_task_catalog,
     check_task_close_allowed,
     format_task_catalog,  # noqa: F401 -- reason: re-exported
+    task_dates_for_write,
 )
 from thyca.memories.task_ledger import (
     upsert_task_card as _upsert_task_card,
 )
-from thyca.memories.task_state import read_task_cards, settle_tasks
+from thyca.memories.task_state import change_tasks, read_task_cards, settle_tasks
 from thyca.memories.visibility import current_memory_view
 from thyca.memories.writer import MemoryWriter
 
@@ -107,6 +109,8 @@ class MemoryFacade:
         status: str | None = None,
         habit: str | None = None,
         habit_explicit: bool = False,
+        due: str | None = None,
+        remind_at: str | None = None,
     ) -> str:
         if importance is None:
             if task is not None:
@@ -126,6 +130,9 @@ class MemoryFacade:
         with self.writer.mutation_lock():
             if status in ("done", "cancelled") and task is not None:
                 check_task_close_allowed(self, task, now)
+            due, remind_at, said = task_dates_for_write(
+                self, task, status, due, remind_at, now
+            )
             self.active.ensure_files(now)
             moment = utc_now(now)
             entry = new_entry_id()
@@ -148,6 +155,9 @@ class MemoryFacade:
                 status=status,
                 habit=habit.strip() if isinstance(habit, str) else None,
                 habit_explicit=bool(habit_explicit),
+                due=due,
+                remind_at=remind_at,
+                said=said,
             )
             leaf = "\n".join(format_body(summary, content))
             with self.writer.lock_for(path):
@@ -172,12 +182,12 @@ class MemoryFacade:
         status: str | None = None,
         date_from: str | None = None,
         date_to: str | None = None,
-        limit: int = 20,
+        limit: int | None = 20,
         now: datetime | None = None,
         allow_own_cross_window: bool = False,
         owner: str | None = None,
     ) -> dict:
-        """Group visible task entries into a task catalog (phase 1A)."""
+        """Group visible task entries into a task catalog; ``limit=None`` gives all."""
         return build_task_catalog(
             self,
             status=status,
@@ -213,6 +223,8 @@ class MemoryFacade:
         proj: str | None = None,
         now: datetime | None = None,
         target_memory_id: str | None = None,
+        due: str | None = None,
+        remind_at: str | None = None,
     ) -> str:
         """Update an existing task card in-place or create a new checkpoint card."""
         return _upsert_task_card(
@@ -228,7 +240,17 @@ class MemoryFacade:
             proj=proj,
             now=now,
             target_memory_id=target_memory_id,
+            due=due,
+            remind_at=remind_at,
         )
+
+    def change_tasks(
+        self, change: Callable[[HeadingMeta], HeadingMeta], now: datetime | None = None
+    ) -> None:
+        """Change task headings for the system itself, on the cards of every bot."""
+        with self.writer.mutation_lock():
+            change_tasks(self.writer, change)
+            self._refresh_index(now)
 
     def record_habit_entry(
         self,
@@ -284,15 +306,19 @@ class MemoryFacade:
             now=now,
         )
 
+    def set_timezone(self, name: str) -> None:
+        """Follow a changed time zone of the config."""
+        self.active.timezone_name = name
+        self.archive.timezone_name = name
+
     def _locate_visible_block(
         self, memory_id_str: str | None, now: datetime | None
     ) -> tuple[HeadingMeta, list[str]] | None:
         return locate_visible_block(self, memory_id_str, now)
 
-    def _locate_visible_meta(
-        self, memory_id_str: str | None, now: datetime | None
-    ) -> HeadingMeta | None:
-        located = locate_visible_block(self, memory_id_str, now)
+    def entry_meta(self, memory_id: str, now: datetime | None = None) -> HeadingMeta | None:
+        """Heading fields of one visible entry, read from its day file."""
+        located = locate_visible_block(self, memory_id, now)
         return located[0] if located is not None else None
 
     def forget(self, memory_id: str, now: datetime | None = None) -> list[str]:

@@ -95,6 +95,8 @@ def _work_row(item: WorkItem) -> dict:
         "summary": saved.get("summary", ""),
         "status": item.status,
         "last_day": saved.get("last_day"),
+        "due": saved.get("due"),
+        "remind_at": saved.get("remind_at"),
         "waiting_on": item.waiting_on,
         "live": item.runtime_task is not None and not _is_closed(item),
     }
@@ -160,6 +162,9 @@ class BotOperationsService:
 
     def bot_work(self, bot_id: str) -> dict:
         """One bot's open work, schedule, and latest closed tasks.
+
+        Open work: live units, then saved tasks with the nearest due date or
+        reminder, then the rest by last day.
 
         Saved tasks are those the bot itself owns, not all it may read;
         live units are those of its own private chat, none before that

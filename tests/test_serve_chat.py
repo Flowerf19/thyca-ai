@@ -850,23 +850,23 @@ def test_bot_work_joins_saved_tasks_live_units_and_schedule(tmp_path: Path, monk
                 },
                 "open": [
                     {"title": "Viết bài giới thiệu", "summary": "Đang viết nháp",
-                     "status": "open", "last_day": linked_day,
+                     "status": "open", "last_day": linked_day, "due": None, "remind_at": None,
                      "waiting_on": None, "live": True},
                     {"title": "Đổi màu nút", "summary": "", "status": "delegated",
-                     "last_day": None, "waiting_on": "designer", "live": True},
+                     "last_day": None, "due": None, "remind_at": None, "waiting_on": "designer", "live": True},
                     {"title": "Nén ảnh bìa", "summary": "Còn 280 KB",
-                     "status": "open", "last_day": newer_day,
+                     "status": "open", "last_day": newer_day, "due": None, "remind_at": None,
                      "waiting_on": None, "live": False},
                     {"title": "Dọn thư mục ảnh", "summary": "Còn hai thư mục",
-                     "status": "open", "last_day": older_day,
+                     "status": "open", "last_day": older_day, "due": None, "remind_at": None,
                      "waiting_on": None, "live": False},
                 ],
                 "closed": [
                     {"title": "Bỏ banner cũ", "summary": "Không cần nữa",
-                     "status": "cancelled", "last_day": cancelled_day,
+                     "status": "cancelled", "last_day": cancelled_day, "due": None, "remind_at": None,
                      "waiting_on": None, "live": False},
                     {"title": "Sửa chỗ tải ảnh", "summary": "Đã xong",
-                     "status": "done", "last_day": done_day,
+                     "status": "done", "last_day": done_day, "due": None, "remind_at": None,
                      "waiting_on": None, "live": False},
                 ],
             }
@@ -879,7 +879,7 @@ def test_bot_work_joins_saved_tasks_live_units_and_schedule(tmp_path: Path, monk
                 "schedule": None,
                 "open": [
                     {"title": "Chia việc tuần", "summary": "Đã chia nửa",
-                     "status": "open", "last_day": thyca_day,
+                     "status": "open", "last_day": thyca_day, "due": None, "remind_at": None,
                      "waiting_on": None, "live": False},
                 ],
                 "closed": [],
@@ -957,7 +957,7 @@ def test_bot_work_unit_of_a_closed_saved_task_is_only_closed(tmp_path: Path) -> 
             assert after["open"] == []
             assert after["closed"][0] == {
                 "title": "Viết bài", "summary": "Xong rồi", "status": "done",
-                "last_day": app.job_facade().archive.day(now),
+                "last_day": app.job_facade().archive.day(now), "due": None, "remind_at": None,
                 "waiting_on": None, "live": False,
             }
             assert [(row["title"], row["live"]) for row in after["closed"][1:]] == [
@@ -993,7 +993,7 @@ def test_bot_work_unit_without_its_own_saved_task_stays_open(tmp_path: Path) -> 
             payload = _json(httpd, "/api/bots/coder/work")
             assert payload["open"] == [
                 {"title": title, "summary": "", "status": status,
-                 "last_day": None, "waiting_on": None, "live": True}
+                 "last_day": None, "due": None, "remind_at": None, "waiting_on": None, "live": True}
                 for title, status in (
                     ("gắn việc của bot khác", "open"),
                     ("gắn việc không có", "open"),
@@ -1053,7 +1053,7 @@ def test_bot_work_without_a_private_chat_creates_nothing(tmp_path: Path) -> None
                 "bot_id": "coder", "schedule": None,
                 "open": [
                     {"title": "Nén ảnh bìa", "summary": "Còn 280 KB",
-                     "status": "open", "last_day": day,
+                     "status": "open", "last_day": day, "due": None, "remind_at": None,
                      "waiting_on": None, "live": False},
                 ],
                 "closed": [],

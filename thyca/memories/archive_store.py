@@ -94,8 +94,9 @@ class ArchiveStore:
                         chunk_id, path, source_kind, timeline_day, memory_id, memory_title,
                         heading_raw, leaf_ord, line_start, line_end, text_raw, text_norm,
                         content_hash, expires_at, forgotten_at, project, chat_session, bots,
-                        task, cont, kind, status, habit, habit_explicit
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        task, cont, kind, status, habit, habit_explicit,
+                        due, remind_at, said
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         chunk.chunk_id,
                         chunk.path,
@@ -121,6 +122,9 @@ class ArchiveStore:
                         chunk.status,
                         chunk.habit,
                         1 if chunk.habit_explicit else 0,
+                        chunk.due,
+                        chunk.remind_at,
+                        chunk.said,
                     ),
                 )
             self._db.commit()
@@ -339,6 +343,9 @@ class ArchiveStore:
                            MAX(line_start) AS last_line,
                            MAX(memory_title) AS title,
                            MAX(status) AS status,
+                           MAX(due) AS due,
+                           MAX(remind_at) AS remind_at,
+                           MAX(said) AS said,
                            MAX(bots) AS bots,
                            MAX(chat_session) AS chat,
                            GROUP_CONCAT(text_raw, char(10)) AS text_raw

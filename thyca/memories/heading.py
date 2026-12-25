@@ -9,11 +9,14 @@ import hashlib
 import json
 import re
 import secrets
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 from zoneinfo import ZoneInfo
+
+from thyca.memories.task_dates import is_day, is_minute
 
 TTL_DAYS = {1: 3, 2: 7, 3: 30, 4: 90, 5: 180}
 DEFAULT_IMPORTANCE = 3
@@ -38,7 +41,7 @@ _LEGACY_ATTR = re.compile(r"\b(imp|exp)=(\S+)")
 class HeadingMeta:
     time: str
     title: str
-    entry_id: str | None
+    entry_id: str | None = None
     importance: int = DEFAULT_IMPORTANCE
     expires_at: str | None = None
     proj: str | None = None
@@ -50,6 +53,9 @@ class HeadingMeta:
     status: str | None = None
     habit: str | None = None
     habit_explicit: bool = False
+    due: str | None = None
+    remind_at: str | None = None
+    said: str | None = None
 
 
 def utc_now(now: datetime | None = None) -> datetime:
@@ -200,9 +206,7 @@ def parse_heading(line: str) -> HeadingMeta | None:
     time, title, comment = match.group(1), match.group(2).strip(), match.group(3) or ""
     if not title:
         return None
-    entry_id, importance, expires_at, proj, chat, bots, task, cont, kind, status, habit, habit_explicit = _parse_comment(comment)
-    return HeadingMeta(time, title, entry_id, importance, expires_at, proj, chat, bots,
-                        task, cont, kind, status, habit, habit_explicit)
+    return HeadingMeta(time=time, title=title, **_parse_comment(comment))
 
 
 def render_heading(meta: HeadingMeta) -> str:
@@ -229,6 +233,10 @@ def render_heading(meta: HeadingMeta) -> str:
         payload["kind"] = meta.kind
     if meta.status is not None:
         payload["status"] = meta.status
+    for key in ("due", "remind_at", "said"):
+        value = getattr(meta, key)
+        if value is not None:
+            payload[key] = value
     if meta.habit is not None:
         payload["habit"] = meta.habit
     if meta.habit_explicit:
@@ -282,58 +290,59 @@ def is_expired(expires_at: str | None, now: datetime | None = None) -> bool:
     return bool(expires_at) and not is_visible(expires_at, now)
 
 
-def _parse_comment(comment: str) -> tuple[str | None, int, str | None, str | None, str | None, tuple[str, ...] | None, str | None, str | None, str | None, str | None, str | None, bool]:
+def _parse_comment(comment: str) -> dict[str, Any]:
+    """Heading fields of a machine comment; what is missing or invalid is left out."""
     raw = comment.strip()
-    if not raw:
-        return None, DEFAULT_IMPORTANCE, None, None, None, None, None, None, None, None, None, False
     if raw.startswith("thyca"):
         rest = raw[5:].lstrip()
         if rest.startswith("{"):
             return _from_json(rest)
-    return (*_from_legacy(raw), None, None, None, None, None, None, None, None, False)
+    return _from_legacy(raw)
 
 
-def _from_json(blob: str) -> tuple[str | None, int, str | None, str | None, str | None, tuple[str, ...] | None, str | None, str | None, str | None, str | None, str | None, bool]:
+def _from_json(blob: str) -> dict[str, Any]:
     try:
         data = json.loads(blob)
     except json.JSONDecodeError:
-        return None, DEFAULT_IMPORTANCE, None, None, None, None, None, None, None, None, None, False
+        return {}
     if not isinstance(data, dict):
-        return None, DEFAULT_IMPORTANCE, None, None, None, None, None, None, None, None, None, False
-    entry = data.get("id")
-    entry_id = entry if isinstance(entry, str) and ENTRY_ID_RE.fullmatch(entry) else None
-    importance = _coerce_imp(data.get("imp"))
-    exp = data.get("exp")
-    expires_at = exp if isinstance(exp, str) and EXP_RE.fullmatch(exp) else None
-    proj = data.get("proj")
-    chat = data.get("chat")
-    proj = proj if isinstance(proj, str) and proj else None
-    chat = chat if isinstance(chat, str) and chat else None
-    bots = _coerce_bots(data.get("bots"))
-    task = data.get("task")
-    task = task if isinstance(task, str) and TASK_ID_RE.fullmatch(task) else None
-    cont = data.get("cont")
-    cont = cont if isinstance(cont, str) and cont and "#" in cont else None
-    kind = data.get("kind")
-    kind = kind if kind in TASK_KINDS else None
-    status = data.get("status")
-    status = status if status in TASK_STATUSES else None
-    habit = data.get("habit")
-    habit = habit if isinstance(habit, str) and habit.strip() else None
-    if kind is None:
-        habit = None
-    habit_explicit = data.get("habit_explicit") is True
-    return entry_id, importance, expires_at, proj, chat, bots, task, cont, kind, status, habit, habit_explicit
+        return {}
+
+    def text(key: str, valid: Callable[[str], object]) -> str | None:
+        value = data.get(key)
+        return value if isinstance(value, str) and valid(value) else None
+
+    kind = text("kind", TASK_KINDS.__contains__)
+    return {
+        "entry_id": text("id", ENTRY_ID_RE.fullmatch),
+        "importance": _coerce_imp(data.get("imp")),
+        "expires_at": text("exp", EXP_RE.fullmatch),
+        "proj": text("proj", bool),
+        "chat": text("chat", bool),
+        "bots": _coerce_bots(data.get("bots")),
+        "task": text("task", TASK_ID_RE.fullmatch),
+        "cont": text("cont", lambda value: "#" in value),
+        "kind": kind,
+        "status": text("status", TASK_STATUSES.__contains__),
+        "due": text("due", lambda value: is_day(value) or is_minute(value)),
+        "remind_at": text("remind_at", is_minute),
+        "said": text("said", is_day),
+        "habit": text("habit", str.strip) if kind is not None else None,
+        "habit_explicit": data.get("habit_explicit") is True,
+    }
 
 
-def _from_legacy(raw: str) -> tuple[str | None, int, str | None]:
+def _from_legacy(raw: str) -> dict[str, Any]:
     id_match = _LEGACY_ID.search(raw)
     attrs = dict(_LEGACY_ATTR.findall(raw))
-    entry_id = id_match.group(1) if id_match else None
-    importance = _coerce_imp(int(attrs["imp"]) if "imp" in attrs and attrs["imp"].isdigit() else None)
     exp = attrs.get("exp")
-    expires_at = exp if exp and EXP_RE.fullmatch(exp) else None
-    return entry_id, importance, expires_at
+    return {
+        "entry_id": id_match.group(1) if id_match else None,
+        "importance": _coerce_imp(
+            int(attrs["imp"]) if "imp" in attrs and attrs["imp"].isdigit() else None
+        ),
+        "expires_at": exp if exp and EXP_RE.fullmatch(exp) else None,
+    }
 
 
 def _coerce_bots(value: object) -> tuple[str, ...] | None:

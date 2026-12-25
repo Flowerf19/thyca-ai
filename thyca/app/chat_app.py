@@ -306,6 +306,7 @@ class ChatApp:
             injected_connect=self._injected_connect,
             facade=self._memory_facade,
         ))
+        self._runtime.task_mentions = self._background_jobs.task_mentions
 
         self._conversations_admin = ConversationAdminService(ConversationAdminDeps(
             root=self._root,
@@ -317,7 +318,7 @@ class ChatApp:
             agent_status=self._agent_status,
             window_for=self._webui.window_for,
             current_cfg=self._current_cfg,
-            set_zone=lambda zone: setattr(self, "_zone", zone),
+            set_timezone=self._set_timezone,
             sync_mcp=self._sync_mcp,
             detail_fn=self._detail,
             flush_memory=self._flush_bot_memory,
@@ -529,6 +530,12 @@ class ChatApp:
                 stop_fn(bot_id, reason="bot_deleted", drop=True)
             )
             self._refresh_mcp_registry([], removed)
+
+    def _set_timezone(self, name: str) -> None:
+        """Every clock of the app follows the time zone of the present config."""
+        self._memory.timezone_name = name
+        self._memory_facade.set_timezone(name)
+        self._zone = ZoneInfo(name)
 
     def _sync_mcp(self, turn_cfg: Config) -> None:
         """Converge global and per-bot MCP servers to current config and Vault state."""

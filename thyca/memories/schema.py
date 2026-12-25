@@ -39,6 +39,7 @@ def init_schema(db: sqlite3.Connection) -> None:
     elif row["value"] != SCHEMA_VERSION:
         migrate(db, row["value"])
     ensure_v8_columns(db)
+    ensure_heading_columns(db)
     db.execute("CREATE INDEX IF NOT EXISTS chunks_bots ON chunks(bots)")
     db.execute("CREATE INDEX IF NOT EXISTS chunks_task ON chunks(task)")
     db.execute("CREATE INDEX IF NOT EXISTS chunks_memory ON chunks(memory_id)")
@@ -176,6 +177,20 @@ def ensure_v8_columns(db: sqlite3.Connection) -> None:
     for name, ddl in V8_COLUMNS:
         if name not in columns:
             db.execute(f"ALTER TABLE chunks ADD COLUMN {name} {ddl}")
+    db.commit()
+
+
+HEADING_COLUMNS = ("due", "remind_at", "said")
+
+
+def ensure_heading_columns(db: sqlite3.Connection) -> None:
+    """Copies of newer heading fields; a new column makes every file read again."""
+    columns = {str(row["name"]) for row in db.execute("PRAGMA table_info(chunks)")}
+    missing = [name for name in HEADING_COLUMNS if name not in columns]
+    for name in missing:
+        db.execute(f"ALTER TABLE chunks ADD COLUMN {name} TEXT")
+    if missing:
+        db.execute("UPDATE source_files SET mtime_ns = -1")
     db.commit()
 
 

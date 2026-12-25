@@ -11,7 +11,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from zoneinfo import ZoneInfo
 
 from thyca.agents.compacting import compact_with_llm
 from thyca.app.summarizing import LlmSummarizer
@@ -49,7 +48,7 @@ class ConversationAdminDeps:
     """Concrete collaborators for :class:`ConversationAdminService`.
 
     Values are captured once (ChatApp never rebinds them). Mutable
-    runtime configuration flows through callables: ``set_zone`` applies
+    runtime configuration flows through callables: ``set_timezone`` applies
     the compaction timezone, ``sync_mcp`` hot-reloads providers,
     ``detail_fn``/``flush_memory``/``overhead_fn`` reach sibling
     services through ChatApp's thin wrappers.
@@ -66,7 +65,7 @@ class ConversationAdminDeps:
     injected_connect: Any
     window_for: Callable[[ConversationRuntime], WindowRef]
     current_cfg: Callable[[], Config]
-    set_zone: Callable[[ZoneInfo], None]
+    set_timezone: Callable[[str], None]
     sync_mcp: Callable[[Config], None]
     detail_fn: Callable[..., dict]
     flush_memory: Callable[..., Any]
@@ -168,8 +167,7 @@ class ConversationAdminService:
         if model is not None:
             base_cfg = overlay_turn_cfg(base_cfg, model, None)
         self._deps.memory.tail_kb = base_cfg.limits.hotTailKB
-        self._deps.memory.timezone_name = base_cfg.timeline.timezone
-        self._deps.set_zone(ZoneInfo(base_cfg.timeline.timezone))
+        self._deps.set_timezone(base_cfg.timeline.timezone)
         self._deps.sync_mcp(base_cfg)
         with self._deps.claim_lock:
             room = self._deps.conversations.store.load(conversation_id)

@@ -41,6 +41,9 @@ CREATE TABLE IF NOT EXISTS chunks(
   status         TEXT,
   habit          TEXT,
   habit_explicit INTEGER NOT NULL DEFAULT 0,
+  due            TEXT,
+  remind_at      TEXT,
+  said           TEXT,
   UNIQUE(path, memory_id, leaf_ord)
 );
 

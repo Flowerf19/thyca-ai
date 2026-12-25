@@ -127,6 +127,8 @@ class MemoryWriter:
         habit: str | None = None,
         habit_explicit: bool | None = None,
         importance: int | None = None,
+        due: str | None = None,
+        remind_at: str | None = None,
         task_updated_day: str | None = None,
         now: datetime | None = None,
     ) -> None:
@@ -134,7 +136,7 @@ class MemoryWriter:
 
         entry_id stays untouched — the id the index and callers hold never
         changes. Every field only changes when the caller passes it (omit =
-        keep). A new importance and any change of a task renew the lifetime
+        keep); an empty ``due`` or ``remind_at`` clears it. A new importance and any change of a task renew the lifetime
         from ``now``; other edits keep the expiry. keep_details keeps
         the existing body lines after the summary line (summary-only update).
         """
@@ -146,6 +148,8 @@ class MemoryWriter:
                 task=task, cont=cont, kind=kind, status=status, habit=habit,
                 habit_explicit=habit_explicit,
                 importance=importance,
+                due=due,
+                remind_at=remind_at,
                 origin_day=memory_id.split("#", 1)[0],
                 task_updated_day=task_updated_day,
                 now=now,
@@ -169,6 +173,8 @@ class MemoryWriter:
         habit: str | None = None,
         habit_explicit: bool | None = None,
         importance: int | None = None,
+        due: str | None = None,
+        remind_at: str | None = None,
         origin_day: str = "",
         task_updated_day: str | None = None,
         now: datetime | None = None,
@@ -192,6 +198,8 @@ class MemoryWriter:
             and habit is None
             and habit_explicit is None
             and importance is None
+            and due is None
+            and remind_at is None
         ):
             return
         lines = _read_lines(path)
@@ -219,6 +227,8 @@ class MemoryWriter:
                 habit=meta.habit if habit is None else habit,
                 habit_explicit=meta.habit_explicit if habit_explicit is None else habit_explicit,
                 importance=meta.importance if importance is None else importance,
+                due=meta.due if due is None else due or None,
+                remind_at=meta.remind_at if remind_at is None else remind_at or None,
             )
             try:
                 validate_task_meta(

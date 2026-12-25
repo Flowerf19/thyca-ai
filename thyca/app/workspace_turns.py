@@ -10,7 +10,6 @@ semantics (follow/cancel/409 unchanged).
 from __future__ import annotations
 
 import uuid
-from zoneinfo import ZoneInfo
 
 from thyca.agents.events import EventSink, TurnEvent
 from thyca.app.loop_turns import TurnCancelled
@@ -128,8 +127,7 @@ class WorkspaceTurnService:
             resolved_cfg.effective_limits().softTimeoutS
         )
         app._memory.tail_kb = resolved_cfg.effective_limits().hotTailKB
-        app._memory.timezone_name = base_cfg.timeline.timezone
-        app._zone = ZoneInfo(base_cfg.timeline.timezone)
+        app._set_timezone(base_cfg.timeline.timezone)
         app._sync_mcp(resolved_cfg)
         with app._claim_lock:
             hub = app._turns.claim(conversation_id)

@@ -99,7 +99,7 @@ classDiagram
 | Hot files | `thyca/memories/active.py` |
 | Tool handlers | `thyca/tools/` |
 | OpenAI HTTP | `thyca/llms/` |
-| REPL / `-p` / chat app | `thyca/app/` |
+| Chat app | `thyca/app/` |
 
 ## Ranh giới mới sau refactor (M1)
 

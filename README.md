@@ -41,17 +41,6 @@ thyca update                    # upgrade thyca-ai via uv
 thyca help                      # list commands and options
 ```
 
-## Command line
-
-```bash
-thyca -p "your question"                    # one quick turn with the default bot
-thyca --bot <bot_id> -p "your question"     # one turn with a specific bot
-thyca --group <group_id> -p "your question" # one turn in a group conversation
-thyca                                       # interactive chat (REPL)
-```
-
-Add `--model <id>` to override the model for a single run.
-
 ## Your data stays local
 
 Everything runs on your machine: the web UI is served on loopback only (`127.0.0.1`), conversations live in a local SQLite database, and long-term memory is Markdown under `~/.thyca`. API keys are stored locally and never sent back to the browser after saving.

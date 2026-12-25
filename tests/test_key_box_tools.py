@@ -174,50 +174,6 @@ def test_request_key_list_keys_and_share_key_cards_and_isolation(tmp_path: Path)
         app.shutdown()
 
 
-def test_request_key_cli_prompt_fulfills_inline(tmp_path: Path) -> None:
-    vault = VaultService(tmp_path, kdf_params=_FAST_KDF)
-    vault.unlock(DEFAULT_PASSPHRASE)
-    cfg = _seeded_cfg()
-    save(cfg, tmp_path / "config.json", vault=vault)
-    app = ChatApp(tmp_path, cfg, connect=_IdleLLM(), vault=vault)
-    try:
-        app._admin_deps.cli_key_prompt = lambda **kwargs: {
-            "value": "cli-secret-val-123",
-            "storage": "ram",
-            "ttl_mode": "fixed",
-            "ttl_seconds": 300,
-        }
-        bt = bind_bot_id("thyca")
-        ct = bind_bot_turn_context(
-            BotTurnContext(sender_id="thyca", room_id=app.bot_dm("thyca")["conversation_id"], thyca_dir=tmp_path)
-        )
-        try:
-            res = asyncio.run(
-                app._gateway.submit(
-                    ToolCall(
-                        id="cli1",
-                        name="request_key",
-                        arguments={
-                            "key_id": "gh_pat",
-                            "reason": "Query PRs",
-                            "targets": ["mcp:github"],
-                        },
-                    )
-                )
-            )
-            data = json.loads(res.content)
-            assert data["ok"] is True
-            assert data["status"] == "fulfilled"
-            assert data["storage"] == "ram"
-            assert data["handle"] == "{{key:gh_pat}}"
-            assert vault.resolve_bot_key("thyca", owner_bot_id=None, key_id="gh_pat", target="mcp:github") == "cli-secret-val-123"
-        finally:
-            reset_bot_turn_context(ct)
-            reset_bot_id(bt)
-    finally:
-        app.shutdown()
-
-
 def test_key_and_share_requests_cancelled_on_card_delivery_failure_and_bad_ttl_rejected(
     tmp_path: Path,
 ) -> None:

@@ -18,8 +18,7 @@ Mục tiêu của file này là mô tả trạng thái thật tại HEAD. Mã ng
 - Tên hành tinh thống nhất từ backend (`AVATAR_VARIANTS = sun, mercury..pluto` trong `thyca/bots/card.py`) tới frontend. `BotRegistry` giới hạn đội tối đa **9 bot con + `thyca` = 10 tổng** (`MAX_CHILD_BOTS = 9`, `MAX_TOTAL_BOTS = 10`, khóa qua `<root>/bots.lock`, tính cả bot tạm dừng) khớp đủ 10 thiên thể.
 - Hộp thoại `#exchange-modal` chỉ hiển thị 3 tin A2A gần nhất ở UI (giữ nguyên dữ liệu backend).
 - Lượt gốc và lượt con dùng chung `BotRuntime` qua `ChatApp` và `WorkspaceTurnService`.
-- CLI đi qua `ChatApp.turn`. Không còn bộ thực thi lượt gốc riêng. Không còn `thyca/app/run_turn.py`.
-- CLI chọn hội thoại bằng `--bot <bot_id>` (DM) hoặc `--group <group_id>` (nhóm). Hai cờ này loại trừ nhau.
+- CLI chỉ quản lý máy chủ; mọi lượt trò chuyện đi qua `ChatApp.turn` từ WebUI. Không còn bộ thực thi lượt gốc riêng. Không còn `thyca/app/run_turn.py`.
 - Cờ cũ `--session` và `--continue` đã bị gỡ.
 
 ## API hội thoại
@@ -90,7 +89,7 @@ Mục tiêu của file này là mô tả trạng thái thật tại HEAD. Mã ng
 - Mọi khóa bí mật (Provider API keys + chìa khóa tool/MCP theo bot) nằm trong SQLite mã hóa `<root>/secrets.db` (WAL, mode `0600`) dùng Envelope Encryption 2 lớp (`scrypt` -> `KEK` bọc `DEK` 32B; `AES-256-GCM` + AAD `v1|<scope>|<owner>|<key_id>`).
 - `DEK` chỉ sống trong RAM và bị xóa khi khóa két, auto-lock, tắt hoặc khởi động lại; `thyca serve` luôn khởi động ở trạng thái khóa (mật khẩu mặc định `thyca`, đổi trực tiếp trong WebUI bằng re-wrap DEK).
 - Mọi chìa khóa bot phân tách rõ **Sở hữu (Owner: `{{key:<key_id>}}`)** và **Được chia sẻ (Shared: `{{key:<owner>/<key_id>}}`, chỉ dùng theo giao tập target, không xem/sửa/chia sẻ lại, thu hồi theo tầng)**. Wildcard `*` không bao giờ cho phép `bash`.
-- Agent không bao giờ thấy chuỗi bí mật thô: yêu cầu khóa qua `request_key` (thẻ Key Box trong DM riêng hoặc `getpass` ở CLI), chia sẻ qua `share_key` (cần người dùng duyệt), truyền handle mờ vào tool để `ToolGateway` tiêm bản sao mới và lọc `[REDACTED:key:...]` ở đầu ra.
+- Agent không bao giờ thấy chuỗi bí mật thô: yêu cầu khóa qua `request_key` (thẻ Key Box trong DM riêng), chia sẻ qua `share_key` (cần người dùng duyệt), truyền handle mờ vào tool để `ToolGateway` tiêm bản sao mới và lọc `[REDACTED:key:...]` ở đầu ra.
 - MCP riêng của từng bot nằm tại `bots/<bot_id>/mcp.json` (mode `0600`), cô lập chặt (ẩn và chặn cả `thyca`), tự tắt ngay khi khóa két, thu hồi/hết hạn khóa/grant hoặc xóa bot; bot đề xuất gắn/cập nhật/gỡ qua `propose_mcp` (và xem trạng thái qua `list_mcp`) với thẻ duyệt 1-click `mcp_approval` trong DM (gộp tự động chia sẻ khóa Vault còn thiếu của proposer) lưu đề xuất tại `<root>/mcp_requests.json` (mode `0600`, bị `PathGuard` & `BotPolicy` chặn với mọi bot).
 
 ## MCP runtime

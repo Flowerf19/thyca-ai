@@ -414,7 +414,7 @@ def test_cli_serve_flag_conflicts(tmp_path: Path) -> None:
     assert not args.foreground
     assert args.port == 19502
     out, err = StringIO(), StringIO()
-    cli = Cli(thyca_dir=tmp_path, stdin=StringIO(""), stdout=out, stderr=err)
+    cli = Cli(thyca_dir=tmp_path, stdout=out, stderr=err)
     assert cli.main(["serve", "-p", "hi"]) == 2
     assert "unrecognized arguments" in err.getvalue()
     assert cli.main(["serve", "--port", "0"]) == 2

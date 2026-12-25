@@ -55,46 +55,6 @@ def _request_key_spec(deps) -> ToolSpec:
         except ValueError as exc:
             return f"invalid argument: {exc}"
 
-        cli_prompt = getattr(deps, "cli_key_prompt", None)
-        if callable(cli_prompt):
-            prompted = cli_prompt(
-                bot_id=sender,
-                key_id=key_id.strip(),
-                label=str(label).strip(),
-                reason=reason.strip(),
-                targets=targets,
-            )
-            if prompted is not None:
-                if prompted.get("denied"):
-                    return json.dumps(
-                        {"ok": False, "status": "denied", "key_id": key_id.strip()},
-                        ensure_ascii=False,
-                    )
-                try:
-                    stored = vault.put_bot_key(
-                        sender,
-                        key_id.strip(),
-                        str(prompted["value"]),
-                        label=str(label).strip(),
-                        targets=prompted.get("targets") or targets,
-                        storage=str(prompted.get("storage", "vault")),
-                        ttl_mode=str(prompted.get("ttl_mode", "persistent")),
-                        ttl_seconds=prompted.get("ttl_seconds"),
-                    )
-                except (VaultError, ValueError) as exc:
-                    return f"request_key failed: {exc}"
-                return json.dumps(
-                    {
-                        "ok": True,
-                        "status": "fulfilled",
-                        "key_id": stored["key_id"],
-                        "handle": stored["handle"],
-                        "targets": stored["targets"],
-                        "storage": stored["storage"],
-                    },
-                    ensure_ascii=False,
-                )
-
         if deps.dm_resolve is None or deps.dm_card_post is None:
             return "request_key failed: Key Box DM card delivery is unavailable here"
         dm_id = deps.dm_resolve(sender)

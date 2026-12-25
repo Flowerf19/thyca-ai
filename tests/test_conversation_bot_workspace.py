@@ -8,7 +8,6 @@ BotPostingService, WebUI adapters, CLI, A2A) run unchanged.
 from __future__ import annotations
 
 import uuid
-from io import StringIO
 from pathlib import Path
 
 import pytest
@@ -17,14 +16,12 @@ from seeded_config import seeded_config
 from thyca.agents.observe import Observe
 from thyca.app.a2a_delivery import A2ADeliveryDeps, A2ADeliveryService
 from thyca.app.bot_posting import BotPostingDeps, BotPostingService
-from thyca.app.cli import Cli
 from thyca.app.webui_channel import WebUIChannelAdapter, WebUIOutboundAdapter
 from thyca.bots.bus import Bus
 from thyca.bots.card import BotCard
 from thyca.bots.private_followups import PrivateFollowupStore
 from thyca.bots.registry import BotRegistry
 from thyca.bots.runtime import BotRuntime
-from thyca.configs import save
 from thyca.conversations.runtime import ConversationManager
 from thyca.conversations.store import (
     AdminStore,
@@ -38,7 +35,6 @@ from thyca.conversations.store.runtime import ensure_runtime_store
 from thyca.core.channel import ChannelAction, WindowRef
 from thyca.core.conversation import ConversationRef
 from thyca.core.protocol import Message
-from thyca.llms.llm_base import ChatReply
 from thyca.memories.visibility import MemoryView
 
 
@@ -275,25 +271,6 @@ def test_webui_channel_adapter_land_on_runtime_root(tmp_path: Path) -> None:
         ctx=_Ctx())
     assert choice == {'ok': True}
     assert calls[-1][0] == 'card_post'
-
-
-def test_cli_oneshot_routes_through_chat_turn_on_runtime_root(tmp_path: Path) -> None:
-    """The CLI channel adapts through ``ChatApp.turn`` on a fixture root."""
-
-
-    save(seeded_config(), tmp_path / 'config.json')
-
-    class _FakeConnect:
-        async def chat(self, messages, tools=None):
-            return ChatReply(content='fixture reply', model='m',
-                             usage={'prompt_tokens': 2, 'completion_tokens': 1,
-                                    'total_tokens': 3})
-
-    out, err = StringIO(), StringIO()
-    cli = Cli(thyca_dir=tmp_path, connect=_FakeConnect(),
-              stdin=StringIO(''), stdout=out, stderr=err)
-    assert cli.main(['-p', 'hello']) == 0
-    assert 'fixture reply' in out.getvalue()
 
 
 def test_a2a_record_bus_events_on_runtime_root(tmp_path: Path) -> None:

@@ -30,6 +30,7 @@ Không ghi nhật ký kỹ thuật (tên code, số test, trạng thái phát h�
 - Bảo quên một thói quen thì nó rời khỏi ghi chú riêng của bot và hồ sơ chung, không tự quay lại. Thói quen cũ chỉ còn một dòng trong hồ sơ cũng quên được.
 - Thói quen bạn dặn chỉ một bot biết thì ở lại với bot đó. Đã lỡ vào hồ sơ chung thì chỉ cần dặn lại là nó rời đi.
 - Trang web lạ không còn gửi được tin, đổi cài đặt hay lấy khóa từ Thyca đang chạy trên máy bạn.
+- Không còn trò chuyện trong terminal, hãy dùng trang web. Các lệnh thyca serve, stop và update vẫn như cũ.
 - Đổi địa chỉ của một kết nối mà vẫn dùng khóa đã lưu thì cần mật khẩu két. Nhập lại khóa thì không cần.
 - Khi két còn dùng mật khẩu mặc định, menu có một dòng nhắc bạn đổi.
 - Công cụ đã tắt trên thẻ của bot giờ bị chặn hẳn, kể cả với Thyca.

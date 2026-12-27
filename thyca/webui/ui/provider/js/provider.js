@@ -35,8 +35,7 @@ root.setAttribute('aria-label', 'Nội dung kết nối AI');
 root.insertAdjacentHTML('beforeend', document.querySelector('#tpl-provider').innerHTML);
 
 function setStatus(text, kind = '') {
-  const el = $('#page-status'); el.hidden = !text; el.textContent = text || '';
-  el.className = 'page-status' + (kind ? ' s-' + kind : '');
+  showStatus($('#page-status'), text, kind);
 }
 function setSaveStatus(text, kind = '') {
   const el = $('#save-status');

@@ -8,7 +8,4 @@
 .status-line.s-warn{color:var(--warn-ink)}
 .status-line.s-error{color:var(--danger-ink)}
 .status-line:is(.s-ok,.s-warn,.s-error):before{background:currentColor}
-.page-status{position:sticky;top:0;z-index:3;margin:0;padding:11px 16px;border-radius:14px;background:var(--chip);font-size:var(--fs-sm);line-height:1.5}
-.page-status.s-error{background:var(--danger-bg);color:var(--danger-ink)}
-.page-status.s-ok{background:var(--ok-bg);color:var(--ok-ink)}
-.page-status.s-warn{background:var(--warn-bg);color:var(--warn-ink)}
+.page-status{position:sticky;top:0;z-index:3}

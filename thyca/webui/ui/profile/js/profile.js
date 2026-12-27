@@ -59,7 +59,7 @@ const botDrafts = new Map();
 function setStatus(node, text, kind = '') {
   if (!node) return;
   node.hidden = !text;
-  node.className = 'page-status' + (kind ? ' ' + kind : '');
+  node.className = 'page-status notice' + (kind ? ' ' + kind : '');
   node.textContent = text || '';
 }
 
@@ -686,7 +686,7 @@ function renderEditCard(file) {
           <article class="markdown-body profile-content" id="edit-preview"></article>
         </div>
       </div>
-      <p class="page-status" id="edit-status" role="status" hidden></p>
+      <p class="page-status notice" id="edit-status" role="status" hidden></p>
       <div class="profile-editor-footer">
         <button class="primary-action" type="submit" id="edit-save">Lưu file</button>
         <button class="quiet-button" type="button" id="edit-cancel">Hủy</button>
@@ -706,7 +706,7 @@ function renderSectionEditorForm(isNew) {
       <span>Nội dung markdown</span>
       <textarea id="section-edit-body" spellcheck="false" placeholder="Ghi ý chính dạng gạch đầu dòng hoặc đoạn ngắn..."></textarea>
     </label>
-    <p class="page-status" id="section-edit-status" role="status" hidden></p>
+    <p class="page-status notice" id="section-edit-status" role="status" hidden></p>
     <div class="profile-editor-footer">
       <button class="primary-action" type="submit" id="section-edit-save">${isNew ? 'Thêm mục' : 'Lưu mục'}</button>
       <button class="quiet-button" type="button" id="section-edit-cancel">Hủy</button>

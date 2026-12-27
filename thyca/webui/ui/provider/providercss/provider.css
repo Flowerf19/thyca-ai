@@ -13,8 +13,6 @@
 .provider-shell [aria-invalid="true"]{border-color:var(--danger-ink)}
 .provider-shell .model-pick-row{display:flex;align-items:flex-end;flex-wrap:wrap;gap:10px}
 .provider-shell .model-picker-field{flex:1 1 280px}
-.provider-shell .ownership-warning,.provider-shell .legacy-url-warning{margin:0;padding:11px 16px;border-radius:14px;background:var(--warn-bg);color:var(--warn-ink);font-size:var(--fs-sm);line-height:1.5;overflow-wrap:anywhere}
-.provider-shell .legacy-url-warning{background:var(--chip);color:var(--muted)}
 .provider-shell .model-advanced{margin-block:0;border-color:var(--line)}
 .provider-shell .model-advanced .fold-body{display:grid;gap:18px;padding:4px 14px 16px}
 .provider-shell #m-efforts-wrap>legend{padding:0}
@@ -23,7 +21,7 @@
 .provider-shell .price-fields,.provider-shell .model-limits-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .provider-shell .model-limits-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 .provider-shell .effort-checks{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
-.provider-shell .effort-chip{display:flex;flex:1 1 0;align-items:center;justify-content:center;gap:8px;min-width:0;min-height:var(--control);padding:0 8px;border:1.5px solid var(--line);border-radius:13px;font-size:var(--fs-sm);cursor:pointer}
+.provider-shell .effort-chip{display:flex;flex:1 1 0;align-items:center;justify-content:center;gap:8px;min-width:0;min-height:var(--control);padding:0 8px;border:1.5px solid var(--line);border-radius:var(--r-md);font-size:var(--fs-sm);cursor:pointer}
 .provider-shell .effort-chip:hover{background:var(--chip)}
 .provider-shell .effort-chip[data-active="true"]{border-color:var(--edge);background:var(--bubble);color:var(--name);font-weight:600}
 .provider-shell .effort-chip .effort-check{width:18px;min-height:0}
@@ -35,7 +33,7 @@
 .provider-shell .saved-models-head{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 14px;margin-bottom:12px}
 .provider-shell .saved-models-head p{margin:0}
 .provider-shell .saved-model-rows{display:grid;gap:8px;list-style:none;margin:0;padding:0}
-.provider-shell .saved-model-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;padding:10px 8px 10px 14px;border:1px solid var(--line);border-radius:16px}
+.provider-shell .saved-model-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;padding:10px 8px 10px 14px;border:1px solid var(--line);border-radius:var(--r-lg)}
 .provider-shell .saved-model-row:hover{background:var(--chip)}
 .provider-shell .saved-model-row[data-editing="true"]{border-color:var(--edge);background:var(--chip)}
 .provider-shell .saved-model-row[data-editing="false"] .saved-model-info{cursor:pointer}

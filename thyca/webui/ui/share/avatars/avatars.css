@@ -14,7 +14,7 @@ planet-cat:empty{aspect-ratio:1}
 .group-slot planet-cat{width:100%}
 .group-slot.is-speaker{z-index:1;transform:translateY(-5px) scale(1.18);transform-origin:50% 100%}
 .group-slot .empty-seat{width:72%;margin:0 14% 5px;stroke-width:2.4}
-.group-slot-more,.group-mini-more{display:inline-grid;place-items:center;min-width:26px;height:22px;padding:0 6px;border-radius:11px;background:var(--bubble);color:var(--name);font-size:var(--fs-2xs);font-weight:600}
+.group-slot-more,.group-mini-more{display:inline-grid;place-items:center;min-width:26px;height:22px;padding:0 6px;border-radius:var(--r-sm);background:var(--bubble);color:var(--name);font-size:var(--fs-2xs);font-weight:600}
 .group-slot-more{margin:0 0 9px 4px}
 .group-cluster{display:inline-flex;align-items:center;flex-shrink:0}
 .group-cluster planet-cat+planet-cat{margin-left:-9px}

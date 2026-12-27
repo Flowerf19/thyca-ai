@@ -144,7 +144,7 @@
         notice = document.createElement('aside'); notice.dataset.setupNotice = 'true';
         notice.setAttribute('role', 'status'); notice.setAttribute('aria-live', 'polite'); host.prepend(notice);
       }
-      notice.className = 'setup-notice setup-notice-checking'; notice.textContent = 'Kiểm tra cấu hình model…';
+      notice.className = 'setup-notice notice'; notice.textContent = 'Kiểm tra cấu hình model…';
       return;
     }
     host.querySelectorAll(':scope > [data-setup-notice]').forEach(notice => notice.remove());
@@ -156,7 +156,7 @@
       notice.setAttribute('role', 'status'); notice.setAttribute('aria-live', 'polite');
       view.prepend(notice);
     }
-    notice.className = `setup-notice setup-notice-${setupState}`;
+    notice.className = setupState === 'error' ? 'setup-notice notice s-error' : 'setup-notice notice';
     notice.replaceChildren();
     if (setupState === 'checking') {
       notice.textContent = 'Kiểm tra cấu hình model…';
@@ -437,7 +437,7 @@
   }
   function showError(view, error, retry) {
     let note = view.querySelector('.spa-error');
-    if (!note) { note = document.createElement('div'); note.className = 'spa-error'; note.setAttribute('role', 'alert'); view.append(note); }
+    if (!note) { note = document.createElement('div'); note.className = 'spa-error notice s-error'; note.setAttribute('role', 'alert'); view.append(note); }
     note.replaceChildren(document.createTextNode(`Không thể mở màn hình: ${error?.message || error} `));
     const button = document.createElement('button'); button.type = 'button'; button.textContent = 'Thử lại';
     button.addEventListener('click', retry, { once: true }); note.append(button);

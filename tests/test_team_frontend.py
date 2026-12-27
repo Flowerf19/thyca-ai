@@ -2522,7 +2522,7 @@ def test_index_html_scripts_defs_and_static_markup() -> None:
         (CHAT_DIR / src).resolve() for src in scripts if not src.startswith(planets)}, "every planet file is loaded"
     sheets = re.findall(r'<link rel="stylesheet" href="([^"]+)"', html)
     assert sheets == ["../share/fonts.css", "../share/base.css",
-                      *(f"../share/ui/{name}.css" for name in ("field", "secret-field", "status", "fold", "button", "tag", "note", "card")), "../share/dock.css", "../share/team.css", "../share/side.css", "../share/avatars/avatars.css",
+                      *(f"../share/ui/{name}.css" for name in ("field", "secret-field", "status", "fold", "button", "tag", "note", "card", "notice")), "../share/dock.css", "../share/team.css", "../share/side.css", "../share/avatars/avatars.css",
                       "../share/avatars/studio.css", "../share/markdown.css", "chatcss/cards.css", "chatcss/chat.css", "../share/router.css"]
 
 

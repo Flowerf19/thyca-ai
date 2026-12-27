@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="../share/ui/tag.css">
 <link rel="stylesheet" href="../share/ui/note.css">
 <link rel="stylesheet" href="../share/ui/card.css">
+<link rel="stylesheet" href="../share/ui/notice.css">
 <link rel="stylesheet" href="../share/dock.css">
 <link rel="stylesheet" href="../share/team.css">
 <link rel="stylesheet" href="../share/side.css">
@@ -97,7 +98,7 @@
  <div class="dialog-heading"><div><h2 id="vault-dialog-title">Két bảo mật</h2><p id="vault-dialog-sub">DEK chỉ nằm trong RAM và tự xóa khi khóa két hoặc tắt máy chủ.</p></div><button class="icon-button dialog-close" type="button" aria-label="Đóng"><svg class="icon"><use href="#i-close"/></svg></button></div>
  <div class="dialog-body vault-dialog-body">
   <div class="vault-status-row">
-   <div><strong id="vault-dialog-state">Đang mở khóa</strong><p class="vault-banner vault-banner-warn" id="vault-dialog-default-hint" hidden>Đang dùng mật khẩu mặc định <strong>thyca</strong> — nên đổi mật khẩu riêng.</p></div>
+   <div><strong id="vault-dialog-state">Đang mở khóa</strong><p class="vault-banner notice s-warn" id="vault-dialog-default-hint" hidden>Đang dùng mật khẩu mặc định <strong>thyca</strong> — nên đổi mật khẩu riêng.</p></div>
    <button type="button" class="primary-action" id="vault-lock-now">Khóa két ngay</button>
   </div>
   <section class="vault-section">
@@ -170,7 +171,7 @@
 <template id="tpl-provider">
 <div class="page-scroll"><div class="page-inner">
   <header class="page-head"><h1 id="provider-title">Kết nối AI</h1><div class="page-actions current-default" id="current-default" aria-live="polite"></div></header>
-  <p class="page-status" id="page-status" role="status" aria-live="polite" hidden></p>
+  <p class="page-status notice" id="page-status" role="status" aria-live="polite" hidden></p>
   <section class="paper-card connection-editor" id="connection-editor" aria-labelledby="provider-title">
     <fieldset id="editor-controls">
       <div class="provider-tabs">
@@ -191,8 +192,8 @@
             <button class="quiet-button" id="v-submit" type="button" title="Chỉ tải danh sách, không gọi model hay lưu cấu hình."><svg class="icon" aria-hidden="true"><use href="#i-list"/></svg> Tải model</button>
           </div>
           <p class="status" id="discovery-status" role="status" aria-live="polite" hidden></p>
-          <p class="ownership-warning" id="ownership-warning" role="status" hidden></p>
-          <p class="legacy-url-warning" id="legacy-url-warning" role="status" hidden></p>
+          <p class="notice s-warn" id="ownership-warning" role="status" hidden></p>
+          <p class="notice" id="legacy-url-warning" role="status" hidden></p>
           <details class="fold model-advanced" id="model-advanced">
             <summary><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg><span class="fold-title">Tùy chỉnh nâng cao</span></summary>
             <div class="fold-body">
@@ -232,7 +233,7 @@
 <div class="page-scroll">
   <div class="page-inner">
     <header class="page-head"><h1 id="profile-title">Hồ sơ</h1><div class="page-actions" id="profile-actions"></div></header>
-    <p class="page-status" id="profile-status" role="status" aria-live="polite" hidden></p>
+    <p class="page-status notice" id="profile-status" role="status" aria-live="polite" hidden></p>
     <div id="profile-root"></div>
   </div>
 </div>
@@ -241,7 +242,7 @@
 <div class="page-scroll">
   <div class="page-inner">
     <header class="page-head"><h1 id="memory-title">Nhật ký</h1></header>
-    <p class="page-status" id="memory-status" hidden></p>
+    <p class="page-status notice" id="memory-status" hidden></p>
     <div class="filter-row">
       <div class="chip-list" id="memory-stats" role="group" aria-label="Lọc trạng thái"></div>
       <div class="mem-filter-tools">
@@ -300,7 +301,7 @@
     </div>
   </header>
   <div class="page-inner" id="usage-overview">
-    <div class="page-status" id="page-status" role="status" hidden><span id="stats-status-text"></span><button class="quiet-button" id="stats-retry" type="button" hidden>Thử lại số liệu</button></div>
+    <div class="page-status notice" id="page-status" role="status" hidden><span id="stats-status-text"></span><button class="quiet-button" id="stats-retry" type="button" hidden>Thử lại số liệu</button></div>
     <section class="usage-view-panel" id="usage-panel-usage" aria-label="Sử dụng token">
       <article class="paper-card chart-card">
         <div class="card-head">
@@ -347,7 +348,7 @@
             <span class="select-box"><select class="inline-field" id="filter-model" aria-label="Lọc theo model"><option value="">Tất cả model</option></select><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></span>
             <span class="select-box"><select class="inline-field" id="filter-status" aria-label="Lọc theo trạng thái"></select><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></span>
           </div>
-        <p class="page-status s-error" id="trace-status" hidden><span id="trace-status-text"></span><button class="quiet-button" id="trace-retry" type="button">Thử lại danh sách</button></p>
+        <p class="page-status notice s-error" id="trace-status" hidden><span id="trace-status-text"></span><button class="quiet-button" id="trace-retry" type="button">Thử lại danh sách</button></p>
         <div id="trace-wrap"><ul class="tl-flat-turns" id="trace-conversations" aria-live="polite"></ul></div>
         <div class="empty-note" id="trace-empty" hidden><strong>Không có lượt nào khớp.</strong><span id="trace-empty-hint">Đổi khoảng ngày hoặc nới bộ lọc để xem thêm.</span></div>
         <div class="table-foot"><span id="trace-count"></span><button class="quiet-button" id="trace-more" type="button" hidden>Tải thêm</button></div>
@@ -356,7 +357,7 @@
   </div>
   <section class="page-inner" id="turn-detail-view" aria-label="Chi tiết lượt" hidden>
     <div class="inline-row"><button class="quiet-button tl-back" id="detail-back" type="button"><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg><span id="detail-back-label">Trace</span></button><button class="quiet-button" id="detail-refresh" type="button"><svg class="icon" aria-hidden="true"><use href="#i-retry"/></svg><span>Tải lại lượt</span></button></div>
-    <p class="page-status s-error" id="detail-status" role="status" hidden><span id="detail-status-text"></span><button class="quiet-button" id="detail-retry" type="button">Thử lại lượt</button></p>
+    <p class="page-status notice s-error" id="detail-status" role="status" hidden><span id="detail-status-text"></span><button class="quiet-button" id="detail-retry" type="button">Thử lại lượt</button></p>
     <div class="page-inner" id="detail-body"></div>
   </section>
 </div></div>

@@ -1,4 +1,4 @@
-.tag{display:inline-flex;align-items:center;min-height:25px;padding:2px 11px;border-radius:999px;background:var(--chip);color:var(--muted);font-size:var(--fs-xs);font-weight:400;font-style:normal;line-height:1.4;white-space:nowrap}
+.tag{display:inline-flex;align-items:center;min-height:25px;padding:2px 11px;border-radius:var(--r-full);background:var(--chip);color:var(--muted);font-size:var(--fs-xs);font-weight:400;font-style:normal;line-height:1.4;white-space:nowrap}
 .tag:empty{display:none}
 .tag:is(.is-ok,.s-ok){background:var(--ok-bg);color:var(--ok-ink)}
 .tag:is(.is-warn,.s-warn){background:var(--warn-bg);color:var(--warn-ink)}

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import re
 import shutil
+import subprocess
 import threading
 from pathlib import Path
 
@@ -21,7 +22,9 @@ from thyca.memories.facade import MemoryFacade
 from thyca.serve.server import default_webui, make_server
 from thyca.vault import VaultService
 
-UI = Path(__file__).resolve().parents[1] / "thyca" / "webui" / "ui"
+ROOT = Path(__file__).resolve().parents[1]
+UI = ROOT / "thyca" / "webui" / "ui"
+CHECK = ROOT / "scripts" / "checks" / "check-ui-parts.sh"
 PARTS = UI / "share" / "ui"
 INDEX = UI / "chat" / "index.html"
 
@@ -76,7 +79,7 @@ def test_l1_l3_every_part_is_loaded_by_the_one_page() -> None:
     html = INDEX.read_text(encoding="utf-8")
     parts = sorted(path.name for path in PARTS.iterdir())
     assert {"field.css", "field.js", "secret-field.css", "secret-field.js", "status.css", "status.js",
-            "fold.css", "duration.js", "form-request.js", "button.css", "note.css", "tag.css", "card.css"} <= set(parts)
+            "fold.css", "duration.js", "form-request.js", "button.css", "note.css", "tag.css", "card.css", "notice.css"} <= set(parts)
     for name in parts:
         tag = f'href="../share/ui/{name}"' if name.endswith(".css") else f'src="../share/ui/{name}"'
         assert html.count(tag) == 1, name
@@ -96,6 +99,7 @@ LOOKS = {
     ".primary-action": "button.css", ".quiet-button": "button.css", ".icon-button": "button.css",
     ".status": "status.css", ".status-line": "status.css", ".page-status": "status.css",
     ".hint": "note.css", ".empty-note": "note.css", ".tag": "tag.css", ".paper-card": "card.css",
+    ".notice": "notice.css",
 }
 
 
@@ -214,6 +218,63 @@ def test_a_vault_password_can_be_shown_and_is_hidden_after_the_change(tmp_path: 
 def test_the_name_of_a_group_is_a_field_with_a_label() -> None:
     html = INDEX.read_text(encoding="utf-8")
     assert re.search(r'<label class="field" for="group-name"><span>[^<]+</span><input [^>]*id="group-name"', html)
+
+
+def test_a_corner_is_a_step_of_the_scale() -> None:
+    base = (UI / "share" / "base.css").read_text(encoding="utf-8")
+    steps = {"xs": 6, "sm": 10, "md": 14, "lg": 18, "xl": 22, "2xl": 26, "full": 999}
+    for name, size in steps.items():
+        assert re.search(rf"--r-{name}:{size}px[;}}]", base), name
+    allowed = {f"var(--r-{name})" for name in steps} | {"0", "50%", "inherit"}
+    odd = [
+        (name, one, value) for name, one, body in _style_rules()
+        for value in re.findall(r"border-radius:([^;}]+)", body)
+        if " " not in value.strip() and value.strip() not in allowed
+    ]
+    assert odd == []
+
+
+def test_a_tinted_message_is_a_notice() -> None:
+    gone = re.compile(r"\.(spa-error|setup-notice-error|vault-banner-warn|ownership-warning|legacy-url-warning|tl-error-line|work-failed)\b")
+    tinted = [
+        (name, one) for name, one, body in _style_rules()
+        if gone.search(one) and re.search(r"background|border-radius|font-size", body)
+    ]
+    assert tinted == []
+    for name, one, body in _style_rules():
+        if one == ".page-status":
+            assert "background" not in body and "border-radius" not in body, name
+
+
+def _check(ui: Path) -> subprocess.CompletedProcess:
+    return subprocess.run(["bash", str(CHECK), str(ui)], capture_output=True, text=True, timeout=30, check=False)
+
+
+def test_l6_the_check_passes_here_and_is_a_step_of_tier_1() -> None:
+    done = _check(UI)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "check-ui-parts.sh" in (ROOT / "scripts" / "checks" / "check-tier1.sh").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(("file", "added", "named"), [
+    ("profile/profilecss/profile.css", ".quiet-button{padding:3px}", ".quiet-button"),
+    ("profile/profilecss/profile.css", ".x,.tag{color:var(--ink)}", ".tag"),
+    ("profile/profilecss/profile.css", "@container workspace (max-width:760px){\n.field input{padding:0}\n}", ".field input"),
+    ("chat/chatcss/chat.css", ".x{border-radius:13px}", "13px"),
+    ("chat/chatcss/chat.css", ".x{border-top-left-radius:3px}", "3px"),
+    ("profile/js/profile.js", "\nconst extra = `<select id=\"x\"></select>`;\n", "<select"),
+    ("chat/js/stage.js", "\nconst extra = '<input type=\"password\">';\n", "password"),
+])
+def test_l6_the_check_names_the_file_the_cause_and_the_fix(tmp_path: Path, file: str, added: str, named: str) -> None:
+    ui = tmp_path / "ui"
+    shutil.copytree(UI, ui)
+    with (ui / file).open("a", encoding="utf-8") as target:
+        target.write("\n" + added + "\n")
+    done = _check(ui)
+    assert done.returncode == 1
+    lines = [line for line in done.stderr.splitlines() if file in line]
+    assert len(lines) == 1, done.stderr
+    assert named in lines[0] and "root cause:" in lines[0] and "fix:" in lines[0]
 
 
 def test_l4_repeated_behaviour_is_written_once() -> None:

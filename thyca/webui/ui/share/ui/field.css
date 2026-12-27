@@ -1,6 +1,6 @@
 .field{display:grid;gap:6px;font-size:var(--fs-sm);min-width:0}
 .field>span,.field>legend{color:var(--muted);font-size:var(--fs-xs)}
-.field input,.field select,.field textarea,.inline-field{width:100%;min-width:0;min-height:var(--control);padding:7px 12px;border:1.5px solid var(--edge);border-radius:12px;background:var(--raised);color:var(--ink);font-size:var(--fs-md);line-height:1.4}
+.field input,.field select,.field textarea,.inline-field{width:100%;min-width:0;min-height:var(--control);padding:7px 12px;border:1.5px solid var(--edge);border-radius:var(--r-md);background:var(--raised);color:var(--ink);font-size:var(--fs-md);line-height:1.4}
 .field textarea{min-height:120px;resize:vertical;line-height:1.55}
 .field :is(input,select,textarea):focus,.inline-field:focus{outline:2px solid transparent;border-color:var(--name);box-shadow:0 0 0 3px var(--focus-ring)}
 :is(input,textarea)::placeholder{color:var(--muted);opacity:1}

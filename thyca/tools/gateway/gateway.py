@@ -215,32 +215,35 @@ class ToolGateway:
             task = asyncio.create_task(spec.handler(resolved_args))
             entry = self._tasks.track(task, id=execution.id)
             execution.entry = entry
-            try:
-                await asyncio.wait_for(entry.done.wait(), self._soft_timeout_s)
-            except TimeoutError:
-                if task.done():
-                    if not task.cancelled() and task.exception() is not None:
-                        raise task.exception() from None
-                    if not task.cancelled():
-                        raw = task.result()
-                        if isinstance(raw, Detached):
-                            return self._retain_detached(call, execution, raw)
-                        return self._settle_inline(call, execution, raw)
-                execution.exposed = True
-                entry.exposed = True
-                self._evict_settled()
-                task.add_done_callback(lambda t, e=execution: self._settle_task(e, t))
-                return ToolResult(
-                    tool_call_id=call.id,
-                    name=call.name,
-                    content=(
-                        f"still running: {execution.id}\n"
-                        f"{call.name} is still executing; poll the result with "
-                        "tool_read. It keeps running even if this turn is cancelled."
-                    ),
-                    is_error=False,
-                    exec_ref=execution.id,
-                )
+            if spec.soft_timeout:
+                try:
+                    await asyncio.wait_for(entry.done.wait(), self._soft_timeout_s)
+                except TimeoutError:
+                    if task.done():
+                        if not task.cancelled() and task.exception() is not None:
+                            raise task.exception() from None
+                        if not task.cancelled():
+                            raw = task.result()
+                            if isinstance(raw, Detached):
+                                return self._retain_detached(call, execution, raw)
+                            return self._settle_inline(call, execution, raw)
+                    execution.exposed = True
+                    entry.exposed = True
+                    self._evict_settled()
+                    task.add_done_callback(lambda t, e=execution: self._settle_task(e, t))
+                    return ToolResult(
+                        tool_call_id=call.id,
+                        name=call.name,
+                        content=(
+                            f"still running: {execution.id}\n"
+                            f"{call.name} is still executing; poll the result with "
+                            "tool_read. It keeps running even if this turn is cancelled."
+                        ),
+                        is_error=False,
+                        exec_ref=execution.id,
+                    )
+            else:
+                await entry.done.wait()
             raw = task.result()
             if isinstance(raw, Detached):
                 return self._retain_detached(call, execution, raw)

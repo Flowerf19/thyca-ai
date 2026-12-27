@@ -5,6 +5,7 @@ Không ghi nhật ký kỹ thuật (tên code, số test, trạng thái phát h�
 
 ## 0.91.0.dev0 — Development
 
+- Khi một bot nhờ bot khác làm việc, bot sẽ chờ kết quả tối đa 10 phút và không còn hỏi lại lần nữa vì mất kết quả.
 - Trong nhóm, bot nhớ những tin đã đọc thay vì quên ngay ở lượt sau.
 - Mười bot giờ là mười hành tinh mèo nhìn có chiều sâu, mỗi bạn có nét và biểu cảm riêng, thay cho bộ hình phẳng cũ.
 - Cả đội đứng trên một thanh ở đầu mọi trang. Bấm ai thì người đó to lên, những bạn khác quay sang nhìn.

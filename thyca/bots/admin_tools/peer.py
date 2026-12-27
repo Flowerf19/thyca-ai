@@ -1,6 +1,7 @@
 """Peer A2A tools: bot_send / bot_fetch (+ Thyca-only bot_delegate)."""
 from __future__ import annotations
 
+import asyncio
 import json
 
 from thyca.bots.context import current_bot_turn_context
@@ -9,6 +10,8 @@ from thyca.memories.visibility import current_memory_view as _peer_view
 from thyca.tools.registry import ToolSpec
 
 from .deps import AdminDeps, _deny_child
+
+REPLY_LIMIT_S = 600
 
 
 async def _send_and_deliver(
@@ -21,6 +24,7 @@ async def _send_and_deliver(
     room: str = "",
     trace_id: str | None = None,
     refs: tuple[str, ...] = (),
+    tool_name: str = "bot_send",
 ) -> str:
     """Enqueue one envelope and, in a live turn, run the recipient now.
 
@@ -80,7 +84,21 @@ async def _send_and_deliver(
         parent_span_id=ctx.span_id if ctx is not None else None,
         refs=refs,
     )
-    reply = await deps.runtime.deliver(envelope)
+    try:
+        async with asyncio.timeout(REPLY_LIMIT_S) as reply_limit:
+            reply = await deps.runtime.deliver(envelope)
+    except TimeoutError:
+        if not reply_limit.expired():
+            raise
+        bus = deps.runtime._bus
+        if envelope.private_chain:
+            bus.expunge_envelope(envelope.span_id)
+        else:
+            bus.take(envelope)
+        return (
+            f"{tool_name} failed: {recipient} gave no answer within "
+            f"{REPLY_LIMIT_S:g} seconds; the request was stopped."
+        )
     out: dict = {
         "ok": True,
         "to": recipient,
@@ -154,6 +172,7 @@ def _send_spec(deps: AdminDeps) -> ToolSpec:
         },
         handler=handler,
         parallel_safe=True,
+        soft_timeout=False,
     )
 
 
@@ -266,6 +285,7 @@ def _delegate_spec(deps: AdminDeps) -> ToolSpec:
                 deps, sender=sender, recipient=bot_id, kind="delegate",
                 payload=task.strip(), room=room,
                 trace_id=args.get("trace_id") if isinstance(args.get("trace_id"), str) else None,
+                tool_name="bot_delegate",
             )
         except Exception as exc:
             return f"bot_delegate failed: {exc}"
@@ -292,4 +312,5 @@ def _delegate_spec(deps: AdminDeps) -> ToolSpec:
         },
         handler=handler,
         parallel_safe=True,
+        soft_timeout=False,
     )

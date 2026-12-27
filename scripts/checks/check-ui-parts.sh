@@ -18,6 +18,10 @@ PART_FILES = {
     "hint": "note.css", "empty-note": "note.css",
     "tag": "tag.css", "paper-card": "card.css", "notice": "notice.css",
 }
+INNER = {
+    "field": {"input", "select", "textarea", "span"}, "inline-field": {"input", "select"}, "checkbox-row": {"input"},
+    "select-box": {"select", "svg"}, "secret-field": {"input", "button"}, "fold": {"summary"},
+}
 STEPS = {"--r-xs": 6, "--r-sm": 10, "--r-md": 14, "--r-lg": 18, "--r-xl": 22, "--r-2xl": 26, "--r-full": 999}
 ALLOWED_RADII = {f"var({token})" for token in STEPS} | {"0", "0px", "50%", "inherit"}
 ARROW_AFTER_SELECT = re.compile(r'\s*<svg\b[^>]*>\s*<use\b[^>]*href\s*=\s*["\']#i-chevron["\']\s*/>\s*</svg>\s*</span>')
@@ -33,6 +37,10 @@ def suggested_step(value: str) -> str:
         if px <= limit:
             return f"var({token})"
     return "var(--r-full)"
+
+
+def blank_lines(comment: re.Match[str]) -> str:
+    return "\n" * comment.group(0).count("\n")
 
 
 def line_at(text: str, pos: int) -> int:
@@ -130,7 +138,7 @@ def check_radius(decl: re.Match[str], text: str, rel: str, findings: list[str]) 
 
 
 def check_css(path: Path, rel: str, text: str, findings: list[str]) -> None:
-    clean = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.S)
+    clean = re.sub(r"/\*.*?\*/", blank_lines, text, flags=re.S)
     for rule in re.finditer(r"([^{}]+)\{([^{}]*)\}", clean):
         selectors = rule.group(1)
         props = [m.group(1).lower() for m in re.finditer(r"(?:^|;)\s*([a-zA-Z-]+)\s*:", rule.group(2))]
@@ -147,9 +155,9 @@ def check_css(path: Path, rel: str, text: str, findings: list[str]) -> None:
             part_index = len(parts) - 1
             if cls is None:
                 tag = re.match(r"^([a-zA-Z]+)", subj)
-                if tag and tag.group(1) in ("summary", "input", "select", "textarea") and len(parts) >= 2:
+                if tag and len(parts) >= 2:
                     prev = re.findall(r"\.([A-Za-z0-9_-]+)", strip_pseudo_args(parts[-2]))
-                    cls = next((c for c in prev if c in PART_FILES), None)
+                    cls = next((c for c in prev if tag.group(1) in INNER.get(c, ())), None)
                     part_index = len(parts) - 2
             if cls is None:
                 continue
@@ -189,9 +197,8 @@ def check_markup(path: Path, rel: str, text: str, findings: list[str]) -> None:
                 f"(root cause: a password input must follow the secret-field wrapper and precede its show button; "
                 f'fix: wrap in <div class="secret-field"><input type="password" ...><button type="button" data-secret-toggle aria-pressed="false">Hiện</button></div>)'
             )
-    clean = re.sub(r"<!--.*?-->", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.S)
-    for decl in re.finditer(r"\bborder(?:-[a-z]+)*-radius\s*:\s*([^;}\"']+)", clean):
-        check_radius(decl, clean, rel, findings)
+    for decl in re.finditer(r"\bborder(?:-[a-z]+)*-radius\s*:\s*([^;}\"']+)", text):
+        check_radius(decl, text, rel, findings)
 
 
 def main() -> int:
@@ -218,7 +225,10 @@ def main() -> int:
             check_css(path, rel, text, findings)
         else:
             if path.suffix == ".js":
+                text = re.sub(r"^[ \t]*/\*.*?\*/", blank_lines, text, flags=re.S | re.M)
                 text = "\n".join("" if line.lstrip().startswith("//") else line for line in text.split("\n"))
+            else:
+                text = re.sub(r"<!--.*?-->", blank_lines, text, flags=re.S)
             check_markup(path, rel, text, findings)
     if css_count == 0:
         print(

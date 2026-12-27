@@ -132,7 +132,6 @@ def test_l2_no_page_keeps_its_own_name_for_a_part() -> None:
 def test_a_state_written_by_a_script_is_inside_the_class_attribute() -> None:
     outside = re.compile(r"""class="[^"]*"\$\{[^}]*['"`] ?(?:is|s|on)-[a-z]+['"`]""")
     assert [(name, hit) for name, text in _scripts().items() for hit in outside.findall(text)] == []
-    assert """class="fold${hasVisible ? '' : ' is-empty'}\"""" in _scripts()["profile/js/profile.js"]
 
 
 def test_every_select_has_the_same_arrow() -> None:
@@ -302,6 +301,9 @@ ARROW = '<svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></sp
     (CSS, ".fold{border:0}", ".fold"),
     (CSS, ".fold > summary{padding:0}", ".fold>summary"),
     (CSS, ".quiet-button:hover{background:var(--chip)}", ".quiet-button"),
+    (CSS, ".secret-field button{background:var(--chip)}", ".secret-field button"),
+    (CSS, ".field>span{color:var(--ink)}", ".field>span"),
+    (CSS, ".x .select-box>svg{color:var(--ink)}", ".select-box>svg"),
     (CSS, ".tag.s-ok{color:var(--ink)}", ".tag"),
     (CSS, ".x .quiet-button{background:var(--chip)}", ".quiet-button"),
     (CSS, ".x:hover .tag:not(.s-ok){border-color:var(--line)}", ".tag"),
@@ -334,6 +336,9 @@ def test_l6_the_check_names_the_file_the_cause_and_the_fix(tmp_path: Path, file:
     (CSS, ".tag{order:2}"),
     (CSS, ".x{border-radius:var(--r-md)!important}"),
     (CSS, ".x{border-radius:0px}"),
+    (CSS, ".x .fold input{background:var(--chip)}"),
+    (JS, "/* a <select in a comment\n   and an <input type=password> */"),
+    ("chat/index.html", "<!-- a <select in a comment -->"),
     (CSS, ".x{border-radius:var(--r-lg) var(--r-lg) 5px var(--r-lg)}"),
     (JS, "// SAFETY: a <select in a comment is not markup"),
     (JS, f"const extra = `<span class=\"select-box is-wide\"><select></select>{ARROW}`;"),

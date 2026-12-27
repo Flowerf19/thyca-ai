@@ -724,7 +724,7 @@ function renderSectionCard(sec, isEditingSection) {
   }
   const hasVisible = hasVisibleMarkdown(sec.editBody);
   const isOpen = state.openSections.has(sec.index);
-  return `<details class="fold${hasVisible ? '' : ' is-empty'}" data-section-index="${sec.index}"${isOpen ? ' open' : ''}>
+  return `<details class="fold"${hasVisible ? '' : ' data-empty="true"'} data-section-index="${sec.index}"${isOpen ? ' open' : ''}>
     <summary>
       ${icon('chevron')}
       <h3 class="fold-title">${escapeHTML(sec.title)}</h3>

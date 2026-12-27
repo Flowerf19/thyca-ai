@@ -30,3 +30,5 @@
 .card-resolved.is-denied{background:var(--chip);color:var(--muted)}
 .user-card.is-resolved{padding:10px 14px}
 .fold>summary>.hint{min-width:0}
+.card-key-box .fold-title{flex:none}
+.card-key-box .fold>summary>.hint{flex:1;text-align:right}

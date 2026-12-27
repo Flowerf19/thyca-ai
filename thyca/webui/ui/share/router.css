@@ -21,7 +21,6 @@ body[data-active-page]:not([data-active-page="chat"]) .chat-only{display:none!im
 .gate-orbit path{fill:none;stroke:var(--edge);stroke-opacity:.45;stroke-width:1.8;stroke-dasharray:.1 8;stroke-linecap:round}
 html[data-ornaments="off"] .gate-orbit{display:none}
 .vault-gate-topbar{position:relative;display:flex;align-items:center;justify-content:space-between}
-.vault-gate-topbar .icon-button{color:var(--name)}
 .vault-gate-brand{display:inline-flex;align-items:baseline;gap:8px;color:var(--muted);font-size:var(--fs-2xs)}
 .vault-gate-brand .version-brand{color:var(--name);font-size:var(--fs-lg)}
 .vault-gate-stage{position:relative;display:grid;place-items:center;padding:10px 0 24px}

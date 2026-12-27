@@ -1,30 +1,30 @@
 'use strict';
 
-function setSecretShown(input, show, labels) {
+function setSecretShown(input, show) {
   if (!input) return;
   input.type = show ? 'text' : 'password';
   const button = input.closest('.secret-field')?.querySelector('button');
   if (!button) return;
   button.textContent = show ? 'Ẩn' : 'Hiện';
   button.setAttribute('aria-pressed', String(show));
-  if (labels) button.setAttribute('aria-label', show ? labels.show : labels.hide);
+  if (button.dataset.secretName) button.setAttribute('aria-label', `${button.textContent} ${button.dataset.secretName}`);
 }
 
-function hideSecret(input, labels) {
-  setSecretShown(input, false, labels);
+function hideSecret(input) {
+  setSecretShown(input, false);
 }
 
-function bindSecretToggle(input, button, { labels, onToggle, onReset, resetOnBlur = true } = {}) {
+function bindSecretToggle(input, button, { onToggle, onReset, resetOnBlur = true } = {}) {
   if (!input || !button) return;
   button.addEventListener('click', () => {
     const show = input.type === 'password';
-    setSecretShown(input, show, labels);
+    setSecretShown(input, show);
     onToggle?.(show);
   });
   if (resetOnBlur) input.addEventListener('blur', () => {
     setTimeout(() => {
       if (document.activeElement !== input && document.activeElement !== button) {
-        hideSecret(input, labels);
+        hideSecret(input);
         onReset?.();
       }
     }, 0);
@@ -32,7 +32,8 @@ function bindSecretToggle(input, button, { labels, onToggle, onReset, resetOnBlu
 }
 
 function secretField(label, inputAttributes, hint = '') {
-  const control = `<div class="secret-field"><input type="password" ${inputAttributes}><button type="button" data-secret-toggle aria-pressed="false">Hiện</button></div>`;
+  const name = escapeHTML(label);
+  const control = `<div class="secret-field"><input type="password" aria-label="${name}" ${inputAttributes}><button type="button" data-secret-toggle data-secret-name="${name}" aria-label="Hiện ${name}" aria-pressed="false">Hiện</button></div>`;
   return field(label, control, hint);
 }
 

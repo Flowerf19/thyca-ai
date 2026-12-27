@@ -13,7 +13,7 @@ The user approved a shared interface library on 2026-12-27 ("mình muốn code p
 | Rule | Promise |
 |---|---|
 | L1 | Each interface part has its own small file in `share/ui/`: `<part>.css`, and `<part>.js` next to it when it has markup or behaviour. A file holds one part only. |
-| L2 | The look of a part is written only in its file. A page or a card places parts (size, grid, order); it does not restyle them. |
+| L2 | The look of a part is written only in its file. A page or a card places parts (size, padding, text size, grid, order); it does not change their colour, border, shadow or kind of type. A variation that a page needs is a named state in the file of the part. |
 | L3 | Every page loads the parts, the chat too. |
 | L4 | Repeated behaviour is written once: show and hide a secret, a status line, a list of durations, sending a form (lock, send, report). |
 | L5 | Each card of the chat has its own file in `chat/js/cards/`. |
@@ -51,7 +51,9 @@ A shape with different corners, such as a chat bubble or a chart bar, writes its
 
 ## Key card
 
-The card shows the secret field and two buttons. Where the key may be used, where it is kept and for how long are in a closed section "Tùy chọn". Its closed line still says these three values, because the user must see what the key may be used for before giving it. The share card and the MCP card keep their scope and command in view for the same reason.
+The card shows the secret field and two buttons. Where the key may be used, where it is kept and for how long are in a closed section "Tùy chọn". Its closed line still says these three values, because the user must see what the key may be used for before giving it. The share card and the MCP card keep their scope and command in view for the same reason. All three cards use the same plain words ("Dùng cho", "nơi được phép dùng") in place of "phạm vi", "tập con" and "target".
+
+When a bot proposes a time that is not in the list, the share card shows that time as chosen and sends it. Before, the card said "Theo khóa gốc" and sent nothing, and the server then used the proposed time anyway.
 
 ## Steps
 

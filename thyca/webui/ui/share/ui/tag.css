@@ -3,3 +3,5 @@
 .tag:is(.is-ok,.s-ok){background:var(--ok-bg);color:var(--ok-ink)}
 .tag:is(.is-warn,.s-warn){background:var(--warn-bg);color:var(--warn-ink)}
 .tag:is(.is-danger,.s-error){background:var(--danger-bg);color:var(--danger-ink)}
+.tag.on-tint{background:var(--raised)}
+.tl-turn:hover .tag:not(.s-ok,.s-warn,.s-error){background:var(--raised)}

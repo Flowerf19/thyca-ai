@@ -9,16 +9,18 @@ import re
 import sys
 from pathlib import Path
 
-LOOKS = {
-    ".field input": "field.css", ".field select": "field.css", ".select-box": "field.css",
-    ".secret-field": "secret-field.css", ".fold>summary": "fold.css",
-    ".primary-action": "button.css", ".quiet-button": "button.css", ".icon-button": "button.css",
-    ".status": "status.css", ".status-line": "status.css", ".page-status": "status.css",
-    ".hint": "note.css", ".empty-note": "note.css", ".tag": "tag.css", ".paper-card": "card.css",
-    ".notice": "notice.css",
+PART_FILES = {
+    "field": "field.css", "select-box": "field.css", "inline-field": "field.css", "checkbox-row": "field.css",
+    "secret-field": "secret-field.css",
+    "fold": "fold.css", "fold-title": "fold.css", "fold-note": "fold.css", "fold-body": "fold.css", "fold-foot": "fold.css",
+    "primary-action": "button.css", "quiet-button": "button.css", "icon-button": "button.css",
+    "status": "status.css", "status-line": "status.css", "page-status": "status.css",
+    "hint": "note.css", "empty-note": "note.css",
+    "tag": "tag.css", "paper-card": "card.css", "notice": "notice.css",
 }
 STEPS = {"--r-xs": 6, "--r-sm": 10, "--r-md": 14, "--r-lg": 18, "--r-xl": 22, "--r-2xl": 26, "--r-full": 999}
-ALLOWED_RADII = {f"var({token})" for token in STEPS} | {"0", "50%", "inherit"}
+ALLOWED_RADII = {f"var({token})" for token in STEPS} | {"0", "0px", "50%", "inherit"}
+ARROW_AFTER_SELECT = re.compile(r'\s*<svg\b[^>]*>\s*<use\b[^>]*href\s*=\s*["\']#i-chevron["\']\s*/>\s*</svg>\s*</span>')
 
 
 def suggested_step(value: str) -> str:
@@ -37,62 +39,194 @@ def line_at(text: str, pos: int) -> int:
     return text.count("\n", 0, pos) + 1
 
 
+def split_outside(text: str, sep: str) -> list[str]:
+    out: list[str] = []
+    buf: list[str] = []
+    depth = 0
+    for ch in text:
+        if ch in "([":
+            depth += 1
+        elif ch in ")]":
+            depth = max(0, depth - 1)
+        if depth == 0 and (ch == sep if sep != " " else ch.isspace()):
+            if buf:
+                out.append("".join(buf))
+                buf = []
+        else:
+            buf.append(ch)
+    if buf:
+        out.append("".join(buf))
+    return out
+
+
+def strip_pseudo_args(selector: str) -> str:
+    out: list[str] = []
+    i = 0
+    while i < len(selector):
+        m = re.match(r":(?:not|has)\(", selector[i:])
+        if m:
+            depth = 0
+            k = i + m.end() - 1
+            while k < len(selector):
+                if selector[k] == "(":
+                    depth += 1
+                elif selector[k] == ")":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                k += 1
+            i = k + 1
+        else:
+            out.append(selector[i])
+            i += 1
+    return "".join(out)
+
+
+def compounds(selector: str) -> list[str]:
+    out: list[str] = []
+    buf: list[str] = []
+    depth = 0
+    for ch in norm_selector(selector):
+        if ch in "([":
+            depth += 1
+        elif ch in ")]":
+            depth = max(0, depth - 1)
+        if depth == 0 and (ch.isspace() or ch in ">+~"):
+            if buf:
+                out.append("".join(buf))
+                buf = []
+        else:
+            buf.append(ch)
+    if buf:
+        out.append("".join(buf))
+    return out
+
+
+def norm_selector(selector: str) -> str:
+    return re.sub(r"\s*([>+~])\s*", r"\1", re.sub(r"\s+", " ", selector.strip()))
+
+
+def is_look(props: list[str], placed: bool) -> bool:
+    for prop in props:
+        if prop.startswith(("background", "border")) or prop in ("color", "box-shadow"):
+            return True
+        if placed:
+            if prop in ("font", "font-family", "font-weight"):
+                return True
+        elif prop.startswith(("font", "padding")):
+            return True
+    return False
+
+
+def check_radius(decl: re.Match[str], text: str, rel: str, findings: list[str]) -> None:
+    value = re.sub(r"!important\b", "", decl.group(1), flags=re.I).strip()
+    values = split_outside(value, " ")
+    if values and len(set(values)) == 1 and values[0] not in ALLOWED_RADII:
+        findings.append(
+            f"FAIL: {rel}:{line_at(text, decl.start(1))}: corner {value} outside the radius scale "
+            f"(root cause: one-value corners must be a scale step, 0, 50% or inherit; "
+            f"fix: change border-radius value {value} to {suggested_step(values[0])})"
+        )
+
+
 def check_css(path: Path, rel: str, text: str, findings: list[str]) -> None:
     clean = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.S)
     for rule in re.finditer(r"([^{}]+)\{([^{}]*)\}", clean):
         selectors = rule.group(1)
-        for one in re.split(r",(?![^(]*\))", selectors):
+        props = [m.group(1).lower() for m in re.finditer(r"(?:^|;)\s*([a-zA-Z-]+)\s*:", rule.group(2))]
+        for one in split_outside(selectors, ","):
             selector = one.strip()
-            if selector in LOOKS and rel != f"share/ui/{LOOKS[selector]}":
-                pos = rule.start(1) + selectors.index(one)
-                home = f"share/ui/{LOOKS[selector]}"
-                findings.append(
-                    f"FAIL: {rel}:{line_at(clean, pos)}: selector {selector} outside {home} "
-                    f"(root cause: a shared part look is written only in its own file; "
-                    f"fix: remove {selector} here and place the part with its classes instead of styling it)"
-                )
-    for decl in re.finditer(r"\bborder(?:-[a-z]+)*-radius\s*:\s*([^;}]+)", clean):
-        value = decl.group(1).strip()
-        if not re.search(r"\s", value) and value not in ALLOWED_RADII:
-            pos = decl.start(1)
+            if not selector or "%" in selector or selector.startswith("@"):
+                continue
+            parts = compounds(selector)
+            if not parts:
+                continue
+            subj = strip_pseudo_args(parts[-1])
+            classes = re.findall(r"\.([A-Za-z0-9_-]+)", subj)
+            cls = next((c for c in classes if c in PART_FILES), None)
+            part_index = len(parts) - 1
+            if cls is None:
+                tag = re.match(r"^([a-zA-Z]+)", subj)
+                if tag and tag.group(1) in ("summary", "input", "select", "textarea") and len(parts) >= 2:
+                    prev = re.findall(r"\.([A-Za-z0-9_-]+)", strip_pseudo_args(parts[-2]))
+                    cls = next((c for c in prev if c in PART_FILES), None)
+                    part_index = len(parts) - 2
+            if cls is None:
+                continue
+            home = f"share/ui/{PART_FILES[cls]}"
+            if rel == home or not is_look(props, part_index > 0):
+                continue
+            ns = norm_selector(selector)
+            pos = rule.start(1) + selectors.index(one) + (len(one) - len(one.lstrip()))
             findings.append(
-                f"FAIL: {rel}:{line_at(clean, pos)}: corner {value} outside the radius scale "
-                f"(root cause: one-value corners must be a scale step, 0, 50% or inherit; "
-                f"fix: change border-radius value {value} to {suggested_step(value)})"
+                f"FAIL: {rel}:{line_at(clean, pos)}: selector {ns} outside {home} "
+                f"(root cause: a shared part look is written only in its own file; "
+                f"fix: remove {ns} here and use a named state from {home} in its markup)"
             )
+    for decl in re.finditer(r"\bborder(?:-[a-z]+)*-radius\s*:\s*([^;}\"']+)", clean):
+        check_radius(decl, clean, rel, findings)
 
 
 def check_markup(path: Path, rel: str, text: str, findings: list[str]) -> None:
     for m in re.finditer(r"<select\b", text):
-        if not re.search(r'<span class="select-box">\s*$', text[:m.start()]):
+        wm = re.search(r'<span\b[^>]*class\s*=\s*["\']([^"\']*)["\'][^>]*>\s*$', text[:m.start()])
+        close = re.search(r"</select\s*>", text[m.end():])
+        arrow_ok = bool(close and ARROW_AFTER_SELECT.match(text[m.end() + close.end():]))
+        if not (wm and "select-box" in wm.group(1).split() and arrow_ok):
             findings.append(
                 f"FAIL: {rel}:{line_at(text, m.start())}: bare <select without shared arrow "
-                f"(root cause: a select must directly follow the shared select-box wrapper; "
-                f'fix: put <span class="select-box"> immediately before <select and add the chevron svg after </select>)'
+                f"(root cause: a select must sit in a select-box wrapper followed by the shared chevron svg; "
+                f'fix: put <span class="select-box"> before <select and <svg ...><use href="#i-chevron"/></svg></span> after </select>)'
             )
-    for m in re.finditer(r'<input\b[^>]*type=["\']password["\']', text):
-        if not re.search(r'<div class="secret-field">\s*$', text[:m.start()]):
+    for m in re.finditer(r"<input\b[^>]*>", text):
+        if not re.search(r'(?<![\w-])type\s*=\s*(?:"password"|\'password\'|password)(?=[\s/>]|$)', m.group(0), re.I):
+            continue
+        wm = re.search(r'<div\b[^>]*class\s*=\s*["\']([^"\']*)["\'][^>]*>\s*$', text[:m.start()])
+        button_ok = re.match(r'\s*<button\b[^>]*type\s*=\s*["\']?button["\']?[^>]*aria-pressed\s*=', text[m.end():])
+        if not (wm and "secret-field" in wm.group(1).split() and button_ok):
             findings.append(
                 f"FAIL: {rel}:{line_at(text, m.start())}: password input outside secret-field "
-                f"(root cause: a password input must directly follow the shared secret-field wrapper with its show button; "
+                f"(root cause: a password input must follow the secret-field wrapper and precede its show button; "
                 f'fix: wrap in <div class="secret-field"><input type="password" ...><button type="button" data-secret-toggle aria-pressed="false">Hiện</button></div>)'
             )
+    clean = re.sub(r"<!--.*?-->", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.S)
+    for decl in re.finditer(r"\bborder(?:-[a-z]+)*-radius\s*:\s*([^;}\"']+)", clean):
+        check_radius(decl, clean, rel, findings)
 
 
 def main() -> int:
     ui = Path(sys.argv[1]).resolve()
+    if not ui.is_dir():
+        print(
+            f"FAIL: {ui}: ui folder is missing "
+            f"(root cause: the ui parts check needs an existing ui folder; fix: create it or pass the path to the ui folder)",
+            file=sys.stderr,
+        )
+        return 1
     findings: list[str] = []
+    css_count = 0
     for path in sorted(ui.rglob("*")):
-        if "vendor" in path.parts or not path.is_file():
+        if not path.is_file() or path.suffix not in (".css", ".html", ".js"):
             continue
-        if path.suffix not in (".css", ".html", ".js"):
+        rel_path = path.relative_to(ui)
+        if "vendor" in rel_path.parts:
             continue
-        rel = path.relative_to(ui).as_posix()
+        rel = rel_path.as_posix()
         text = path.read_text(encoding="utf-8")
         if path.suffix == ".css":
+            css_count += 1
             check_css(path, rel, text, findings)
         else:
+            if path.suffix == ".js":
+                text = "\n".join("" if line.lstrip().startswith("//") else line for line in text.split("\n"))
             check_markup(path, rel, text, findings)
+    if css_count == 0:
+        print(
+            f"FAIL: {ui}: no .css files read "
+            f"(root cause: the ui parts check found no style sheets outside vendor; fix: point the check at the ui folder with share/ui)",
+            file=sys.stderr,
+        )
+        return 1
     if findings:
         for line in findings:
             print(line, file=sys.stderr)

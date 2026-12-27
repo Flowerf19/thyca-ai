@@ -7,11 +7,9 @@
 .profile-bot-role{margin:2px 0 0;font-weight:600}
 .profile-bot-desc{margin:6px 0 0;color:var(--muted);line-height:1.55;max-width:38ch}
 .profile-facts{list-style:none;display:flex;flex-wrap:wrap;justify-content:center;gap:7px;margin:14px 0 0;padding:0}
-.profile-facts .tag{background:var(--raised)}
 .bot-model-meta{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:3px 14px;color:var(--muted);font-size:var(--fs-xs);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .paper-card.profile-form .fold{margin-inline:-14px}
 .paper-card.profile-form .fold-body{padding-inline:14px}
-.tag[data-custom="true"]{background:var(--ok-bg);color:var(--ok-ink)}
 .profile-panel,.profile-panel[open]{margin:0;border-color:var(--line);border-radius:var(--r-xl);background:var(--raised)}
 .profile-panel>summary{min-height:58px;padding-inline:20px;border-radius:inherit}
 .profile-panel>.fold-body{padding:0 22px 22px}
@@ -19,7 +17,6 @@
 .bot-key-row{display:grid;gap:10px;padding:14px 0;border-bottom:1px solid var(--line)}
 .bot-key-top{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 14px}
 .bot-key-row code:not(.tag){padding:.1em .4em;border-radius:var(--r-xs);background:var(--chip);font:.9em var(--mono);overflow-wrap:anywhere}
-.bot-key-row code.tag{font-family:var(--mono)}
 .bot-grant-list{list-style:none;margin:0;padding:0;display:grid;gap:8px;font-size:var(--fs-sm)}
 .bot-grant-list li{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 14px}
 .profile-faces .profile-doc-head{align-items:center;margin-bottom:14px}
@@ -34,7 +31,6 @@
 .profile-doc-head+.profile-content{margin-top:12px}
 .profile-section-grid{margin-inline:-14px}
 .profile-section-edit{display:grid;gap:12px;margin-block:8px;padding:16px 18px 18px;border:1.5px solid var(--edge);border-radius:var(--r-lg);background:var(--sheet)}
-.fold[data-empty="true"]:not([open]) .fold-title{color:var(--muted);font-weight:400}
 #section-edit-body,#edit-content,#bot-mcp-env{font-family:var(--mono);font-size:var(--fs-sm);line-height:1.6;white-space:pre-wrap}
 .profile-editor-panes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 #edit-content{display:block;width:100%;height:100%;min-height:min(560px,56dvh);padding:14px 16px;border:1.5px solid var(--edge);border-radius:var(--r-md);background:var(--sheet);resize:vertical}

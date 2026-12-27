@@ -10,6 +10,8 @@
 .fold[open]>summary>svg.icon{transform:none}
 .fold-body{padding:4px 18px 18px 42px}
 .fold-foot{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 16px;margin-top:14px}
+.fold.is-alert .fold-title,.fold.is-alert .fold-note,.fold.is-alert>summary>svg.icon{color:var(--danger-ink)}
+.fold.is-empty:not([open]) .fold-title{color:var(--muted);font-weight:400}
 @container workspace (max-width:760px){
 .fold-body{padding:2px 14px 14px}
 }

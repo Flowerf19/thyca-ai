@@ -40,7 +40,6 @@
 .provider-shell .saved-model-info{display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px;flex:1 1 240px;min-width:0}
 .provider-shell .saved-model-name{font-weight:600;overflow-wrap:anywhere}
 .provider-shell .saved-model-meta{flex-basis:100%;color:var(--muted);font-size:var(--fs-sm);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.provider-shell .saved-model-row .tag{background:var(--raised)}
 .provider-shell .saved-model-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-left:auto}
 @container workspace (max-width:760px){
 .provider-shell .connection-fields,.provider-shell .advanced-row{grid-template-columns:minmax(0,1fr)}

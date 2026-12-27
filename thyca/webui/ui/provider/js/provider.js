@@ -422,7 +422,7 @@ function renderSavedModels() {
     for (const [shown, text, kind] of [[id === def, 'Mặc định', ' is-ok'], [isEditing, 'Đang sửa', '']]) {
       if (!shown) continue;
       const tag = document.createElement('span');
-      tag.className = 'tag' + kind; tag.textContent = text;
+      tag.className = 'tag on-tint' + kind; tag.textContent = text;
       info.appendChild(tag);
     }
     const meta = document.createElement('span');
@@ -877,14 +877,12 @@ async function boot() {
 }
   const keyInput = $('#pv-key');
   const keyToggle = $('#pv-key-toggle');
-  const keyLabels = { show: 'Ẩn API key đang nhập', hide: 'Hiện API key đang nhập' };
-  const resetKeySecret = () => { hideSecret(keyInput, keyLabels); dock.shy(false); };
+  const resetKeySecret = () => { hideSecret(keyInput); dock.shy(false); };
   keyInput?.addEventListener('focus', () => dock.shy('hide'));
   bindSecretToggle(keyInput, keyToggle, {
-    labels: keyLabels,
     onToggle: show => dock.shy(show ? 'peek' : 'hide'),
     onReset: () => dock.shy(false),
   });
   const ready = boot();
-  return { ready, selectBot, loadConversation, actionLabel: (_id, name) => `Hồ sơ của ${name}`, onEnter() { if (externalConfigDirty && !state.loading && !state.saving && !state.reloading && state.values && !editorIsDirty()) void syncExternalConfig(); }, onLeave() { resetKeySecret(); } };
+  return { ready, selectBot, loadConversation, actionLabel: (_id, name) => `Hồ sơ của ${name}`, onEnter() { if (externalConfigDirty && !state.loading && !state.saving && !state.reloading && state.values && !editorIsDirty()) void syncExternalConfig(); }, onLeave() { resetKeySecret(); hideSecret($('#pv-pass')); } };
 } });

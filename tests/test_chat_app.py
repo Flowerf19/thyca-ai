@@ -232,7 +232,7 @@ def test_two_conversations_run_turns_in_parallel(tmp_path: Path) -> None:
 
     class Gated:
         async def chat(self, messages, tools=None):
-            text = messages[-1].content
+            text = messages[-1].content.split("\n<today>\n", 1)[0]
             if text == "slow":
                 first_started.set()
                 await asyncio.to_thread(release.wait)
@@ -828,14 +828,15 @@ def test_turn_injects_conversation_scoped_today(tmp_path: Path) -> None:
             encoding="utf-8",
         )
         app.turn(sid, "hi")
-        system = next(
-            m.content for msgs in llm.requests for m in msgs if m.role == "system"
-        )
-        assert "OWN-UNIQUE" in system
-        assert "FOREIGN-UNIQUE" not in system
-        assert "foreign-note" in system
-        assert f"{day}#bbbb2222" in system
-        assert "<today_elsewhere>" in system
+        request = llm.requests[0]
+        system = next(m.content for m in request if m.role == "system")
+        user = next(m.content for m in reversed(request) if m.role == "user")
+        assert "\n<today>\n" not in system and "\n<today_elsewhere>\n" not in system
+        assert "OWN-UNIQUE" in user
+        assert "FOREIGN-UNIQUE" not in user
+        assert "foreign-note" in user
+        assert f"{day}#bbbb2222" in user
+        assert "<today_elsewhere>" in user
     finally:
         app.shutdown()
 

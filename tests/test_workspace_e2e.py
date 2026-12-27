@@ -189,19 +189,21 @@ def test_meter_tokens_match_builder_filtered_hot(tmp_path: Path) -> None:
         window = WebUIChannelAdapter().window_for(
             app._conversations.store.load(group["conversation_id"]))
 
+        pm = PromptManager()
         with bound_memory_view(
             MemoryView(window=window, bot_id="thyca", thyca_dir=tmp_path)
         ):
             peeked = app._memory.peek(
                 app._state, _dt.now(app._zone), conversation_id=group["conversation_id"])
-            filtered = PromptManager().build(
-                WorkspaceContextBuilder(tmp_path).build(
-                    peeked, bot_id="thyca", window=window,
-                    memory_task_text=format_task_catalog(
-                        app._memory_task_rows("thyca")),
-                    bot_user=app._bots.bot_user_text("thyca")))
-        unfiltered = PromptManager().build(app._memory.peek(
-            app._state, _dt.now(app._zone), conversation_id=group["conversation_id"]))
+            snap = WorkspaceContextBuilder(tmp_path).build(
+                peeked, bot_id="thyca", window=window,
+                memory_task_text=format_task_catalog(
+                    app._memory_task_rows("thyca")),
+                bot_user=app._bots.bot_user_text("thyca"))
+            filtered = pm.build(snap) + "\n" + pm.live_section(snap)
+        unfiltered_snap = app._memory.peek(
+            app._state, _dt.now(app._zone), conversation_id=group["conversation_id"])
+        unfiltered = pm.build(unfiltered_snap) + "\n" + pm.live_section(unfiltered_snap)
         assert "PRIVATE-TITLE" in unfiltered
         assert "PRIVATE-TITLE" not in filtered
         assert "channel=webui" in filtered

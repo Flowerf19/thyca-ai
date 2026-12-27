@@ -11,6 +11,7 @@ import asyncio
 import inspect
 import json
 from dataclasses import dataclass as _dataclass
+from dataclasses import replace as _replace
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -874,6 +875,16 @@ class BotRuntime:
                 pending_followup=_active_pf,
                 mcp_status=scope.mcp_status,
             )
+            hot = _replace(
+                hot,
+                tool_names=(
+                    frozenset(
+                        schema.get("function", {}).get("name") for schema in filtered
+                    )
+                    if filtered is not None
+                    else None
+                ),
+            )
             if private_invocation:
                 wire_text = text
             else:
@@ -1011,6 +1022,7 @@ class BotRuntime:
                             "provider": turn_cfg.provider_id_for(model),
                             "base_url": turn_cfg.effective_provider_for(model).baseUrl,
                             "system": PromptManager(self._dir).build(final_hot),
+                            "live": PromptManager(self._dir).live_section(final_hot),
                             "tools": list(filtered or []),
                         })
 

@@ -485,11 +485,13 @@ def test_active_prompt_renders_today_elsewhere_and_memory_tasks(tmp_path: Path) 
 
     snap = replace(snap, memory_tasks=format_task_catalog(facade.tasks(status="open", now=now)["tasks"]))
     prompt = pm.build(snap)
+    live = pm.live_section(snap)
 
-    assert "<today>" in prompt and sid_here in prompt and "6389" in prompt
-    assert "<today_elsewhere>" in prompt and sid_else in prompt and "Khách Kestrel" in prompt
+    assert "\n<today>\n" not in prompt and "\n<today_elsewhere>\n" not in prompt
+    assert "<today>" in live and sid_here in live and "6389" in live
+    assert "<today_elsewhere>" in live and sid_else in live and "Khách Kestrel" in live
     assert "KST-774" not in snap.today_elsewhere
-    assert "<memory_tasks>" in prompt and tid in prompt and sid_task in prompt
+    assert "<memory_tasks>" in live and tid in live and sid_task in live
     assert "Never persist credentials or secrets." in prompt
 
 

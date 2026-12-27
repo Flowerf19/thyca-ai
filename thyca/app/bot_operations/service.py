@@ -10,7 +10,7 @@ signatures so serve/ and internal callers are untouched.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -405,6 +405,16 @@ class BotOperationsService:
                     skills=self._deps.bots.skill_index_text(bot_id),
                     team=self._deps.bots.team_index_text(),
                     pending_followup=pending,
+                )
+                hot = replace(
+                    hot,
+                    tool_names=(
+                        frozenset(
+                            schema.get("function", {}).get("name") for schema in filtered
+                        )
+                        if filtered is not None
+                        else None
+                    ),
                 )
             hot_tokens, _ = overhead_tokens(hot=hot, thyca_dir=self._deps.root)
         except Exception:

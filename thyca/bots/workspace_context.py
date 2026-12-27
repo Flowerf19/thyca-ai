@@ -35,9 +35,9 @@ from thyca.memories.task_ledger import (
 
 
 def prompt_tokens(prompts: PromptManager, hot: ActiveSnapshot) -> int:
-    """Size of the system prompt and of the budget signal, each counted like a
+    """Size of the system prompt and of the live sections, each counted like a
     message: a turn that fits before the call must also fit in the loop."""
-    texts = (prompts.build(hot), prompts.budget_section(hot))
+    texts = (prompts.build(hot), prompts.live_section(hot))
     return sum(
         _message_tokens(Message(role="system", content=text)) for text in texts if text
     )

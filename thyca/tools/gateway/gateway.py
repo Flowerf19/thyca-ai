@@ -28,6 +28,7 @@ from thyca.tools.gateway.execution import (
     unknown_id,
 )
 from thyca.tools.gateway.policy import Policy, PolicyDenied
+from thyca.tools.memory_tools import current_chat_conversation
 from thyca.tools.registry import ToolSpec
 from thyca.vault import VaultError, has_handles, resolve_handles, scrub_secrets, tool_target_for
 
@@ -187,7 +188,10 @@ class ToolGateway:
             resolved_args, secret_map = self._prepare_args(spec, call)
         except VaultError as exc:
             return _result(call, f"{exc.code}: {exc}", is_error=True)
-        execution = Execution(self._ids.next(), spec.name, TASK, owner=current_bot_id())
+        execution = Execution(
+            self._ids.next(), spec.name, TASK,
+            owner=current_bot_id(), conversation_id=current_chat_conversation(),
+        )
         execution.scrub_map = secret_map
         self._executions[execution.id] = execution
         try:
@@ -332,13 +336,21 @@ class ToolGateway:
             self._background.drop(execution.proc.id)
 
     def _lookup(self, id: str) -> Execution:
+        # SECURITY: a child bot reads or kills only its own executions from this conversation.
         execution = self._executions.get(id)
         caller = current_bot_id()
         if caller is not None and caller != "thyca":
+            conversation = current_chat_conversation()
             own = sorted(
-                eid for eid, item in self._executions.items() if item.owner == caller
+                eid
+                for eid, item in self._executions.items()
+                if item.owner == caller and item.conversation_id == conversation
             )
-            if execution is None or execution.owner != caller:
+            if (
+                execution is None
+                or execution.owner != caller
+                or execution.conversation_id != conversation
+            ):
                 raise unknown_id("execution", id, own)
             return execution
         if execution is None:
@@ -426,6 +438,7 @@ def tool_read_spec(gateway: ToolGateway | None) -> ToolSpec:
         },
         handler=handler,
         parallel_safe=True,
+        soft_timeout=False,
     )
 
 

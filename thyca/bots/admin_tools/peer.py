@@ -146,6 +146,9 @@ def _send_spec(deps: AdminDeps) -> ToolSpec:
     return ToolSpec(
         name="bot_send",
         description=(
+            "The other bot can take several minutes and you wait for its answer; "
+            "if a person is waiting for you, tell them first in one short line that "
+            "you are asking the other bot, then call. "
             "Send a message/task to another bot and get its reply. The "
             "recipient bot runs its own turn immediately; its reply is "
             "returned to you (a member recipient's exchange is also shown "
@@ -217,8 +220,8 @@ def _fetch_spec(deps: AdminDeps) -> ToolSpec:
             "Fetch the full body of an A2A envelope by span_id. Envelope "
             "bodies in your prompt are excerpts (max 1000 chars); when an "
             "envelope is marked truncated, call this with its span_id to "
-            "read the complete text. Content sent as refs (file paths / "
-            "memory ids) should be read with read/memory_get instead."
+            "read the complete text. Content sent as refs: a memory id opens "
+            "with memory_get, a file path with read if you have that tool."
         ),
         parameters={
             "type": "object",
@@ -297,7 +300,10 @@ def _delegate_spec(deps: AdminDeps) -> ToolSpec:
             "own turn immediately and its reply is returned to you and, "
             "for a group member, recorded in the room under its name; a "
             "private-chain recipient runs privately with no group history "
-            "and records nothing in the group; returns the trace_id too."
+            "and records nothing in the group; returns the trace_id too. "
+            "The other bot can take several minutes and you wait for its answer; "
+            "if a person is waiting for you, tell them first in one short line that "
+            "you are asking the other bot, then call."
         ),
         parameters={
             "type": "object",

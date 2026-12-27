@@ -67,6 +67,27 @@ class ScriptedLLM:
         return self.replies.pop(0)
 
 
+
+_LIVE_TAGS = ("today", "today_elsewhere", "open_tasks", "memory_tasks", "recalled", "context_budget")
+
+
+def _only_live_sections(content: str, text: str) -> bool:
+    if not content.startswith(text):
+        return False
+    rest = content[len(text):]
+    while rest:
+        if not rest.startswith("\n<"):
+            return False
+        rest = rest[1:]
+        for tag in _LIVE_TAGS:
+            close = f"\n</{tag}>"
+            if rest.startswith(f"<{tag}>\n") and close in rest:
+                rest = rest[rest.index(close) + len(close):]
+                break
+        else:
+            return False
+    return True
+
 def _url(httpd, path: str) -> str:
     port = httpd.server_address[1]
     return f"http://127.0.0.1:{port}{path}"
@@ -1209,7 +1230,7 @@ def test_create_list_get_and_turn(tmp_path: Path) -> None:
             ("user", "ping"),
             ("assistant", "pong"),
         ]
-        assert llm.requests[0][-1].content == "ping"
+        assert _only_live_sections(llm.requests[0][-1].content or "", "ping")
         assert len(llm.requests) == 1
     finally:
         _stop(httpd, thread)
@@ -2756,7 +2777,7 @@ def test_retry_last_user_turn(tmp_path: Path) -> None:
         assert [item.content for item in users] == ["hello"]
         assert assistants[-1].content == "second"
         think_users = [item.content for item in llm.requests[-1] if item.role == "user"]
-        assert think_users == ["hello"]
+        assert len(think_users) == 1 and _only_live_sections(think_users[0], "hello")
 
         empty = _json(httpd, "/api/groups", method="POST",
                       data=b'{"bots":["thyca","coder"],"title":"Nhom rong"}')
@@ -2848,7 +2869,7 @@ def test_cancel_then_retry_keeps_one_user(tmp_path: Path) -> None:
             [item.content for item in req if item.role == "user"]
             for req in llm.requests
         ]
-        assert user_turns.count(["hold"]) == 2
+        assert sum(len(u) == 1 and _only_live_sections(u[0], "hold") for u in user_turns) == 2
     finally:
         _stop(httpd, thread)
 
@@ -3165,7 +3186,7 @@ def test_4000_emoji_turn_accepted_end_to_end(tmp_path: Path) -> None:
             httpd, "/api/bots/thyca/dm/turn", method="POST", data=body
         )
         assert turned["reply"] == "pong"
-        assert llm.requests[0][-1].content == text
+        assert _only_live_sections(llm.requests[0][-1].content or "", text)
     finally:
         _stop(httpd, thread)
         app.shutdown()

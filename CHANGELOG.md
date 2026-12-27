@@ -5,6 +5,8 @@ Không ghi nhật ký kỹ thuật (tên code, số test, trạng thái phát h�
 
 ## 0.91.0.dev0 — Development
 
+- Bot đặt ghi chú hôm nay và việc đang mở sau tin nhắn mới nhất của bạn thay vì đầu phiên, giúp tận dụng bộ nhớ đệm của nhà cung cấp và giảm chi phí khi trò chuyện dài.
+- Bot phụ mặc định đọc lại được kết quả chạy lâu hoặc bị cắt của chính nó trong cuộc trò chuyện đó; khi nhờ bot khác việc mất nhiều phút, bot sẽ báo bạn một câu ngắn trước khi chờ.
 - Khi một bot nhờ bot khác làm việc, bot sẽ chờ kết quả tối đa 10 phút và không còn hỏi lại lần nữa vì mất kết quả.
 - Trong nhóm, bot nhớ những tin đã đọc thay vì quên ngay ở lượt sau.
 - Mười bot giờ là mười hành tinh mèo nhìn có chiều sâu, mỗi bạn có nét và biểu cảm riêng, thay cho bộ hình phẳng cũ.

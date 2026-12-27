@@ -47,6 +47,7 @@ class Execution:
     """One tracked tool call, over a task- or proc-engine entry."""
 
     __slots__ = (
+        "conversation_id",
         "entry",
         "error",
         "exposed",
@@ -62,11 +63,19 @@ class Execution:
         "tool",
     )
 
-    def __init__(self, id: str, tool: str, kind: str, owner: str | None = None) -> None:
+    def __init__(
+        self,
+        id: str,
+        tool: str,
+        kind: str,
+        owner: str | None = None,
+        conversation_id: str | None = None,
+    ) -> None:
         self.id = id
         self.tool = tool
         self.kind = kind
         self.owner = owner
+        self.conversation_id = conversation_id
         self.status: Status = "running"
         self.error = False
         self.started = time.time()

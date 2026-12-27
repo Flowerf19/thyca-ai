@@ -42,14 +42,14 @@ class Assemble:
             messages.append(Message(role="user", content=user_msg))
         stage.messages = messages
 
-    def attach_budget(self, stage: Stage) -> None:
-        """Put the budget signal on the last message of the user in the wire copy.
+    def attach_live(self, stage: Stage) -> None:
+        """Put the per-turn live sections on the newest user message in the wire copy.
 
-        INVARIANT: call only after that message was persisted: the signal is
+        INVARIANT: call only after that message was persisted: the sections are
         never part of the saved conversation."""
         if not isinstance(stage.hot, ActiveSnapshot):
             return
-        section = self._prompts.budget_section(stage.hot)
+        section = self._prompts.live_section(stage.hot)
         if not section:
             return
         for index in range(len(stage.messages) - 1, -1, -1):

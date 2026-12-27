@@ -364,7 +364,7 @@ def test_child_prompt_skill_index_excludes_thyca_private(tmp_path: Path) -> None
     try:
         app._bots.create(BotCard(
             bot_id="coder", name="coder", role="Coder", description="Codes.",
-            persona="PERSONA-CODER",
+            persona="PERSONA-CODER", tools=("write",),
         ))
         created = app.create(bots=["coder"])
         app.turn(created["conversation_id"], "hi")

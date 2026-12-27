@@ -27,6 +27,28 @@ from thyca.tools.task_store import TaskStore
 FILLER = 70_000
 
 
+_LIVE_TAGS = ("today", "today_elsewhere", "open_tasks", "memory_tasks", "recalled", "context_budget")
+
+
+def _only_live_sections(content: str, text: str) -> bool:
+    if not content.startswith(text):
+        return False
+    rest = content[len(text):]
+    while rest:
+        if not rest.startswith("\n<"):
+            return False
+        rest = rest[1:]
+        for tag in _LIVE_TAGS:
+            close = f"\n</{tag}>"
+            if rest.startswith(f"<{tag}>\n") and close in rest:
+                rest = rest[rest.index(close) + len(close):]
+                break
+        else:
+            return False
+    return True
+
+
+
 class Script:
     """Keeps every prompt; asks for the planned tool calls, then answers."""
 
@@ -74,8 +96,16 @@ def test_below_80_percent_a_request_begins_the_next_one(tmp_path: Path) -> None:
         app.shutdown()
     last_of_first, second = script.seen[1], script.seen[2]
     sent = [(m.role, m.content, m.tool_calls, m.tool_call_id) for m in second]
+    assert last_of_first[1].role == "user" and second[1].role == "user"
+    assert _only_live_sections(last_of_first[1].content or "", "câu thứ nhất")
+    assert second[1].content == "câu thứ nhất"
+    plain_first = [
+        replace(m, content="câu thứ nhất") if i == 1 else m
+        for i, m in enumerate(last_of_first)
+    ]
     assert [(m.role, m.content, m.tool_calls, m.tool_call_id)
-            for m in last_of_first] == sent[: len(last_of_first)]
+            for m in plain_first] == sent[: len(plain_first)]
+    assert _only_live_sections(second[-1].content or "", "câu thứ hai")
     assert "<context_budget>" not in _wire(second)
 
 

@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 
 from thyca.bots.card import (
     AVATAR_VARIANTS,
+    BASELINE_BOT_TOOLS,
     BotCard,
     BotMemoryPolicy,
     BotModel,
@@ -150,9 +151,7 @@ def _create_spec(deps: AdminDeps) -> ToolSpec:
             "jupiter|saturn|uranus|neptune|pluto; 'sun' is reserved for Thyca), "
             "bash (ask|allow|deny), skills, tools, "
             "hidden_tools, memory {read,write}, schedule, persona. "
-            "Every created bot also receives the baseline tools (bot_send, "
-            "message_user, ask_user, report_error, memory_note, memory_task, "
-            "memory_search, memory_get) "
+            f"Every created bot also receives the baseline tools ({', '.join(BASELINE_BOT_TOOLS)}) "
             "unioned with `tools`; hidden_tools still blocks them."
         ),
         parameters={

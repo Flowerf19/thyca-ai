@@ -3,7 +3,7 @@
 Ghi nhận các nợ kỹ thuật đã biết, tác động, quyết định xử lý và trạng thái.
 Mỗi mục có đủ bốn phần: **mô tả**, **tác động**, **quyết định/hướng xử lý**, **trạng thái**.
 
-**Tổng quan (2026-11-09):** 11 mục, 3 đã đóng (1, 4, 6), 8 còn mở hoặc mở một phần (2, 3, 5, 7, 8, 9, 10, 11).
+**Tổng quan (2026-12-27):** 12 mục, 7 đã đóng (1, 4, 6, 8, 9, 11, 12), 5 còn mở hoặc mở một phần (2, 3, 5, 7, 10).
 
 ## 4. Store SQLite chưa được nối vào runtime (mới phát hiện)
 
@@ -262,3 +262,20 @@ Mỗi mục có đủ bốn phần: **mô tả**, **tác động**, **quyết đ
 - **Tác động:** Tài liệu thiếu hình minh họa cho đủ 6 màn WebUI.
 - **Quyết định/hướng xử lý:** Chụp lại đủ 6 màn hình bằng headless Chrome trên bản snapshot dữ liệu thật (1440×900), kiểm tra bằng mắt không lộ API key/bí mật, và cập nhật vào `README.md`.
 - **Trạng thái:** Đã đóng (2026-11-23): đã chụp và kiểm tra đủ 6 ảnh (`webui-chat-readme.png`, `webui-memories-readme.png`, `webui-profile-readme.png`, `webui-provider-readme.png`, `webui-usage-readme.png`, `webui-settings-readme.png`) dưới `docs/images/` và nhúng vào `README.md`.
+
+## 12. Nhóm tool hỏi/báo người dùng phải luôn mặc định, nhưng test từng chưa giữ đủ
+
+- **Mô tả:** Người dùng xác nhận (2026-12-26) các tool hỏi/báo phải là mặc định
+  của mọi bot con: `ask_user`, `message_user`, `report_error`, `ask_private`,
+  `private_followup`. Cả năm hiện nằm trong `BASELINE_BOT_TOOLS`
+  (`thyca/bots/card.py`). Lúc ghi mục này, test chỉ kiểm tra đích danh `ask_private` và
+  `private_followup` (`tests/test_bots_runtime.py`); `tests/test_bots_admin.py`
+  so danh sách với chính nó nên không phát hiện khi một tên bị bỏ ra.
+- **Tác động:** Khi đó có thể vô tình bỏ `ask_user`, `message_user` hoặc `report_error`
+  khỏi mặc định mà hai test trên vẫn xanh; bot con khi đó mất cách hỏi hoặc báo
+  người dùng lúc bị kẹt.
+- **Quyết định/hướng xử lý:** Giữ cả năm tool trong mặc định, kể cả khi ít được
+  gọi. Thêm test kiểm tra đích danh đủ năm tên.
+- **Trạng thái:** Đã đóng (2026-12-27): `tests/test_a2a_reply_wait.py` (commit `9d51a746`)
+  kiểm tra đích danh cả năm tên ở bước lọc tool; `tests/test_default_ask_tools.py`
+  kiểm tra chúng trong danh sách mà bot con thật sự gửi cho model.

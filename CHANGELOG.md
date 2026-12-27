@@ -23,7 +23,7 @@ Không ghi nhật ký kỹ thuật (tên code, số test, trạng thái phát h�
 - Khung nội dung rộng hơn, và mọi trang rộng bằng nhau.
 - Sửa thứ tự tin nhắn giữa các bot: cũ ở trên, mới ở dưới, giống các tin nhắn khác.
 - Sửa lỗi bot đọc lại được trong nhóm kết quả lệnh của một lượt hỏi riêng bắt đầu từ nhóm đó.
-- Bấm Dừng, hoặc hết giờ chờ, giờ dừng mọi bot đang làm cho câu hỏi đó; câu trả lời muộn không còn hiện vào cuộc trò chuyện đã dừng.
+- Bấm Dừng, hoặc hết giờ chờ, giờ dừng mọi bot đang làm cho câu hỏi đó; câu trả lời muộn không còn hiện vào cuộc trò chuyện đã dừng, và câu hỏi mà bot kia chưa kịp nhận được rút lại.
 - Các trang, két bảo mật và nút giao diện tối nằm trong menu ở góc phải.
 - Trong nhóm, ai đang nói thì to nhất. Hai bot trao đổi riêng thì quay sang nhìn nhau.
 - Trên điện thoại, trượt ngón tay dọc thanh nhân vật rồi nhấc tay để mở bot ở dưới ngón tay.

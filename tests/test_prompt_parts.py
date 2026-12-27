@@ -215,22 +215,23 @@ def test_a_result_from_a_private_talk_is_unknown_in_a_group(start, tmp_path: Pat
 
 
 class PrivateChain:
-    """In a group: thyca asks ``out`` (not a member), ``out`` asks the member ``kid``."""
+    """In a group: thyca asks ``via`` (not a member), and that bot asks the member ``kid``."""
 
     def __init__(self) -> None:
         self.plan: list[tuple[str, dict]] = []
         self.kid_results: list[str] = []
+        self.via = "out"
 
     async def chat(self, messages, tools=None) -> ChatReply:
         system, last = messages[0].content, messages[-1]
-        who = next((n for n in ("kid", "out") if f"PERSONA-{n.upper()}" in system), "thyca")
+        who = next((n for n in ("kid", "out", "far") if f"PERSONA-{n.upper()}" in system), "thyca")
         if who == "kid" and last.role == "tool":
             self.kid_results.append(last.content)
         step = None
         if who == "kid" and self.plan:
             step = self.plan.pop(0)
         elif who != "kid" and last.role != "tool":
-            step = ("bot_send", {"bot_id": "out" if who == "thyca" else "kid", "message": "hỏi riêng"})
+            step = ("bot_send", {"bot_id": self.via if who == "thyca" else "kid", "message": "hỏi riêng"})
         calls = [] if step is None else [
             ToolCall(id=f"{who}{len(messages)}", name=step[0], arguments=step[1])]
         return ChatReply(content="" if calls else "xong", model="m", tool_calls=calls)
@@ -242,8 +243,9 @@ def test_a_result_of_a_private_question_inside_a_group_stays_private(tmp_path: P
     app = ChatApp(tmp_path, load(tmp_path / "config.json"), connect=model)
     try:
         app._bots.create(_bot(bash="allow", tools=("bash",), persona="PERSONA-KID"))
-        app._bots.create(BotCard(bot_id="out", name="Out", role="Out",
-                                 description="ở ngoài nhóm", persona="PERSONA-OUT"))
+        for name in ("out", "far"):
+            app._bots.create(BotCard(bot_id=name, name=name, role=name, description="ở ngoài nhóm",
+                                     persona=f"PERSONA-{name.upper()}"))
         group = AdminStore(tmp_path).create_group(["thyca", "kid"], title="Nhóm").ref.id
         model.plan = [("bash", {"command": "echo KIN-6389; seq 1 20000"})]
         app.turn(group, "@thyca hỏi giúp")
@@ -258,6 +260,12 @@ def test_a_result_of_a_private_question_inside_a_group_stays_private(tmp_path: P
         app.turn(group, "@kid đọc đi")
         assert "unknown execution id" in model.kid_results[-1]
         assert "KIN-6389" not in model.kid_results[-1]
+
+        model.via = "far"
+        model.plan = [("tool_read", {"id": eid, "offset": 0, "limit": 3})]
+        app.turn(group, "@thyca hỏi giúp nơi khác")
+        assert model.plan == []
+        assert "unknown execution id" in model.kid_results[-1]
 
         model.plan = [("bash", {"command": "echo CHUNG-7712; seq 1 20000"})]
         app.turn(group, "@kid chạy đi")

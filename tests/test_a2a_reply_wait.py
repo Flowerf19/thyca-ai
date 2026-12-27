@@ -3,8 +3,7 @@
 Rules approved by the user on 2026-12-26: ``bot_send`` and ``bot_delegate``
 wait for the reply for up to 10 minutes, whatever the soft timeout of the other
 tools is; past that the recipient's turn is stopped and the sender is told so.
-Rule of 2026-12-27: a stop, by the limit or by the user, reaches every bot that
-is working for the stopped call, and nothing of it is delivered afterwards.
+A stop follows the rules S1 to S3 of ``.agents/decisions/2026-12-27-stop-and-busy.md``.
 The ask and report tools are given to every child bot.
 """
 from __future__ import annotations
@@ -24,6 +23,7 @@ from thyca.bots.admin_tools import peer
 from thyca.bots.card import BotCard
 from thyca.bots.runtime import filtered_tool_schemas
 from thyca.configs import load, save
+from thyca.conversations.store import AdminStore
 from thyca.core.protocol import ToolCall
 from thyca.llms.llm_base import ChatReply
 
@@ -174,6 +174,7 @@ class Chain:
         self.delay = delay
         self.think = think
         self.last = last
+        self.asks = True
         self.working = threading.Event()
         self.cancelled = 0
         self.finished = 0
@@ -192,7 +193,7 @@ class Chain:
                 raise
             self.finished += 1
             return ChatReply(content="LATE-ANSWER", model="m")
-        if messages[-1].role == "tool":
+        if messages[-1].role == "tool" or not self.asks:
             return ChatReply(content=f"{who} done", model="m")
         if who == "helper":
             await asyncio.sleep(self.think)
@@ -256,9 +257,19 @@ def test_a_stop_by_the_user_reaches_every_bot_and_leaves_no_answer(start, last: 
     assert "hello" in llm.seen[-1]
 
 
-def test_a_request_stopped_before_it_started_is_not_delivered_later(start) -> None:
+@pytest.mark.parametrize("by", ["user", "limit"])
+@pytest.mark.parametrize("place", ["dm", "group"])
+def test_a_request_stopped_before_it_started_is_taken_back(
+    start, tmp_path: Path, monkeypatch, place: str, by: str
+) -> None:
     llm = Chain(delay=0, last="helper")
     app = start(llm)
+    if place == "group":
+        room = AdminStore(tmp_path).create_group(["asker", "helper"], title="Team").ref.id
+    else:
+        room = app.bot_dm("asker")["conversation_id"]
+    if by == "limit":
+        monkeypatch.setattr(peer, "REPLY_LIMIT_S", 0.4)
 
     async def hold(held: asyncio.Event, release: asyncio.Event) -> None:
         async with app._runtime.workspaces.lease("helper"):
@@ -277,14 +288,23 @@ def test_a_request_stopped_before_it_started_is_not_delivered_later(start) -> No
     holder = asyncio.run_coroutine_threadsafe(hold(held, release), app._loop)
     asyncio.run_coroutine_threadsafe(held.wait(), app._loop).result(5)
     try:
-        _stop_while(app, app.bot_dm("asker")["conversation_id"], queued)
+        if by == "user":
+            _stop_while(app, room, queued)
+        else:
+            app.turn(room, "@asker ask the helper")
     finally:
         app._loop.call_soon_threadsafe(release.set)
         holder.result(5)
     assert llm.seen == []
-    app.turn(app.bot_dm("helper")["conversation_id"], "hello")
+    llm.asks = False
+    app.turn(room, "@asker something else")
+    app.turn(room if place == "group" else app.bot_dm("helper")["conversation_id"], "@helper hello")
     assert len(llm.seen) == 1
+    assert "hello" in llm.seen[0]
     assert "STOPPED-QUESTION" not in llm.seen[0]
+    if by == "user":
+        rows = [m.content or "" for m in app._conversations.store.load(room).messages]
+        assert not any("STOPPED-QUESTION" in row for row in rows)
 
 
 @pytest.mark.parametrize("name", [

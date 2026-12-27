@@ -342,6 +342,17 @@ def test_explicit_recipient_pairs_without_reply(tmp_path: Path) -> None:
         app.shutdown()
 
 
+def test_an_answer_of_the_same_second_stands_after_its_question() -> None:
+    from thyca.bots.exchanges import pair_thread  # noqa: PLC0415 -- reason: only this test calls the pure function
+
+    ts = "2026-10-26T10:00:00Z"
+    ask = Message(role="assistant", content="hỏi", ts=ts, meta={
+        "bus_event": True, "bot_id": "coder", "recipient": "helper", "span_id": "sp_z"})
+    answer = Message(role="assistant", content="đáp", ts=ts, meta={
+        "kind": "result", "bot_id": "helper", "parent_span_id": "sp_z", "span_id": "sp_a"})
+    assert [r["content"] for r in pair_thread("coder", "helper", [[ask, answer]])] == ["hỏi", "đáp"]
+
+
 def _seed_dm_pair(app: ChatApp) -> str:
     """DM-origin exchange rows recorded in the sender's DM transcript."""
     app._bots.create(BotCard(bot_id="coder", name="coder", role="Coder",

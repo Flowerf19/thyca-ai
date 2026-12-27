@@ -20,7 +20,8 @@ Không ghi nhật ký kỹ thuật (tên code, số test, trạng thái phát h�
 - Tạo nhóm thì phải đặt tên. Ghim, đổi tên hoặc xóa nhóm bằng nút ba chấm cạnh tên nhóm.
 - Mở nhóm thì các hành tinh không còn chồng lên nhau. Trên điện thoại, thanh nhân vật trong nhóm chỉ hiện thành viên.
 - Sửa lỗi nhóm mới tạo mà chưa nhắn gì thì biến mất khi bạn tạo nhóm khác.
-- Khung nội dung rộng hơn. Trang Sử dụng dùng hết màn hình.
+- Khung nội dung rộng hơn, và mọi trang rộng bằng nhau.
+- Sửa thứ tự tin nhắn giữa các bot: cũ ở trên, mới ở dưới, giống các tin nhắn khác.
 - Các trang, két bảo mật và nút giao diện tối nằm trong menu ở góc phải.
 - Trong nhóm, ai đang nói thì to nhất. Hai bot trao đổi riêng thì quay sang nhìn nhau.
 - Trên điện thoại, trượt ngón tay dọc thanh nhân vật rồi nhấc tay để mở bot ở dưới ngón tay.

@@ -607,7 +607,8 @@ async function renderExchangeGroups(detail) {
   const list = $('#message-list');
   if (!list) return;
   list.querySelectorAll('[data-exchange-partner]').forEach(n => n.remove());
-  for (const p of partners) {
+  const oldestFirst = [...partners].sort((a, b) => String(a?.last_ts || '').localeCompare(String(b?.last_ts || '')));
+  for (const p of oldestFirst) {
     if (!p || !p.partner) continue;
     if (p.partner === owner) continue;
     const name = peerDisplayName(p.partner);

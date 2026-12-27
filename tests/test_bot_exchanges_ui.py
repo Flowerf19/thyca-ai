@@ -113,6 +113,22 @@ result.dmNewest = {
     el => el.getAttribute('data-exchange-partner') || el.textContent.trim().slice(0, 12)),
 };
 
+// Several partners after the last message stand like the messages: oldest first.
+globalThis.fetch = async (url) => {
+  if (String(url).endsWith('/api/bots/thyca/exchanges')) {
+    return { ok: true, json: async () => ({ exchanges: [
+      { partner: 'helper', count: 5, last_ts: '2026-10-26T12:30:00Z' },
+      { partner: 'coder', count: 2, last_ts: '2026-10-26T12:10:00Z' },
+      { partner: 'scrum', count: 2, last_ts: '2026-10-26T10:00:00Z' },
+      { partner: 'tinker', count: 1, last_ts: '2026-10-26T09:30:00Z' },
+    ] }) };
+  }
+  throw new Error('unexpected fetch ' + url);
+};
+await ui.renderExchangeGroups({ kind: 'dm', bot_id: 'thyca' });
+result.dmSeveral = [...doc.querySelector('#message-list').children].map(
+  el => el.getAttribute('data-exchange-partner') || 'message');
+
 // Perspective switch: the helper's DM shows exactly the reciprocal entry
 // (owner helper, partner thyca) with the partner palette; the self-partner
 // row is defensively skipped and no stale entry survives the switch.
@@ -265,6 +281,10 @@ def test_dm_group_entry_sits_at_its_last_exchange_time(exchange_ui: dict) -> Non
     assert order[2].startswith("Thyca")
     newest = exchange_ui["dmNewest"]["order"]
     assert newest[-1] == "helper"
+
+
+def test_dm_group_entries_stand_oldest_first_like_the_messages(exchange_ui: dict) -> None:
+    assert exchange_ui["dmSeveral"] == ["message", "tinker", "scrum", "message", "coder", "helper"]
 
 
 def test_dm_hides_exchange_rows_behind_group_entry(exchange_ui: dict) -> None:

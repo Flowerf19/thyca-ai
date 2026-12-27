@@ -828,3 +828,18 @@ async def test_hard_at_soft_edge_tracks_deterministically(tmp_path: Path) -> Non
         assert elapsed < 5.0
     finally:
         await gateway.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_soft_timeout_false_waits_past_soft_timeout_without_retention() -> None:
+    async def slow_handler(args: dict) -> str:
+        await asyncio.sleep(0.05)
+        return "finished"
+
+    gateway, registry = _gateway(soft=0)
+    registry.register(_echo_spec(handler=slow_handler, soft_timeout=False))
+    result = await _submit(gateway, "echo", text="x")
+    assert result.content == "finished"
+    assert not result.is_error
+    assert gateway.executions == {}
+    assert gateway._tasks.known_ids() == []

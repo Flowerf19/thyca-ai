@@ -35,21 +35,17 @@ root.setAttribute('aria-label', 'Nội dung kết nối AI');
 root.insertAdjacentHTML('beforeend', document.querySelector('#tpl-provider').innerHTML);
 
 function setStatus(text, kind = '') {
-  const el = $('#page-status'); el.hidden = !text; el.textContent = text || '';
-  el.className = 'page-status' + (kind ? ' s-' + kind : '');
+  showStatus($('#page-status'), text, kind);
 }
 function setSaveStatus(text, kind = '') {
-  const el = $('#save-status'), className = 'save-status' + (kind ? ' s-' + kind : '');
-  if (el.textContent === text && el.className === className) return;
-  el.textContent = text; el.className = className;
+  const el = $('#save-status');
+  showStatus(el, text, kind); el.hidden = false;
 }
 function setFormStatus(text, kind = '') {
-  const el = $('#editor-status'); el.hidden = !text; el.textContent = text || '';
-  el.className = 'form-status' + (kind ? ' s-' + kind : '');
+  showStatus($('#editor-status'), text, kind);
 }
 function setDiscoveryStatus(text = '', kind = '') {
-  state.discoveryStatus = text; const el = $('#discovery-status');
-  el.hidden = !text; el.textContent = text || ''; el.className = 'discovery-status' + (kind ? ' s-' + kind : '');
+  state.discoveryStatus = text; showStatus($('#discovery-status'), text, kind);
 }
 class FieldError extends Error { constructor(message, fieldId) { super(message); this.fieldId = fieldId; } }
 class CancelOperation extends Error {}
@@ -154,7 +150,7 @@ function storedKeyMoves() {
 function syncPassphraseField() {
   const needed = storedKeyMoves();
   $('#pv-pass-field').hidden = !needed;
-  if (!needed) $('#pv-pass').value = '';
+  if (!needed) { $('#pv-pass').value = ''; hideSecret($('#pv-pass')); }
 }
 function draftPassphrase() {
   if (!storedKeyMoves()) return '';
@@ -426,7 +422,7 @@ function renderSavedModels() {
     for (const [shown, text, kind] of [[id === def, 'Mặc định', ' is-ok'], [isEditing, 'Đang sửa', '']]) {
       if (!shown) continue;
       const tag = document.createElement('span');
-      tag.className = 'tag' + kind; tag.textContent = text;
+      tag.className = 'tag on-tint' + kind; tag.textContent = text;
       info.appendChild(tag);
     }
     const meta = document.createElement('span');
@@ -577,6 +573,7 @@ function fillConnection(id, { initial = false } = {}) {
   const providers = state.values?.providers || {};
   const provider = id && Object.hasOwn(providers, id) ? providers[id] : null;
   $('#pv-id').value = id || ''; $('#pv-base-url').value = provider?.baseUrl || ''; $('#pv-key').value = ''; $('#pv-pass').value = '';
+  hideSecret($('#pv-pass'));
   const apiValue = selectValueForEntry(provider);
   $('#pv-api').value = apiValue;
   $('#pv-api').dataset.edited = '';
@@ -754,6 +751,7 @@ async function commitValues(buildValues, { note = '', onPosted = null, passphras
     }
     return false;
   } finally {
+    hideSecret($('#pv-pass'));
     state.saving = false; refreshBusyState(); renderAll(); syncDirtyStatus();
   }
 }
@@ -877,35 +875,14 @@ async function boot() {
     state.loading = false; refreshBusyState(); setSaveStatus('Chưa tải được', 'error'); setStatus(`Không tải được cấu hình: ${error.message}`, 'error');
   }
 }
-  function resetSecretMood() {
-    const keyInput = $('#pv-key');
-    const keyToggle = $('#pv-key-toggle');
-    if (keyInput) keyInput.type = 'password';
-    if (keyToggle) {
-      keyToggle.setAttribute('aria-pressed', 'false');
-      keyToggle.setAttribute('aria-label', 'Hiện API key đang nhập');
-      keyToggle.textContent = 'Hiện';
-    }
-    dock.shy(false);
-  }
   const keyInput = $('#pv-key');
   const keyToggle = $('#pv-key-toggle');
+  const resetKeySecret = () => { hideSecret(keyInput); dock.shy(false); };
   keyInput?.addEventListener('focus', () => dock.shy('hide'));
-  keyInput?.addEventListener('blur', () => {
-    setTimeout(() => {
-      const active = typeof document !== 'undefined' ? document.activeElement : null;
-      if (active !== keyInput && active !== keyToggle) resetSecretMood();
-    }, 0);
-  });
-  keyToggle?.addEventListener('click', () => {
-    if (!keyInput) return;
-    const showing = keyInput.type === 'password';
-    keyInput.type = showing ? 'text' : 'password';
-    keyToggle.setAttribute('aria-pressed', String(showing));
-    keyToggle.setAttribute('aria-label', showing ? 'Ẩn API key đang nhập' : 'Hiện API key đang nhập');
-    keyToggle.textContent = showing ? 'Ẩn' : 'Hiện';
-    dock.shy(showing ? 'peek' : 'hide');
+  bindSecretToggle(keyInput, keyToggle, {
+    onToggle: show => dock.shy(show ? 'peek' : 'hide'),
+    onReset: () => dock.shy(false),
   });
   const ready = boot();
-  return { ready, selectBot, loadConversation, actionLabel: (_id, name) => `Hồ sơ của ${name}`, onEnter() { if (externalConfigDirty && !state.loading && !state.saving && !state.reloading && state.values && !editorIsDirty()) void syncExternalConfig(); }, onLeave() { resetSecretMood(); } };
+  return { ready, selectBot, loadConversation, actionLabel: (_id, name) => `Hồ sơ của ${name}`, onEnter() { if (externalConfigDirty && !state.loading && !state.saving && !state.reloading && state.values && !editorIsDirty()) void syncExternalConfig(); }, onLeave() { resetKeySecret(); hideSecret($('#pv-pass')); } };
 } });

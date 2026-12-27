@@ -1,6 +1,7 @@
 """Peer A2A tools: bot_send / bot_fetch (+ Thyca-only bot_delegate)."""
 from __future__ import annotations
 
+import asyncio
 import json
 
 from thyca.bots.context import current_bot_turn_context
@@ -9,6 +10,8 @@ from thyca.memories.visibility import current_memory_view as _peer_view
 from thyca.tools.registry import ToolSpec
 
 from .deps import AdminDeps, _deny_child
+
+REPLY_LIMIT_S = 600
 
 
 async def _send_and_deliver(
@@ -21,6 +24,7 @@ async def _send_and_deliver(
     room: str = "",
     trace_id: str | None = None,
     refs: tuple[str, ...] = (),
+    tool_name: str = "bot_send",
 ) -> str:
     """Enqueue one envelope and, in a live turn, run the recipient now.
 
@@ -80,7 +84,31 @@ async def _send_and_deliver(
         parent_span_id=ctx.span_id if ctx is not None else None,
         refs=refs,
     )
-    reply = await deps.runtime.deliver(envelope)
+    started = False
+
+    def mark_started() -> None:
+        nonlocal started
+        started = True
+
+    try:
+        async with asyncio.timeout(REPLY_LIMIT_S) as reply_limit:
+            reply = await deps.runtime.deliver(envelope, on_start=mark_started)
+    except asyncio.CancelledError:
+        deps.runtime._bus.expunge_envelope(envelope.span_id)
+        raise
+    except TimeoutError:
+        if not reply_limit.expired():
+            raise
+        deps.runtime._bus.expunge_envelope(envelope.span_id)
+        if started:
+            return (
+                f"{tool_name} failed: {recipient} started on this request but did not finish "
+                f"within {REPLY_LIMIT_S:g} seconds; the request was stopped."
+            )
+        return (
+            f"{tool_name} failed: {recipient} was busy with other work and did not start "
+            f"on this request within {REPLY_LIMIT_S:g} seconds; the request was taken back."
+        )
     out: dict = {
         "ok": True,
         "to": recipient,
@@ -128,6 +156,9 @@ def _send_spec(deps: AdminDeps) -> ToolSpec:
     return ToolSpec(
         name="bot_send",
         description=(
+            "The other bot can take several minutes and you wait for its answer; "
+            "if a person is waiting for you, tell them first in one short line that "
+            "you are asking the other bot, then call. "
             "Send a message/task to another bot and get its reply. The "
             "recipient bot runs its own turn immediately; its reply is "
             "returned to you (a member recipient's exchange is also shown "
@@ -154,6 +185,7 @@ def _send_spec(deps: AdminDeps) -> ToolSpec:
         },
         handler=handler,
         parallel_safe=True,
+        soft_timeout=False,
     )
 
 
@@ -198,8 +230,8 @@ def _fetch_spec(deps: AdminDeps) -> ToolSpec:
             "Fetch the full body of an A2A envelope by span_id. Envelope "
             "bodies in your prompt are excerpts (max 1000 chars); when an "
             "envelope is marked truncated, call this with its span_id to "
-            "read the complete text. Content sent as refs (file paths / "
-            "memory ids) should be read with read/memory_get instead."
+            "read the complete text. Content sent as refs: a memory id opens "
+            "with memory_get, a file path with read if you have that tool."
         ),
         parameters={
             "type": "object",
@@ -266,6 +298,7 @@ def _delegate_spec(deps: AdminDeps) -> ToolSpec:
                 deps, sender=sender, recipient=bot_id, kind="delegate",
                 payload=task.strip(), room=room,
                 trace_id=args.get("trace_id") if isinstance(args.get("trace_id"), str) else None,
+                tool_name="bot_delegate",
             )
         except Exception as exc:
             return f"bot_delegate failed: {exc}"
@@ -277,7 +310,10 @@ def _delegate_spec(deps: AdminDeps) -> ToolSpec:
             "own turn immediately and its reply is returned to you and, "
             "for a group member, recorded in the room under its name; a "
             "private-chain recipient runs privately with no group history "
-            "and records nothing in the group; returns the trace_id too."
+            "and records nothing in the group; returns the trace_id too. "
+            "The other bot can take several minutes and you wait for its answer; "
+            "if a person is waiting for you, tell them first in one short line that "
+            "you are asking the other bot, then call."
         ),
         parameters={
             "type": "object",
@@ -292,4 +328,5 @@ def _delegate_spec(deps: AdminDeps) -> ToolSpec:
         },
         handler=handler,
         parallel_safe=True,
+        soft_timeout=False,
     )

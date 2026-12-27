@@ -6,12 +6,12 @@
 .markdown-body li+li{margin-block-start:.3em}
 .markdown-body li::marker{color:var(--name)}
 .markdown-body :is(h1,h2,h3,h4){margin:1.1em 0 .4em;overflow-wrap:anywhere}
-.markdown-body code{padding:.1em .4em;border-radius:6px;background:var(--chip);font:.9em var(--mono)}
-.markdown-body pre{max-width:100%;padding:13px 16px;overflow:auto;border-radius:14px;background:var(--chip);white-space:pre}
+.markdown-body code{padding:.1em .4em;border-radius:var(--r-xs);background:var(--chip);font:.9em var(--mono)}
+.markdown-body pre{max-width:100%;padding:13px 16px;overflow:auto;border-radius:var(--r-md);background:var(--chip);white-space:pre}
 .markdown-body pre code{padding:0;background:none;font-size:var(--fs-sm);line-height:1.55}
 .markdown-body blockquote{margin-inline:0;padding-inline-start:16px;border-inline-start:3px solid var(--edge);color:var(--muted)}
 .markdown-body a{color:var(--name);text-underline-offset:.16em}
-.markdown-body img{display:block;max-width:100%;height:auto;border-radius:12px}
+.markdown-body img{display:block;max-width:100%;height:auto;border-radius:var(--r-md)}
 .markdown-body hr{margin:1.1em 0;border:0;border-top:1px solid var(--line)}
 .md-table-wrap{max-width:100%;overflow-x:auto}
 .markdown-body table{width:max-content;min-width:100%;border-collapse:collapse}

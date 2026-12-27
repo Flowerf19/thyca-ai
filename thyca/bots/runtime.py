@@ -10,7 +10,9 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+from collections.abc import Callable
 from dataclasses import dataclass as _dataclass
+from dataclasses import replace as _replace
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -67,6 +69,7 @@ from thyca.memories.visibility import (
     bound_memory_view,
     current_memory_view,
 )
+from thyca.tools.gateway.execution import bind_private_span, reset_private_span
 from thyca.tools.memory_tools import bind_chat_conversation, reset_chat_conversation
 
 if TYPE_CHECKING:
@@ -811,7 +814,8 @@ class BotRuntime:
                 if private_invocation
                 else derive_open_tasks(
                     list(conversations.current.messages),
-                    self._pending_relevant(card.bot_id),
+                    [e for e in self._pending_relevant(card.bot_id)
+                     if not self._bus.is_held(e.span_id)],
                     bot_id=card.bot_id,
                 )
             )
@@ -873,6 +877,16 @@ class BotRuntime:
                 team=self._registry.team_index_text(),
                 pending_followup=_active_pf,
                 mcp_status=scope.mcp_status,
+            )
+            hot = _replace(
+                hot,
+                tool_names=(
+                    frozenset(
+                        schema.get("function", {}).get("name") for schema in filtered
+                    )
+                    if filtered is not None
+                    else None
+                ),
             )
             if private_invocation:
                 wire_text = text
@@ -950,6 +964,7 @@ class BotRuntime:
                 )
             bot_token = bind_bot_id(card.bot_id)
             chat_token = bind_chat_conversation(room_id)
+            private_token = bind_private_span(own_span if private_invocation else None)
             hidden_token = bind_hidden_tools(denied_tools(card) | foreign_mcp)
             allowed_token = bind_allowed_tools(allowed)
             ctx_token = bind_bot_turn_context(
@@ -1011,6 +1026,7 @@ class BotRuntime:
                             "provider": turn_cfg.provider_id_for(model),
                             "base_url": turn_cfg.effective_provider_for(model).baseUrl,
                             "system": PromptManager(self._dir).build(final_hot),
+                            "live": PromptManager(self._dir).live_section(final_hot),
                             "tools": list(filtered or []),
                         })
 
@@ -1107,6 +1123,7 @@ class BotRuntime:
                 reset_bot_turn_context(ctx_token)
                 reset_allowed_tools(allowed_token)
                 reset_hidden_tools(hidden_token)
+                reset_private_span(private_token)
                 reset_chat_conversation(chat_token)
                 reset_bot_id(bot_token)
         except asyncio.CancelledError:
@@ -1168,21 +1185,24 @@ class BotRuntime:
         """(sender, recipient) recorded for an artifact, or None."""
         return self._bus.artifacts.parties(span_id)
 
-    async def deliver(self, envelope: Envelope) -> str | None:
+    async def deliver(
+        self, envelope: Envelope, on_start: Callable[[], None] | None = None
+    ) -> str | None:
         """Run the recipient's turn for a just-sent envelope, if wired.
 
         ChatApp installs ``deliverer``; it runs the recipient bot's own
         AgentLoop turn (bounded by the bus hop limit already applied at
         send), records its attributed rows in the room transcript, and
-        returns the reply for the sender's tool result. Without a
-        deliverer (direct unit-level calls) the envelope stays queued
-        and this returns None."""
+        returns the reply for the sender's tool result. ``on_start`` runs
+        once the recipient's lease is taken. Without a deliverer (direct
+        unit-level calls) the envelope stays queued and this returns
+        None."""
         if self.deliverer is None:
             return None
         ctx = current_bot_turn_context()
         if ctx is None:
             return None
-        return await self.deliverer(envelope, ctx)
+        return await self.deliverer(envelope, ctx, on_start=on_start)
 
     def _prepend_mailbox(self, bot_id: str, room_id: str, text: str) -> str:
         """Prepend drained A2A envelopes so delegation is never a dead letter.

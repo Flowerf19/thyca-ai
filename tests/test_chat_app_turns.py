@@ -24,6 +24,30 @@ from thyca.tools.mcp import StartupDiagnostic
 from thyca.tools.registry import ToolSpec
 from thyca.vault import VaultService
 
+_LIVE_TAGS = ("today", "today_elsewhere", "open_tasks", "memory_tasks", "recalled", "context_budget")
+
+
+def _is_user_text(content: str | None, text: str) -> bool:
+    return content == text or _only_live_sections(content or "", text)
+
+
+def _only_live_sections(content: str, text: str) -> bool:
+    if not content.startswith(text):
+        return False
+    rest = content[len(text):]
+    while rest:
+        if not rest.startswith("\n<"):
+            return False
+        rest = rest[1:]
+        for tag in _LIVE_TAGS:
+            close = f"\n</{tag}>"
+            if rest.startswith(f"<{tag}>\n") and close in rest:
+                rest = rest[rest.index(close) + len(close):]
+                break
+        else:
+            return False
+    return True
+
 
 def _app(tmp_path: Path, connect, **more) -> ChatApp:
     path = tmp_path / "config.json"
@@ -38,7 +62,7 @@ def test_turn_answers_and_persists(tmp_path: Path) -> None:
     try:
         assert app.turn(app.bot_dm("thyca")["conversation_id"], "ping")["reply"] == "pong"
         assert llm.requests[0][0].role == "system"
-        assert llm.requests[0][-1].content == "ping"
+        assert _only_live_sections(llm.requests[0][-1].content or "", "ping")
     finally:
         app.shutdown()
     manager = ConversationManager(tmp_path / "sessions")
@@ -63,7 +87,8 @@ def test_dm_is_remembered_after_a_restart(tmp_path: Path) -> None:
         roles = [m.role for m in second.requests[0]]
         assert roles == ["system", "user", "assistant", "user"]
         users = [m.content for m in second.requests[0] if m.role == "user"]
-        assert users == ["first", "again"]
+        assert len(users) == 2 and users[0] == "first"
+        assert _only_live_sections(users[1], "again")
     finally:
         app.shutdown()
 
@@ -437,8 +462,8 @@ def test_dm_retry_answers_new_question_missing_from_log(tmp_path: Path, monkeypa
         assert app.turn(dm, retry=True)["reply"] == "answer two"
         prompt = llm.requests[-1]
         users_in_prompt = [m.content for m in prompt if m.role == "user"]
-        assert users_in_prompt[-1] == "ping"
-        assert users_in_prompt.count("ping") == 2
+        assert _only_live_sections(users_in_prompt[-1], "ping")
+        assert sum(_is_user_text(c, "ping") for c in users_in_prompt) == 2
 
         room_users = [m for m in app._conversations.store.load(dm).messages if m.role == "user"]
         assert [m.content for m in room_users] == ["ping", "ping"]
@@ -475,7 +500,8 @@ def test_dm_retry_fails_early_again_then_succeeds_once(tmp_path: Path, monkeypat
         assert [m.content for m in room_users] == ["only question"]
 
         assert app.turn(dm, retry=True)["reply"] == "final answer"
-        assert [m.content for m in llm.requests[-1] if m.role == "user"][-1] == "only question"
+        last_user = [m.content or "" for m in llm.requests[-1] if m.role == "user"][-1]
+        assert _only_live_sections(last_user, "only question")
         room_users = [m for m in app._conversations.store.load(dm).messages if m.role == "user"]
         assert [m.content for m in room_users] == ["only question"]
         log = _log_rows(app, "thyca", dm)
@@ -511,8 +537,8 @@ def test_dm_retry_of_answered_or_post_log_failure_unchanged(tmp_path: Path, monk
         app.turn(dm, retry=True)
 
         prompt_users = [m.content for m in llm.requests[-1] if m.role == "user"]
-        assert prompt_users[-1] == "question two"
-        assert prompt_users.count("question two") == 1
+        assert _only_live_sections(prompt_users[-1], "question two")
+        assert sum(_is_user_text(c, "question two") for c in prompt_users) == 1
         log_final = _log_rows(app, "thyca", dm)
         assert [m.content for m in log_final if m.role == "user"] == [
             "question one", "question two",
@@ -569,8 +595,8 @@ def test_group_retry_without_log_row_delivers_question_once_and_unread_before_it
         assert "side task" in joined_new_group
         assert "coder answer" in joined_new_group
         assert "unique question" not in joined_new_group
-        assert plain_users[-1] == "@thyca unique question"
-        assert plain_users.count("@thyca unique question") == 1
+        assert _only_live_sections(plain_users[-1], "@thyca unique question")
+        assert sum(_is_user_text(c, "@thyca unique question") for c in plain_users) == 1
 
         expected_cursor = (
             len(prior_public) + 1,
@@ -627,8 +653,8 @@ def test_group_retry_by_another_bot_runs_normal_turn_for_it(tmp_path: Path, monk
         plain_users = [
             m.content for m in prompt if m.role == "user" and not is_group_reading(m)
         ]
-        assert plain_users[-1] == "@coder only coder saw this"
-        assert plain_users.count("@coder only coder saw this") == 1
+        assert _only_live_sections(plain_users[-1], "@coder only coder saw this")
+        assert sum(_is_user_text(c, "@coder only coder saw this") for c in plain_users) == 1
         room_users = [
             m.content for m in app._conversations.store.load(room_id).messages
             if m.role == "user"

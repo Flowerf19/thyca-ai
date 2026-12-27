@@ -587,7 +587,9 @@ def test_prompt_sections_open_tasks_and_memory_tasks_stay_separate() -> None:
         tasks="- job A · open · room1",
         memory_tasks="- task-aaaaaaaa: Fix sink · last active 2026-09-01 · bots coder",
     )
-    out = PromptManager().build(hot)
+    system = PromptManager().build(hot)
+    out = PromptManager().live_section(hot)
+    assert "<open_tasks>" not in system.split("<rules>")[0]
     assert "<open_tasks>\n- job A · open · room1\n</open_tasks>" in out
     assert "<memory_tasks>\n- task-aaaaaaaa: Fix sink" in out
 

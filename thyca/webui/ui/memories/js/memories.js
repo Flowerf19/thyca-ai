@@ -309,7 +309,7 @@ function setLoading(on) {
 function setStatus(text, cls = '') {
   const el = $('#memory-status');
   el.textContent = text || '';
-  el.className = 'page-status' + (cls ? ' ' + cls : '');
+  el.className = 'page-status notice' + (cls ? ' ' + cls : '');
   el.hidden = !text;
 }
 

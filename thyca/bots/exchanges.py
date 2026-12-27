@@ -145,7 +145,10 @@ def partners_for(bot_id: str, rooms: list[list[Any]]) -> list[dict[str, Any]]:
 
 
 def pair_thread(bot_a: str, bot_b: str, rooms: list[list[Any]]) -> list[dict[str, Any]]:
-    """Every recorded message between A and B (both directions), oldest first."""
+    """Every recorded message between A and B (both directions), oldest first.
+
+    Rows of the same second keep their storage order: a question stands
+    before its answer."""
     wanted = {bot_a, bot_b}
     out: list[dict[str, Any]] = []
     for messages in rooms:
@@ -153,5 +156,5 @@ def pair_thread(bot_a: str, bot_b: str, rooms: list[list[Any]]) -> list[dict[str
             row for row in exchange_rows(messages)
             if {row["sender"], row["partner"]} == wanted
         )
-    out.sort(key=lambda r: (r["ts"], r["span_id"]))
+    out.sort(key=lambda r: r["ts"])
     return out

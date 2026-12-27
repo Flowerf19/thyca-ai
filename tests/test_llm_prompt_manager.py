@@ -21,7 +21,9 @@ def test_build_order_identity_then_custom_soul() -> None:
     assert "<user>\nuser-text\n</user>" in text
     assert text.index("<identity>") < text.index("<role>") < text.index("<user>")
     assert "<memory>" not in text
-    assert text.index("<today>") < text.index("<rules>")
+    assert "\n<today>\n" not in text
+    assert manager.live_section(_hot()).startswith("<today>\n")
+    assert text.index("<user>") < text.index("<rules>")
     assert "~/.thyca" in text
     assert "mcpServers" in text
     assert "create-skill" in text
@@ -64,10 +66,12 @@ def test_build_is_deterministic() -> None:
 def test_context_budget_is_its_own_section_outside_the_system_prompt() -> None:
     manager = PromptManager()
     hot = _hot(context_budget="used=83% state=prepare")
-    assert manager.budget_section(hot) == "<context_budget>\nused=83% state=prepare\n</context_budget>"
+    assert manager.live_section(hot).endswith(
+        "<context_budget>\nused=83% state=prepare\n</context_budget>"
+    )
     assert manager.build(hot) == manager.build(_hot())
     assert "<context_budget>" not in manager.build(hot)
-    assert manager.budget_section(_hot()) == ""
+    assert "<context_budget>" not in manager.live_section(_hot())
 
 
 @pytest.mark.parametrize("name", ["soul", "identity", "user"])
@@ -125,8 +129,12 @@ def test_rules_loaded_from_packaged_file() -> None:
     rules_path = Path(__file__).resolve().parents[1] / "thyca/seeds/prompts/rules.md"
     rules = rules_path.read_text(encoding="utf-8").rstrip("\n")
     manager = PromptManager()
-    assert manager.rules_section() == rules
-    assert manager.build(_hot()).endswith(f"<rules>\n{rules}\n</rules>")
+    expected = "\n".join(
+        line.split("] ", 1)[1] if line.startswith(("[needs ", "[needs-none ")) else line
+        for line in rules.splitlines()
+    )
+    assert manager.rules_section() == expected
+    assert manager.build(_hot()).endswith(f"<rules>\n{expected}\n</rules>")
 
 
 def test_runtime_guidance_has_one_owner() -> None:
@@ -175,12 +183,14 @@ def test_user_template_has_upkeep_and_empty_profile_sections() -> None:
 
 def test_today_elsewhere_section_rendered_only_when_nonempty() -> None:
     manager = PromptManager()
-    without = manager.build(_hot())
+    without = manager.live_section(_hot())
     assert "<today_elsewhere>\n" not in without
-    with_index = manager.build(_hot(today_elsewhere="- 15:04 — other [2026-09-28#bbbb2222]"))
+    elsewhere = "- 15:04 — other [2026-09-28#bbbb2222]"
+    assert "<today_elsewhere>\n" not in manager.build(_hot(today_elsewhere=elsewhere))
+    with_index = manager.live_section(_hot(today_elsewhere=elsewhere))
     assert "<today_elsewhere>\n- 15:04 — other [2026-09-28#bbbb2222]\n</today_elsewhere>" in with_index
     assert with_index.index("<today>") < with_index.index("<today_elsewhere>")
-    assert with_index.index("</today_elsewhere>") < with_index.index("<rules>")
+    assert with_index.endswith("</today_elsewhere>")
 
 
 def test_mcp_status_section_rendered_only_when_nonempty() -> None:

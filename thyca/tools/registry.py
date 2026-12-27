@@ -18,6 +18,7 @@ class ToolSpec:
     parallel_safe: bool = True
     resource_key: ResourceKeyFn | None = None
     resolve_key_handles: bool = True
+    soft_timeout: bool = True
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not self.name:

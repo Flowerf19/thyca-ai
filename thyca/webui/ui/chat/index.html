@@ -5,12 +5,22 @@
 <meta name="theme-color" content="#f8e5cc"><title>Thyca — Sổ trò chuyện</title><link rel="icon" href="data:,">
 <link rel="stylesheet" href="../share/fonts.css">
 <link rel="stylesheet" href="../share/base.css">
+<link rel="stylesheet" href="../share/ui/field.css">
+<link rel="stylesheet" href="../share/ui/secret-field.css">
+<link rel="stylesheet" href="../share/ui/status.css">
+<link rel="stylesheet" href="../share/ui/fold.css">
+<link rel="stylesheet" href="../share/ui/button.css">
+<link rel="stylesheet" href="../share/ui/tag.css">
+<link rel="stylesheet" href="../share/ui/note.css">
+<link rel="stylesheet" href="../share/ui/card.css">
+<link rel="stylesheet" href="../share/ui/notice.css">
 <link rel="stylesheet" href="../share/dock.css">
 <link rel="stylesheet" href="../share/team.css">
 <link rel="stylesheet" href="../share/side.css">
 <link rel="stylesheet" href="../share/avatars/avatars.css">
 <link rel="stylesheet" href="../share/avatars/studio.css">
 <link rel="stylesheet" href="../share/markdown.css">
+<link rel="stylesheet" href="chatcss/cards.css" data-page-style="chat">
 <link rel="stylesheet" href="chatcss/chat.css" data-page-style="chat">
 <link rel="stylesheet" href="../share/router.css">
 </head>
@@ -58,7 +68,7 @@
  <svg class="gate-orbit" viewBox="0 0 1200 760" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path d="M-40 470Q600 210 1240 470M-40 560Q600 300 1240 560"/></svg>
  <div class="vault-gate-topbar">
   <div class="vault-gate-brand"><span class="version-brand">thyca</span><span class="version-tag">v0.91.0.dev0</span></div>
-  <button type="button" class="icon-button" id="vault-gate-theme-toggle" role="switch" aria-checked="false" aria-label="Giao diện tối" title="Giao diện tối"><svg class="icon theme-icon-sun"><use href="#i-sun"/></svg><svg class="icon theme-icon-moon"><use href="#i-moon"/></svg></button>
+  <button type="button" class="icon-button is-accent" id="vault-gate-theme-toggle" role="switch" aria-checked="false" aria-label="Giao diện tối" title="Giao diện tối"><svg class="icon theme-icon-sun"><use href="#i-sun"/></svg><svg class="icon theme-icon-moon"><use href="#i-moon"/></svg></button>
  </div>
  <div class="vault-gate-stage">
   <div class="vault-gate-card">
@@ -70,15 +80,15 @@
    </div>
    <form class="vault-unlock-form" id="vault-unlock-form" novalidate>
     <label class="field" for="vault-passphrase"><span class="sr-only">Mật khẩu</span><div class="secret-field"><input id="vault-passphrase" name="passphrase" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu…" required><button type="button" id="vault-passphrase-toggle" aria-pressed="false">Hiện</button></div></label>
-    <p class="vault-error" id="vault-unlock-error" role="alert" hidden></p>
+    <p class="status s-error" id="vault-unlock-error" role="alert" hidden></p>
     <div class="vault-gate-actions"><button class="primary-action vault-submit-btn" id="vault-unlock-submit" type="submit"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg><span id="vault-unlock-submit-label">Mở khóa</span></button></div>
    </form>
    <details class="vault-reset-box" id="vault-gate-reset">
     <summary>Quên mật khẩu? Đặt lại két trống</summary>
     <div class="vault-reset-panel">
      <p class="vault-reset-warn">Đặt lại sẽ xóa toàn bộ khóa đang lưu và đưa mật khẩu về mặc định <code>thyca</code>. Lịch sử hội thoại và bộ nhớ vẫn giữ nguyên.</p>
-     <div class="vault-reset-row"><input class="inline-field" id="vault-gate-reset-input" type="text" autocomplete="off" placeholder="Gõ RESET_VAULT để xác nhận"><button type="button" class="quiet-button vault-danger-btn" id="vault-gate-reset-btn">Đặt lại két</button></div>
-     <p class="vault-error" id="vault-gate-reset-error" role="alert" hidden></p>
+     <div class="vault-reset-row"><input class="inline-field" id="vault-gate-reset-input" type="text" autocomplete="off" placeholder="Gõ RESET_VAULT để xác nhận"><button type="button" class="quiet-button is-danger" id="vault-gate-reset-btn">Đặt lại két</button></div>
+     <p class="status s-error" id="vault-gate-reset-error" role="alert" hidden></p>
     </div>
    </details>
   </div>
@@ -88,36 +98,36 @@
  <div class="dialog-heading"><div><h2 id="vault-dialog-title">Két bảo mật</h2><p id="vault-dialog-sub">DEK chỉ nằm trong RAM và tự xóa khi khóa két hoặc tắt máy chủ.</p></div><button class="icon-button dialog-close" type="button" aria-label="Đóng"><svg class="icon"><use href="#i-close"/></svg></button></div>
  <div class="dialog-body vault-dialog-body">
   <div class="vault-status-row">
-   <div><strong id="vault-dialog-state">Đang mở khóa</strong><p class="vault-banner vault-banner-warn" id="vault-dialog-default-hint" hidden>Đang dùng mật khẩu mặc định <strong>thyca</strong> — nên đổi mật khẩu riêng.</p></div>
+   <div><strong id="vault-dialog-state">Đang mở khóa</strong><p class="vault-banner notice s-warn" id="vault-dialog-default-hint" hidden>Đang dùng mật khẩu mặc định <strong>thyca</strong> — nên đổi mật khẩu riêng.</p></div>
    <button type="button" class="primary-action" id="vault-lock-now">Khóa két ngay</button>
   </div>
   <section class="vault-section">
    <h3>Tự động khóa</h3>
    <div class="vault-autolock-row">
-    <select class="inline-field" id="vault-autolock-select" aria-label="Thời gian tự động khóa">
+    <span class="select-box"><select class="inline-field" id="vault-autolock-select" aria-label="Thời gian tự động khóa">
      <option value="">Tắt (chỉ khóa khi tắt máy chủ)</option>
      <option value="3600">Sau 1 giờ</option>
      <option value="28800">Sau 8 giờ</option>
      <option value="86400">Sau 24 giờ</option>
-    </select>
+    </select><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></span>
     <button type="button" class="quiet-button" id="vault-autolock-save">Lưu cài đặt</button>
    </div>
-   <p class="vault-feedback" id="vault-autolock-status" role="status" hidden></p>
+   <p class="status s-ok" id="vault-autolock-status" role="status" hidden></p>
   </section>
   <section class="vault-section">
    <h3>Đổi mật khẩu két</h3>
    <form class="vault-pass-form" id="vault-passphrase-form" novalidate>
-    <label class="field" for="vault-cur-pass"><span>Mật khẩu hiện tại</span><input id="vault-cur-pass" type="password" autocomplete="current-password" required></label>
-    <label class="field" for="vault-new-pass"><span>Mật khẩu mới</span><input id="vault-new-pass" type="password" autocomplete="new-password" required></label>
-    <label class="field" for="vault-confirm-pass"><span>Nhập lại mật khẩu mới</span><input id="vault-confirm-pass" type="password" autocomplete="new-password" required></label>
-    <div class="vault-pass-actions"><button type="submit" class="quiet-button" id="vault-pass-submit">Đổi mật khẩu</button><span class="vault-feedback" id="vault-pass-status" role="status" hidden></span></div>
+    <label class="field" for="vault-cur-pass"><span>Mật khẩu hiện tại</span><div class="secret-field"><input id="vault-cur-pass" aria-label="Mật khẩu hiện tại" type="password" autocomplete="current-password" required><button type="button" data-secret-toggle data-secret-name="mật khẩu hiện tại" aria-label="Hiện mật khẩu hiện tại" aria-pressed="false">Hiện</button></div></label>
+    <label class="field" for="vault-new-pass"><span>Mật khẩu mới</span><div class="secret-field"><input id="vault-new-pass" aria-label="Mật khẩu mới" type="password" autocomplete="new-password" required><button type="button" data-secret-toggle data-secret-name="mật khẩu mới" aria-label="Hiện mật khẩu mới" aria-pressed="false">Hiện</button></div></label>
+    <label class="field" for="vault-confirm-pass"><span>Nhập lại mật khẩu mới</span><div class="secret-field"><input id="vault-confirm-pass" aria-label="Nhập lại mật khẩu mới" type="password" autocomplete="new-password" required><button type="button" data-secret-toggle data-secret-name="nhập lại mật khẩu mới" aria-label="Hiện nhập lại mật khẩu mới" aria-pressed="false">Hiện</button></div></label>
+    <div class="vault-pass-actions"><button type="submit" class="quiet-button" id="vault-pass-submit">Đổi mật khẩu</button><span class="status s-ok" id="vault-pass-status" role="status" hidden></span></div>
    </form>
   </section>
   <details class="vault-reset-box" id="vault-dialog-reset">
    <summary>Đặt lại két (xóa toàn bộ chìa khóa)</summary>
    <p class="vault-reset-warn">Gõ <code>RESET_VAULT</code> để xóa sạch <code>secrets.db</code> và tạo lại két trống.</p>
-   <div class="vault-reset-row"><input class="inline-field" id="vault-dialog-reset-input" type="text" autocomplete="off" placeholder="RESET_VAULT"><button type="button" class="quiet-button vault-danger-btn" id="vault-dialog-reset-btn">Đặt lại két</button></div>
-   <p class="vault-error" id="vault-dialog-reset-error" role="alert" hidden></p>
+   <div class="vault-reset-row"><input class="inline-field" id="vault-dialog-reset-input" type="text" autocomplete="off" placeholder="RESET_VAULT"><button type="button" class="quiet-button is-danger" id="vault-dialog-reset-btn">Đặt lại két</button></div>
+   <p class="status s-error" id="vault-dialog-reset-error" role="alert" hidden></p>
   </details>
  </div>
 </dialog>
@@ -127,7 +137,7 @@
   <div class="studio-top">
    <section class="expression-stage" id="expression-stage" aria-label="Biểu cảm đang xem"><div class="stage-portrait" id="lab-portrait"></div><div class="stage-copy"><p class="stage-kicker" id="lab-bot-name">thyca</p><h3 id="lab-state"></h3><p id="lab-description"></p><p class="lab-speech" id="lab-speech"></p></div></section>
    <div class="studio-look">
-    <label class="field" for="expression-bot"><span>Người bạn</span><select id="expression-bot"></select></label>
+    <label class="field" for="expression-bot"><span>Người bạn</span><span class="select-box"><select id="expression-bot"></select><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></span></label>
     <p class="shape-label" id="planet-label">Thiên thể</p>
     <div class="planet-picker" id="planet-picker" role="group" aria-labelledby="planet-label"></div>
     <div class="astro-toggles"><label class="checkbox-row"><input type="checkbox" id="studio-ring-toggle">Vành đai</label><label class="checkbox-row"><input type="checkbox" id="studio-moons-toggle">Vệ tinh</label></div>
@@ -150,7 +160,7 @@
 </dialog>
 <dialog class="screen-dialog" id="bot-drawer" aria-labelledby="bot-drawer-name"><div class="dialog-heading"><div><h2 id="bot-drawer-name">Thông tin bot</h2><p id="bot-drawer-subtitle">Một người bạn trong đội.</p></div><button class="icon-button dialog-close" type="button" aria-label="Đóng"><svg class="icon"><use href="#i-close"/></svg></button></div><div class="dialog-body" id="bot-drawer-body"></div></dialog>
 <dialog class="screen-dialog" id="exchange-modal" aria-labelledby="exchange-modal-title"><div class="dialog-heading"><h2 id="exchange-modal-title">Trao đổi giữa các bot</h2><button class="icon-button dialog-close" type="button" aria-label="Đóng"><svg class="icon"><use href="#i-close"/></svg></button></div><div class="dialog-body" id="exchange-modal-body"></div></dialog>
-<dialog class="screen-dialog" id="group-dialog" aria-labelledby="group-dialog-title"><div class="dialog-heading"><div><h2 id="group-dialog-title">Một cuộc trò chuyện chung.</h2><p>Chọn những người bạn sẽ cùng tham gia.</p></div><button class="icon-button dialog-close" type="button" aria-label="Đóng"><svg class="icon"><use href="#i-close"/></svg></button></div><form class="dialog-body group-form" id="group-form"><label class="group-name-label" for="group-name">Tên nhóm</label><input class="inline-field" type="text" id="group-name" name="group-name" maxlength="80" placeholder="Ví dụ: Đội hỗ trợ Discord" autocomplete="off" required><small class="group-name-hint">Nên ngắn, khoảng 3–5 từ, để dễ tìm lại.</small><div id="group-options"></div><div class="dialog-actions"><button class="primary-action" type="submit">Tạo nhóm</button></div></form></dialog>
+<dialog class="screen-dialog" id="group-dialog" aria-labelledby="group-dialog-title"><div class="dialog-heading"><div><h2 id="group-dialog-title">Một cuộc trò chuyện chung.</h2><p>Chọn những người bạn sẽ cùng tham gia.</p></div><button class="icon-button dialog-close" type="button" aria-label="Đóng"><svg class="icon"><use href="#i-close"/></svg></button></div><form class="dialog-body group-form" id="group-form"><label class="field" for="group-name"><span>Tên nhóm</span><input aria-label="Tên nhóm" type="text" id="group-name" name="group-name" maxlength="80" placeholder="Ví dụ: Đội hỗ trợ Discord" autocomplete="off" required><small class="hint">Nên ngắn, khoảng 3–5 từ, để dễ tìm lại.</small></label><div id="group-options"></div><div class="dialog-actions"><button class="primary-action" type="submit">Tạo nhóm</button></div></form></dialog>
 <dialog class="screen-dialog team" id="team-dialog" aria-labelledby="team-title">
  <header class="dialog-heading team-head"><h2 id="team-title">Đội</h2><p class="bot-count">0 người bạn</p><button class="quiet-button chat-only" id="team-shared-create" type="button"><svg class="icon"><use href="#i-plus"/></svg><span>Tạo nhóm</span></button><button class="icon-button dialog-close" type="button" aria-label="Đóng"><svg class="icon"><use href="#i-close"/></svg></button></header>
  <div class="team-list" id="team-bot-list"></div>
@@ -161,7 +171,7 @@
 <template id="tpl-provider">
 <div class="page-scroll"><div class="page-inner">
   <header class="page-head"><h1 id="provider-title">Kết nối AI</h1><div class="page-actions current-default" id="current-default" aria-live="polite"></div></header>
-  <p class="page-status" id="page-status" role="status" aria-live="polite" hidden></p>
+  <p class="page-status notice" id="page-status" role="status" aria-live="polite" hidden></p>
   <section class="paper-card connection-editor" id="connection-editor" aria-labelledby="provider-title">
     <fieldset id="editor-controls">
       <div class="provider-tabs">
@@ -172,18 +182,18 @@
         <div class="connection-fields" data-mode="existing">
           <label class="field" id="pv-id-field"><span>Tên kết nối</span><input id="pv-id" maxlength="64" autocomplete="off" spellcheck="false" placeholder="Không dấu, không khoảng trắng" required></label>
           <label class="field"><span>URL API</span><input id="pv-base-url" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://api.example.com/v1" required></label>
-          <label class="field"><span>API key <em class="tag is-ok" id="pv-key-note"></em></span><div class="secret-field"><input id="pv-key" type="password" autocomplete="new-password" maxlength="200" placeholder="Nhập API key" title="Key được lưu trên máy này và gửi tới URL API khi kết nối."><button type="button" id="pv-key-toggle" aria-pressed="false" aria-label="Hiện API key đang nhập">Hiện</button></div></label>
-          <label class="field" id="pv-pass-field" hidden><span>Mật khẩu két</span><input id="pv-pass" type="password" autocomplete="off" maxlength="200" placeholder="Nhập mật khẩu két"></label>
-          <label class="field"><span>Kiểu API</span><select id="pv-api"><optgroup label="Chính hãng"><option value="openai">OpenAI</option><option value="google_gemini">Google</option><option value="anthropic_messages">Anthropic</option></optgroup><optgroup label="Custom API"><option value="openai_chat">Custom — Chat completions</option><option value="openai_responses">Custom — Responses</option></optgroup></select></label>
+          <label class="field"><span>API key <em class="tag is-ok" id="pv-key-note"></em></span><div class="secret-field"><input id="pv-key" type="password" autocomplete="new-password" maxlength="200" placeholder="Nhập API key" title="Key được lưu trên máy này và gửi tới URL API khi kết nối."><button type="button" id="pv-key-toggle" data-secret-name="API key đang nhập" aria-pressed="false" aria-label="Hiện API key đang nhập">Hiện</button></div></label>
+          <label class="field" id="pv-pass-field" hidden><span>Mật khẩu két</span><div class="secret-field"><input id="pv-pass" aria-label="Mật khẩu két" type="password" autocomplete="off" maxlength="200" placeholder="Nhập mật khẩu két"><button type="button" data-secret-toggle data-secret-name="mật khẩu két" aria-label="Hiện mật khẩu két" aria-pressed="false">Hiện</button></div></label>
+          <label class="field"><span>Kiểu API</span><span class="select-box"><select id="pv-api"><optgroup label="Chính hãng"><option value="openai">OpenAI</option><option value="google_gemini">Google</option><option value="anthropic_messages">Anthropic</option></optgroup><optgroup label="Custom API"><option value="openai_chat">Custom — Chat completions</option><option value="openai_responses">Custom — Responses</option></optgroup></select><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></span></label>
         </div>
         <div class="model-editor">
           <div class="model-pick-row">
-            <label class="field model-picker-field"><span>Model để dùng <em class="tag" id="model-editor-mode" hidden></em></span><select id="m-picker" aria-label="Chọn model"><option value="__choose__">Chọn model…</option></select></label>
+            <label class="field model-picker-field"><span>Model để dùng <em class="tag" id="model-editor-mode" hidden></em></span><span class="select-box"><select id="m-picker" aria-label="Chọn model"><option value="__choose__">Chọn model…</option></select><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></span></label>
             <button class="quiet-button" id="v-submit" type="button" title="Chỉ tải danh sách, không gọi model hay lưu cấu hình."><svg class="icon" aria-hidden="true"><use href="#i-list"/></svg> Tải model</button>
           </div>
-          <p class="discovery-status" id="discovery-status" role="status" aria-live="polite" hidden></p>
-          <p class="ownership-warning" id="ownership-warning" role="status" hidden></p>
-          <p class="legacy-url-warning" id="legacy-url-warning" role="status" hidden></p>
+          <p class="status" id="discovery-status" role="status" aria-live="polite" hidden></p>
+          <p class="notice s-warn" id="ownership-warning" role="status" hidden></p>
+          <p class="notice" id="legacy-url-warning" role="status" hidden></p>
           <details class="fold model-advanced" id="model-advanced">
             <summary><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg><span class="fold-title">Tùy chỉnh nâng cao</span></summary>
             <div class="fold-body">
@@ -207,8 +217,8 @@
               <fieldset class="field" id="m-efforts-wrap"><legend>Mức suy luận model hỗ trợ</legend><div class="effort-checks" id="m-efforts"></div></fieldset>
             </div>
           </details>
-          <p class="form-status" id="editor-status" role="status" aria-live="polite" hidden></p>
-          <div class="editor-footer"><button class="primary-action" id="save-use" type="submit" form="connection-form" disabled>Lưu</button><button class="quiet-button" type="button" id="cancel-editor" hidden>Hủy thay đổi</button><span class="save-status" id="save-status" role="status" aria-live="polite"></span><button class="quiet-button is-danger" type="button" id="delete-provider" hidden>Xóa kết nối</button></div>
+          <p class="status" id="editor-status" role="status" aria-live="polite" hidden></p>
+          <div class="editor-footer"><button class="primary-action" id="save-use" type="submit" form="connection-form" disabled>Lưu</button><button class="quiet-button" type="button" id="cancel-editor" hidden>Hủy thay đổi</button><span class="status" id="save-status" role="status" aria-live="polite"></span><button class="quiet-button is-danger" type="button" id="delete-provider" hidden>Xóa kết nối</button></div>
         </div>
         <section class="saved-models" id="saved-models" aria-label="Model đã lưu">
           <div class="saved-models-head"><h2>Model đã lưu</h2><p class="card-copy" id="saved-models-note" aria-live="polite"></p></div>
@@ -223,7 +233,7 @@
 <div class="page-scroll">
   <div class="page-inner">
     <header class="page-head"><h1 id="profile-title">Hồ sơ</h1><div class="page-actions" id="profile-actions"></div></header>
-    <p class="page-status" id="profile-status" role="status" aria-live="polite" hidden></p>
+    <p class="page-status notice" id="profile-status" role="status" aria-live="polite" hidden></p>
     <div id="profile-root"></div>
   </div>
 </div>
@@ -232,16 +242,16 @@
 <div class="page-scroll">
   <div class="page-inner">
     <header class="page-head"><h1 id="memory-title">Nhật ký</h1></header>
-    <p class="page-status" id="memory-status" hidden></p>
+    <p class="page-status notice" id="memory-status" hidden></p>
     <div class="filter-row">
       <div class="chip-list" id="memory-stats" role="group" aria-label="Lọc trạng thái"></div>
       <div class="mem-filter-tools">
-        <select class="inline-field" id="memory-kind" aria-label="Lọc loại kí ức">
+        <span class="select-box"><select class="inline-field" id="memory-kind" aria-label="Lọc loại kí ức">
           <option value="">Tất cả loại</option>
           <option value="none">Ghi nhớ</option>
           <option value="habit">Thói quen</option>
           <option value="checkpoint">Task</option>
-        </select>
+        </select><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></span>
         <input class="inline-field" id="memory-search" type="search" autocomplete="off"
           placeholder="Tìm trong nhật ký…" aria-label="Tìm trong nhật ký">
       </div>
@@ -291,18 +301,18 @@
     </div>
   </header>
   <div class="page-inner" id="usage-overview">
-    <div class="page-status" id="page-status" role="status" hidden><span id="stats-status-text"></span><button class="quiet-button" id="stats-retry" type="button" hidden>Thử lại số liệu</button></div>
+    <div class="page-status notice" id="page-status" role="status" hidden><span id="stats-status-text"></span><button class="quiet-button" id="stats-retry" type="button" hidden>Thử lại số liệu</button></div>
     <section class="usage-view-panel" id="usage-panel-usage" aria-label="Sử dụng token">
       <article class="paper-card chart-card">
         <div class="card-head">
           <div><h2><span id="usage-chart-title">Token theo ngày</span><strong class="card-head-total" id="usage-chart-total">—</strong></h2><p class="page-muted" id="usage-chart-sub" hidden></p></div>
-            <select class="inline-field" id="usage-chart-mode" aria-label="Chế độ biểu đồ sử dụng">
+            <span class="select-box"><select class="inline-field" id="usage-chart-mode" aria-label="Chế độ biểu đồ sử dụng">
               <option value="tokens:parts">Token · Input / Cache / Output</option>
               <option value="tokens:model">Token · Theo model</option>
               <option value="tokens:bot">Token · Theo bot</option>
               <option value="requests:model">Lần gọi · Theo model</option>
               <option value="requests:bot">Lần gọi · Theo bot</option>
-            </select>
+            </select><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></span>
         </div>
         <div id="chart-day"></div>
         <div class="chart-footer" id="usage-chart-footer">
@@ -315,10 +325,10 @@
       <article class="paper-card chart-card">
         <div class="card-head">
           <div><h2><span id="cost-chart-title">Chi phí theo ngày</span><strong class="card-head-total" id="cost-chart-total">—</strong></h2><p class="page-muted" id="cost-coverage" hidden></p></div>
-            <select class="inline-field" id="cost-chart-mode" aria-label="Chế độ biểu đồ chi phí">
+            <span class="select-box"><select class="inline-field" id="cost-chart-mode" aria-label="Chế độ biểu đồ chi phí">
               <option value="model">Chi phí · Theo model</option>
               <option value="bot">Chi phí · Theo bot</option>
-            </select>
+            </select><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></span>
         </div>
         <div id="chart-cost"></div>
         <div class="chart-footer" id="cost-chart-footer">
@@ -335,10 +345,10 @@
           </div>
           <div class="list-filters">
             <input class="inline-field" id="filter-q" type="search" autocomplete="off" placeholder="Tìm tên hoặc mã phiên" aria-label="Tìm lượt">
-            <select class="inline-field" id="filter-model" aria-label="Lọc theo model"><option value="">Tất cả model</option></select>
-            <select class="inline-field" id="filter-status" aria-label="Lọc theo trạng thái"></select>
+            <span class="select-box"><select class="inline-field" id="filter-model" aria-label="Lọc theo model"><option value="">Tất cả model</option></select><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></span>
+            <span class="select-box"><select class="inline-field" id="filter-status" aria-label="Lọc theo trạng thái"></select><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></span>
           </div>
-        <p class="page-status s-error" id="trace-status" hidden><span id="trace-status-text"></span><button class="quiet-button" id="trace-retry" type="button">Thử lại danh sách</button></p>
+        <p class="page-status notice s-error" id="trace-status" hidden><span id="trace-status-text"></span><button class="quiet-button" id="trace-retry" type="button">Thử lại danh sách</button></p>
         <div id="trace-wrap"><ul class="tl-flat-turns" id="trace-conversations" aria-live="polite"></ul></div>
         <div class="empty-note" id="trace-empty" hidden><strong>Không có lượt nào khớp.</strong><span id="trace-empty-hint">Đổi khoảng ngày hoặc nới bộ lọc để xem thêm.</span></div>
         <div class="table-foot"><span id="trace-count"></span><button class="quiet-button" id="trace-more" type="button" hidden>Tải thêm</button></div>
@@ -347,7 +357,7 @@
   </div>
   <section class="page-inner" id="turn-detail-view" aria-label="Chi tiết lượt" hidden>
     <div class="inline-row"><button class="quiet-button tl-back" id="detail-back" type="button"><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg><span id="detail-back-label">Trace</span></button><button class="quiet-button" id="detail-refresh" type="button"><svg class="icon" aria-hidden="true"><use href="#i-retry"/></svg><span>Tải lại lượt</span></button></div>
-    <p class="page-status s-error" id="detail-status" role="status" hidden><span id="detail-status-text"></span><button class="quiet-button" id="detail-retry" type="button">Thử lại lượt</button></p>
+    <p class="page-status notice s-error" id="detail-status" role="status" hidden><span id="detail-status-text"></span><button class="quiet-button" id="detail-retry" type="button">Thử lại lượt</button></p>
     <div class="page-inner" id="detail-body"></div>
   </section>
 </div></div>
@@ -356,6 +366,11 @@
 <script type="module" src="../share/markdown.js"></script>
 <script src="../share/theme.js"></script>
 <script src="../share/data.js"></script>
+<script src="../share/ui/field.js"></script>
+<script src="../share/ui/secret-field.js"></script>
+<script src="../share/ui/status.js"></script>
+<script src="../share/ui/duration.js"></script>
+<script src="../share/ui/form-request.js"></script>
 <script src="js/data.js"></script>
 <script src="../share/avatars/planets/kit.js"></script>
 <script src="../share/avatars/planets/globe.js"></script>
@@ -379,6 +394,12 @@
 <script src="../share/work.js"></script>
 <script src="../share/avatars/studio.js"></script>
 <script src="../share/shell-app.js"></script>
+<script src="js/cards/approval.js"></script>
+<script src="js/cards/question.js"></script>
+<script src="js/cards/error.js"></script>
+<script src="js/cards/key.js"></script>
+<script src="js/cards/key-share.js"></script>
+<script src="js/cards/mcp.js"></script>
 <script src="js/chat.js"></script>
 <script src="js/stage.js"></script>
 <script src="../share/router.js"></script>

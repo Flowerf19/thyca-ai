@@ -47,6 +47,7 @@ class Execution:
     """One tracked tool call, over a task- or proc-engine entry."""
 
     __slots__ = (
+        "conversation_id",
         "entry",
         "error",
         "exposed",
@@ -55,6 +56,7 @@ class Execution:
         "kind",
         "listeners",
         "owner",
+        "private_span",
         "proc",
         "scrub_map",
         "started",
@@ -62,11 +64,21 @@ class Execution:
         "tool",
     )
 
-    def __init__(self, id: str, tool: str, kind: str, owner: str | None = None) -> None:
+    def __init__(
+        self,
+        id: str,
+        tool: str,
+        kind: str,
+        owner: str | None = None,
+        conversation_id: str | None = None,
+        private_span: str | None = None,
+    ) -> None:
         self.id = id
         self.tool = tool
         self.kind = kind
         self.owner = owner
+        self.conversation_id = conversation_id
+        self.private_span = private_span
         self.status: Status = "running"
         self.error = False
         self.started = time.time()
@@ -227,6 +239,7 @@ def render_exit(code: int | None, text: str, timed_out: bool) -> str:
 
 
 _current: ContextVar[Execution | None] = ContextVar("current_execution", default=None)
+_private_span: ContextVar[str | None] = ContextVar("private_span", default=None)
 
 
 def current_execution() -> Execution | None:
@@ -242,6 +255,19 @@ class Detached:
     def __init__(self, entry: _BgProc, message: str) -> None:
         self.entry = entry
         self.message = message
+
+
+def bind_private_span(span_id: str | None):
+    """Pin the span of the in-flight private bot-to-bot turn; None when it is not private."""
+    return _private_span.set(span_id)
+
+
+def reset_private_span(token) -> None:
+    _private_span.reset(token)
+
+
+def current_private_span() -> str | None:
+    return _private_span.get()
 
 
 def bind_execution(execution: Execution | None):

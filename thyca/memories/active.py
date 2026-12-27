@@ -71,6 +71,7 @@ class ActiveSnapshot:
     private_followup: str = ""
     mcp_status: str = ""
     today_day: str = ""
+    tool_names: frozenset[str] | None = None
 
 
 class ActiveMemory:

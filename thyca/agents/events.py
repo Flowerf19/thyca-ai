@@ -10,7 +10,7 @@ _IDENTIFIER_MAX = 64
 _PUBLIC_NAME = "tool"
 _PUBLIC_CALL_ID = "call"
 
-_FIELDS = ("round", "tool_count", "call_id", "invocation_id", "name", "ok", "updated", "attempt", "max_attempts", "hidden_bytes", "bot_id")
+_FIELDS = ("round", "tool_count", "call_id", "invocation_id", "name", "ok", "updated", "attempt", "max_attempts", "hidden_bytes", "bot_id", "asked_by")
 
 _BOT_ID_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
@@ -24,6 +24,8 @@ def _clean_bot_id(value: object) -> str | None:
 
 _ALLOWED_FIELDS: dict[str, frozenset[str]] = {
     "turn.accepted": frozenset(),
+    "turn.queued": frozenset({"asked_by"}),
+    "turn.dequeued": frozenset({"asked_by"}),
     "llm.started": frozenset({"round"}),
     "llm.finished": frozenset({"round", "tool_count"}),
     "llm.retry": frozenset({"attempt", "max_attempts"}),
@@ -57,6 +59,7 @@ class TurnEvent:
     max_attempts: int | None = None
     hidden_bytes: int | None = None
     bot_id: str | None = None
+    asked_by: str | None = None
 
     def __post_init__(self) -> None:
         allowed = _ALLOWED_FIELDS.get(self.type)
@@ -71,7 +74,9 @@ class TurnEvent:
                 if value is not None:
                     raise ValueError(f"unexpected field {field_name!r} for {self.type!r}")
                 continue
-            if field_name == "round":
+            if field_name == "asked_by":
+                object.__setattr__(self, "asked_by", _clean_bot_id(value))
+            elif field_name == "round":
                 if isinstance(value, bool) or not isinstance(value, int) or value < 1:
                     raise ValueError("round must be an integer >= 1")
             elif field_name == "tool_count":

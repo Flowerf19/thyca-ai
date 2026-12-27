@@ -14,6 +14,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from thyca.agents.events import TurnEvent, emit_event
 from thyca.bots.bus import new_span_id
 from thyca.bots.timeline import WorkspaceTimeline
 from thyca.bots.workspace import WorkspaceTurnConflict
@@ -66,7 +67,7 @@ class A2ADeliveryService:
     def __init__(self, deps: A2ADeliveryDeps) -> None:
         self._deps = deps
 
-    async def deliver_envelope(self, envelope, ctx) -> str:
+    async def deliver_envelope(self, envelope, ctx, on_start: Callable[[], None] | None = None) -> str:
         """A2A delivery: run the recipient bot's own turn, record it.
 
         Installed as ``BotRuntime.deliverer``. The triggering envelope is
@@ -108,9 +109,47 @@ class A2ADeliveryService:
         except Exception:
             _dm0 = None
         chain_private = bool(inherited) and bool(_rid0) and _dm0 is None
-        try:
-            async with self._deps.runtime.workspaces.lease(envelope.recipient):
 
+        bus = self._deps.bus
+        span_id = envelope.span_id
+        announced = False
+
+        def on_wait() -> None:
+            nonlocal announced
+            if envelope.private_chain:
+                return
+            announced = True
+            emit_event(
+                ctx.event_sink,
+                TurnEvent(
+                    type="turn.queued",
+                    bot_id=envelope.recipient,
+                    asked_by=envelope.sender,
+                ),
+            )
+
+        def emit_dequeued() -> None:
+            nonlocal announced
+            if announced:
+                announced = False
+                emit_event(
+                    ctx.event_sink,
+                    TurnEvent(
+                        type="turn.dequeued",
+                        bot_id=envelope.recipient,
+                        asked_by=envelope.sender,
+                    ),
+                )
+
+        bus.hold(span_id)
+        try:
+            async with self._deps.runtime.workspaces.lease(
+                envelope.recipient, on_wait=on_wait
+            ):
+                bus.release(span_id)
+                emit_dequeued()
+                if on_start is not None:
+                    on_start()
                 window = None
                 rid = envelope.conversation_id or ctx.room_id
                 if rid:
@@ -141,6 +180,9 @@ class A2ADeliveryService:
                 except Exception:
                     pass
             return f"delivery failed: {exc}"
+        finally:
+            bus.release(span_id)
+            emit_dequeued()
 
     def _append_group_result(self, room, room_id: str, envelope, result) -> bool:
         """Atomically append the result row iff the recipient participates."""

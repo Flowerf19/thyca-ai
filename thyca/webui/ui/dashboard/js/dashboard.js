@@ -156,7 +156,7 @@ function setStatus(text, cls) {
   const el = $('#page-status');
   $('#stats-status-text').textContent = text || '';
   $('#stats-retry').hidden = !statsError;
-  el.className = 'page-status' + (cls ? ' ' + cls : '');
+  el.className = 'page-status notice' + (cls ? ' ' + cls : '');
   el.hidden = !text;
 }
 

@@ -211,7 +211,7 @@ class AgentLoop:
                 on_saved()
         else:
             self._assemble.assemble(stage, user_msg, append_user=False)
-        self._assemble.attach_budget(stage)
+        self._assemble.attach_live(stage)
         emit_event(event_sink, TurnEvent(type="turn.accepted", bot_id=stage.bot_id))
         run_start = len(stage.messages)
 
@@ -282,7 +282,7 @@ class AgentLoop:
                 )
                 stage.messages = list(self._conversations.current.messages)
                 self._assemble.assemble(stage, "", append_user=False)
-                self._assemble.attach_budget(stage)
+                self._assemble.attach_live(stage)
                 run_start = max(0, len(stage.messages) - (1 + len(stage.results)))
             stage.llm_estimate_tokens = None
             if stage.round == self._loop_max:

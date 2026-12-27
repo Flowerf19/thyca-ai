@@ -40,6 +40,10 @@ def reset_chat_conversation(token) -> None:
     _chat_conversation_id.reset(token)
 
 
+def current_chat_conversation() -> str | None:
+    return _chat_conversation_id.get()
+
+
 def _limit(args: dict, *, default: int = 5) -> int:
     """Graceful limit: absent/None -> default, explicit values pass through.
 

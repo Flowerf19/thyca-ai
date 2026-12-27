@@ -665,7 +665,7 @@ def test_loop_context_budget_warns_before_backstop(tmp_path: Path) -> None:
         act=Act(FakeDispatcher({})),
         observe=Observe(manager),
         loop_max=3,
-        context_tokens=4000,
+        context_tokens=4100,
     )
 
     assert (
@@ -772,7 +772,7 @@ def test_loop_context_budget_marks_old_checkpoint_stale(tmp_path: Path) -> None:
         act=Act(FakeDispatcher({})),
         observe=Observe(manager),
         loop_max=3,
-        context_tokens=4100,
+        context_tokens=4200,
     )
     assert (
         asyncio.run(

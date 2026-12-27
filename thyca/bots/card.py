@@ -80,6 +80,7 @@ BASELINE_BOT_TOOLS: tuple[str, ...] = (
     "propose_mcp",
     "list_mcp",
     "compact",
+    "tool_read",
 )
 
 

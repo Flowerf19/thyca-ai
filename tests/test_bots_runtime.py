@@ -114,7 +114,7 @@ def test_memory_and_bash_filters() -> None:
 def test_child_empty_tools_allowlist_is_fail_closed() -> None:
     card = _card()
     out = filtered_tool_schemas(_schemas("read", "tool_read", "tool_kill"), card)
-    assert out == []
+    assert [s["function"]["name"] for s in out] == ["tool_read"]
     card2 = _card(tools=("read", "tool_read"))
     out2 = filtered_tool_schemas(_schemas("read", "tool_read", "tool_kill"), card2)
     assert [s["function"]["name"] for s in out2] == ["read", "tool_read"]

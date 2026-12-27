@@ -28,9 +28,9 @@ def test_load_more_is_owned_by_dashboard() -> None:
     assert "Tải thêm" in tpl
     renderer = _read("trace/js/trace.js")
     assert 'id="trace-more"' not in renderer and "ThycaRouter.register" not in renderer
-    base = _read("share/base.css")
-    assert "\n.quiet-button{" in base
-    assert "\n.quiet-button:hover" in base
+    button = _read("share/ui/button.css")
+    assert "\n.quiet-button{" in button
+    assert "\n.quiet-button:hover" in button
 
 
 def test_trace_code_uses_opaque_scoped_surface() -> None:

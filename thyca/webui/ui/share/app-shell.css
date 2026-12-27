@@ -5,32 +5,15 @@
 .page-head h1{color:var(--name)}
 .page-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-left:auto}
 .page-muted{margin:0;color:var(--muted);font-size:var(--fs-sm);line-height:1.55}
-.page-status{position:sticky;top:0;z-index:3;margin:0;padding:11px 16px;border-radius:14px;background:var(--chip);font-size:var(--fs-sm);line-height:1.5}
-.page-status.s-error{background:var(--danger-bg);color:var(--danger-ink)}
-.page-status.s-ok{background:var(--ok-bg);color:var(--ok-ink)}
-.paper-card{padding:20px 22px 22px;border:1px solid var(--line);border-radius:21px;background:var(--raised);min-width:0}
 .card-title{margin:0 0 12px}
 .card-copy{margin:-4px 0 14px;color:var(--muted);font-size:var(--fs-sm);line-height:1.6;max-width:70ch}
 .inline-row{display:flex;align-items:center;flex-wrap:wrap;gap:9px}
 .chip-list{display:flex;flex-wrap:wrap;gap:7px}
-.status-line{display:inline-flex;align-items:center;gap:8px;color:var(--muted);font-size:var(--fs-sm)}
-.status-line:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--edge);flex-shrink:0}
-.status-line.s-ok{color:var(--ok-ink)}
-.status-line.s-error{color:var(--danger-ink)}
-.status-line:is(.s-ok,.s-error):before{background:currentColor}
-.empty-note{padding:18px 20px;border-radius:16px;background:var(--chip);color:var(--muted);font-size:var(--fs-sm);line-height:1.6}
-.empty-note strong{display:block;color:var(--ink);font-size:var(--fs-md)}
 .filter-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 18px}
-.tag{display:inline-flex;align-items:center;min-height:25px;padding:2px 11px;border-radius:999px;background:var(--chip);color:var(--muted);font-size:var(--fs-xs);font-weight:400;font-style:normal;line-height:1.4;white-space:nowrap}
-.tag:empty{display:none}
-.tag:is(.is-ok,.s-ok){background:var(--ok-bg);color:var(--ok-ink)}
-.tag:is(.is-warn,.s-warn){background:var(--warn-bg);color:var(--warn-ink)}
-.tag:is(.is-danger,.s-error){background:var(--danger-bg);color:var(--danger-ink)}
 .fact-list{list-style:none;margin:0;padding:0}
 .fact-list li{display:grid;grid-template-columns:min(170px,34%) minmax(0,1fr);gap:2px 16px;padding:9px 0;border-top:1px solid var(--line);font-size:var(--fs-sm);line-height:1.5;overflow-wrap:anywhere}
 .fact-list li>:first-child{color:var(--muted)}
 .fact-list strong{font-weight:600}
 @container workspace (max-width:760px){
 .page-inner{gap:16px}
-.paper-card{padding:16px 16px 18px;border-radius:19px}
 }

@@ -36,8 +36,6 @@ html[data-ornaments="off"] .gate-orbit{display:none}
 .vault-banner{margin:0;padding:10px 14px;border-radius:13px;font-size:var(--fs-sm);line-height:1.5}
 .vault-banner-warn{background:var(--warn-bg);color:var(--warn-ink)}
 .vault-unlock-form,.vault-pass-form,.vault-section{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
-.vault-error,.vault-feedback{margin:0;font-size:var(--fs-sm);line-height:1.5;color:var(--danger-ink)}
-.vault-feedback:not(.is-error){color:var(--ok-ink)}
 .vault-submit-btn{width:100%;min-height:48px;font-size:var(--fs-md)}
 .vault-reset-box{border-top:1px solid var(--line);padding-top:6px;font-size:var(--fs-sm)}
 .vault-reset-box summary{display:flex;align-items:center;min-height:44px;color:var(--muted);cursor:pointer;list-style:none}
@@ -49,7 +47,7 @@ html[data-ornaments="off"] .gate-orbit{display:none}
 .vault-reset-panel{display:grid;gap:10px}
 .vault-reset-warn{margin:0;line-height:1.55}
 .vault-reset-row,.vault-autolock-row{display:flex;flex-wrap:wrap;gap:9px}
-.vault-reset-row>input,.vault-autolock-row>select{flex:1 1 190px}
+.vault-reset-row>input,.vault-autolock-row>.select-box{flex:1 1 190px}
 .vault-dialog-body{display:grid;grid-template-columns:minmax(0,1fr);gap:22px}
 .vault-dialog-body>*+*{padding-top:18px;border-top:1px solid var(--line)}
 .vault-dialog-body>.vault-reset-box{padding-top:8px}

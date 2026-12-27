@@ -1,0 +1,4 @@
+.paper-card{padding:20px 22px 22px;border:1px solid var(--line);border-radius:21px;background:var(--raised);min-width:0}
+@container workspace (max-width:760px){
+.paper-card{padding:16px 16px 18px;border-radius:19px}
+}

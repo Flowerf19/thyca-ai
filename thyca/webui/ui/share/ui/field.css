@@ -7,6 +7,6 @@
 input:is([type=checkbox],[type=radio]){accent-color:var(--fill);width:18px;height:18px;margin:0;flex-shrink:0}
 .checkbox-row{display:inline-flex;align-items:center;gap:9px;min-height:32px;font-size:var(--fs-sm);cursor:pointer}
 .field>small{color:var(--muted);font-size:var(--fs-xs)}
-.select-box{position:relative}
+.select-box{position:relative;display:inline-block;min-width:0}
 .select-box select{appearance:none;padding:7px 12px;padding-right:40px}
 .select-box>svg.icon{position:absolute;right:12px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--muted)}

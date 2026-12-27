@@ -6,7 +6,7 @@ function statusLine(attributes = '') {
 
 function showStatus(el, text, tone = '') {
   if (!el) return;
-  el.textContent = text || '';
+  if (el.textContent !== (text || '')) el.textContent = text || '';
   el.classList.remove('s-ok', 's-warn', 's-error');
   if (tone) el.classList.add(`s-${tone}`);
   el.hidden = !text;

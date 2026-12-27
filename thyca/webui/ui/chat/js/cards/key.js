@@ -49,7 +49,7 @@ function renderKeyBoxCard(card, botId) {
     ${reason ? `<p class="card-sub">${escapeHTML(reason)}</p>` : ''}
     <form class="card-form" data-key-box-form data-request-id="${escapeHTML(reqId)}" data-bot-id="${escapeHTML(owner)}" data-key-id="${escapeHTML(keyId)}" data-label="${escapeHTML(label)}" novalidate>
       ${secretField('API key hoặc token', 'autocomplete="off" data-key-value placeholder="Dán API key hoặc token…" required', 'Gửi thẳng vào két, không lưu trong tin nhắn.')}
-      <details class="fold"><summary><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg><span class="fold-title">Tùy chọn</span> <span class="card-option-note" data-key-options-note>${escapeHTML(keyOptionSummary(targets.join(', '), 'vault', ''))}</span></summary>
+      <details class="fold"><summary><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg><span class="fold-title">Tùy chọn</span> <span class="hint" data-key-options-note>${escapeHTML(keyOptionSummary(targets.join(', '), 'vault', ''))}</span></summary>
         <div class="fold-body card-form">
           ${field('Dùng cho', `<input type="text" autocomplete="off" data-key-targets value="${targetValue}" placeholder="mcp:discord, tool:web_fetch">`, 'Mỗi mục cách nhau bằng dấu phẩy, ví dụ mcp:discord.')}
           ${selectField('Nơi lưu', storageOptions, 'data-key-storage')}

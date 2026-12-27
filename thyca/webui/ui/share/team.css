@@ -129,8 +129,6 @@ button.card-pill:hover{background-color:var(--chip)}
 .group-info-state{margin-left:auto;white-space:nowrap}
 
 #group-dialog{--dialog-max:560px}
-.group-name-label{display:block;margin-bottom:6px;font-size:var(--fs-sm)}
-.group-name-hint{display:block;margin:6px 0 14px;color:var(--muted);font-size:var(--fs-xs)}
 #group-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .check-row{display:flex;align-items:center;gap:10px;min-height:56px;padding:4px 12px;border:2px solid transparent;border-radius:16px;background:var(--sky);cursor:pointer}
 .check-row:has(:checked){border-color:var(--name)}

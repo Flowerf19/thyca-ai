@@ -29,4 +29,4 @@
 .card-resolved.is-ok{background:var(--ok-bg);color:var(--ok-ink)}
 .card-resolved.is-denied{background:var(--chip);color:var(--muted)}
 .user-card.is-resolved{padding:10px 14px}
-.card-option-note{min-width:0;color:var(--muted);font-size:var(--fs-xs)}
+.fold>summary>.hint{min-width:0}

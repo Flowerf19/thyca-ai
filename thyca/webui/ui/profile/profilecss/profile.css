@@ -9,7 +9,6 @@
 .profile-facts{list-style:none;display:flex;flex-wrap:wrap;justify-content:center;gap:7px;margin:14px 0 0;padding:0}
 .profile-facts .tag{background:var(--raised)}
 .bot-model-meta{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:3px 14px;color:var(--muted);font-size:var(--fs-xs);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.field-hint{margin:0;color:var(--danger-ink);font-size:var(--fs-sm)}
 .paper-card.profile-form .fold{margin-inline:-14px}
 .paper-card.profile-form .fold-body{padding-inline:14px}
 .tag[data-custom="true"]{background:var(--ok-bg);color:var(--ok-ink)}

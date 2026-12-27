@@ -1,7 +1,7 @@
 .chip.m-alert:not([aria-pressed="true"]){color:var(--danger-ink)}
 .chip b{font-weight:600;font-variant-numeric:tabular-nums}
 .mem-filter-tools{display:flex;gap:8px;flex:0 1 380px;min-width:0}
-.mem-filter-tools select{flex:0 1 150px}
+.mem-filter-tools>.select-box{flex:0 1 150px}
 .mem-filter-tools input{flex:1 1 160px}
 .mem-filter-tools .inline-field{font-size:var(--fs-sm)}
 .mem-list-top{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:22px;color:var(--muted);font-size:var(--fs-sm)}
@@ -15,7 +15,7 @@
 .mem-pager{display:flex;align-items:center;justify-content:center;gap:16px;margin-top:22px;color:var(--muted);font-size:var(--fs-sm)}
 @container workspace (max-width:760px){
 .mem-filter-tools{flex:1 1 100%}
-.mem-day h3{padding-inline:4px}.fold>summary{padding-inline:6px}
-.fold-body{padding-inline:32px 14px}
+.mem-day h3{padding-inline:4px}.mem-journal .fold>summary{padding-inline:6px}
+.mem-journal .fold-body{padding-inline:32px 14px}
 .mem-actions{margin-left:0}
 }

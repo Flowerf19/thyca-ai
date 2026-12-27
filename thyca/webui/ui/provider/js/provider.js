@@ -39,17 +39,14 @@ function setStatus(text, kind = '') {
   el.className = 'page-status' + (kind ? ' s-' + kind : '');
 }
 function setSaveStatus(text, kind = '') {
-  const el = $('#save-status'), className = 'save-status' + (kind ? ' s-' + kind : '');
-  if (el.textContent === text && el.className === className) return;
-  el.textContent = text; el.className = className;
+  const el = $('#save-status');
+  showStatus(el, text, kind); el.hidden = false;
 }
 function setFormStatus(text, kind = '') {
-  const el = $('#editor-status'); el.hidden = !text; el.textContent = text || '';
-  el.className = 'form-status' + (kind ? ' s-' + kind : '');
+  showStatus($('#editor-status'), text, kind);
 }
 function setDiscoveryStatus(text = '', kind = '') {
-  state.discoveryStatus = text; const el = $('#discovery-status');
-  el.hidden = !text; el.textContent = text || ''; el.className = 'discovery-status' + (kind ? ' s-' + kind : '');
+  state.discoveryStatus = text; showStatus($('#discovery-status'), text, kind);
 }
 class FieldError extends Error { constructor(message, fieldId) { super(message); this.fieldId = fieldId; } }
 class CancelOperation extends Error {}
@@ -154,7 +151,7 @@ function storedKeyMoves() {
 function syncPassphraseField() {
   const needed = storedKeyMoves();
   $('#pv-pass-field').hidden = !needed;
-  if (!needed) $('#pv-pass').value = '';
+  if (!needed) { $('#pv-pass').value = ''; hideSecret($('#pv-pass')); }
 }
 function draftPassphrase() {
   if (!storedKeyMoves()) return '';
@@ -577,6 +574,7 @@ function fillConnection(id, { initial = false } = {}) {
   const providers = state.values?.providers || {};
   const provider = id && Object.hasOwn(providers, id) ? providers[id] : null;
   $('#pv-id').value = id || ''; $('#pv-base-url').value = provider?.baseUrl || ''; $('#pv-key').value = ''; $('#pv-pass').value = '';
+  hideSecret($('#pv-pass'));
   const apiValue = selectValueForEntry(provider);
   $('#pv-api').value = apiValue;
   $('#pv-api').dataset.edited = '';
@@ -754,6 +752,7 @@ async function commitValues(buildValues, { note = '', onPosted = null, passphras
     }
     return false;
   } finally {
+    hideSecret($('#pv-pass'));
     state.saving = false; refreshBusyState(); renderAll(); syncDirtyStatus();
   }
 }

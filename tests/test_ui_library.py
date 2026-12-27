@@ -6,10 +6,20 @@ from __future__ import annotations
 
 import re
 import shutil
+import threading
 from pathlib import Path
 
 import pytest
+from conftest import chromium_binary
+from seeded_config import seeded_config
 from test_team_frontend import _run
+from test_webui_setup_gate_source_e2e import _browser_e2e
+
+from thyca.app.chat_app import ChatApp
+from thyca.configs import load, save
+from thyca.memories.facade import MemoryFacade
+from thyca.serve.server import default_webui, make_server
+from thyca.vault import VaultService
 
 UI = Path(__file__).resolve().parents[1] / "thyca" / "webui" / "ui"
 PARTS = UI / "share" / "ui"
@@ -66,7 +76,7 @@ def test_l1_l3_every_part_is_loaded_by_the_one_page() -> None:
     html = INDEX.read_text(encoding="utf-8")
     parts = sorted(path.name for path in PARTS.iterdir())
     assert {"field.css", "field.js", "secret-field.css", "secret-field.js", "status.css", "status.js",
-            "fold.css", "duration.js", "form-request.js"} <= set(parts)
+            "fold.css", "duration.js", "form-request.js", "button.css", "note.css", "tag.css", "card.css"} <= set(parts)
     for name in parts:
         tag = f'href="../share/ui/{name}"' if name.endswith(".css") else f'src="../share/ui/{name}"'
         assert html.count(tag) == 1, name
@@ -80,15 +90,130 @@ def test_l1_a_part_stays_small() -> None:
         assert len(path.read_text(encoding="utf-8").splitlines()) <= 80, path.name
 
 
-def test_l2_the_look_of_a_field_is_written_only_in_its_file() -> None:
-    owners = {"\n.field input": set(), "\n.secret-field{": set(), "\n.fold>summary{": set()}
-    for path in UI.rglob("*.css"):
-        text = "\n" + path.read_text(encoding="utf-8")
-        for selector, found in owners.items():
-            if selector in text:
-                found.add(path.name)
-    assert owners == {
-        "\n.field input": {"field.css"}, "\n.secret-field{": {"secret-field.css"}, "\n.fold>summary{": {"fold.css"}}
+LOOKS = {
+    ".field input": "field.css", ".field select": "field.css", ".select-box": "field.css",
+    ".secret-field": "secret-field.css", ".fold>summary": "fold.css",
+    ".primary-action": "button.css", ".quiet-button": "button.css", ".icon-button": "button.css",
+    ".status": "status.css", ".status-line": "status.css", ".page-status": "status.css",
+    ".hint": "note.css", ".empty-note": "note.css", ".tag": "tag.css", ".paper-card": "card.css",
+}
+
+
+def _style_rules() -> list[tuple[str, str, str]]:
+    found = []
+    for path in sorted(UI.rglob("*.css")):
+        text = re.sub(r"/\*.*?\*/", "", path.read_text(encoding="utf-8"), flags=re.DOTALL)
+        for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", text):
+            found += [(path.name, one.strip(), body) for one in re.split(r",(?![^(]*\))", selectors)]
+    return found
+
+
+@pytest.mark.parametrize(("selector", "home"), sorted(LOOKS.items()))
+def test_l2_the_look_of_a_part_is_written_only_in_its_file(selector: str, home: str) -> None:
+    assert {name for name, one, _ in _style_rules() if one == selector} == {home}
+
+
+def test_l2_no_page_keeps_its_own_name_for_a_part() -> None:
+    old = re.compile(r"\.(vault-(?:feedback|error|danger-btn)|(?:discovery|form|save)-status|field-hint|group-name-hint|card-option-note)\b")
+    assert [(name, one) for name, one, _ in _style_rules() if old.search(one)] == []
+    markup = {"chat/index.html": INDEX.read_text(encoding="utf-8"), **_scripts()}
+    names = r"vault-feedback|vault-error|vault-danger-btn|discovery-status|form-status|save-status|field-hint|group-name-hint|card-option-note"
+    used = re.compile(rf"""(?:class=|className\s*=\s*)["'`][^"'`]*\b(?:{names})\b""")
+    assert [(name, hit) for name, text in markup.items() for hit in used.findall(text)] == []
+
+
+def test_every_select_has_the_same_arrow() -> None:
+    markup = {"chat/index.html": INDEX.read_text(encoding="utf-8"), **_scripts()}
+    bare = [
+        (name, text[hit.start():hit.start() + 60])
+        for name, text in markup.items() for hit in re.finditer(r"<select\b", text)
+        if not re.search(r'<span class="select-box">\s*$', text[:hit.start()])
+    ]
+    assert bare == []
+    selects = INDEX.read_text(encoding="utf-8")
+    assert selects.count('<span class="select-box">') == selects.count("<select")
+    arrows = re.findall(r'</select><svg class="icon" aria-hidden="true"><use href="#(i-[a-z]+)"/></svg></span>', selects)
+    assert arrows == ["i-chevron"] * selects.count("<select")
+
+
+def test_every_password_can_be_shown_and_hidden() -> None:
+    html = INDEX.read_text(encoding="utf-8")
+    for tag in re.finditer(r'<input [^>]*type="password"[^>]*>', html):
+        assert html[:tag.start()].endswith('<div class="secret-field">'), tag.group()
+        assert re.match(r'<button type="button"[^>]*aria-pressed="false"[^>]*>Hiện</button></div>', html[tag.end():]), tag.group()
+
+
+VAULT_PASSWORDS = r"""
+(async () => {
+  const wait = async (ready, label) => {
+    for (let i = 0; i < 400; i++) { if (ready()) return; await new Promise(r => setTimeout(r, 25)); }
+    throw new Error('timeout ' + label);
+  };
+  const el = id => document.getElementById(id), ids = ['vault-cur-pass', 'vault-new-pass', 'vault-confirm-pass'];
+  const types = () => ids.map(id => el(id).type);
+  const change = async (values, said) => {
+    ids.forEach((id, i) => { el(id).value = values[i]; });
+    el('vault-new-pass').closest('.secret-field').querySelector('button').click();
+    const open = types();
+    el('vault-pass-submit').click();
+    await wait(() => el('vault-pass-status').textContent.includes(said), said);
+    return { open, types: types(), left: ids.map(id => el(id).value), tone: el('vault-pass-status').className, hidden: el('vault-pass-status').hidden };
+  };
+  let out;
+  try {
+    await wait(() => window.ThycaRouter?.setupState() === 'ready', 'ready');
+    el('vault-open-btn').click();
+    await wait(() => el('vault-dialog').open, 'dialog');
+    const button = el('vault-new-pass').closest('.secret-field').querySelector('button');
+    const first = types(); button.click();
+    const shown = { types: types(), text: button.textContent, pressed: button.getAttribute('aria-pressed') };
+    el('vault-dialog').close(); await wait(() => el('vault-new-pass').type === 'password', 'hidden on close');
+    const closed = { types: types(), text: button.textContent };
+    el('vault-open-btn').click(); await wait(() => el('vault-dialog').open, 'dialog again');
+    out = {
+      passed: true, first, shown, closed,
+      differ: await change(['thyca', 'one', 'two'], 'không khớp'),
+      wrong: await change(['nope', 'new secret', 'new secret'], 'chưa đúng'),
+      done: await change(['thyca', 'new secret', 'new secret'], 'Đã đổi'),
+    };
+  } catch (error) { out = { passed: false, error: String(error) }; }
+  document.body.dataset.sourceE2eResult = JSON.stringify(out);
+})();
+"""
+
+
+def test_a_vault_password_can_be_shown_and_is_hidden_after_the_change(tmp_path: Path) -> None:
+    chrome = chromium_binary()
+    if chrome is None:
+        pytest.skip("Chromium not installed")
+    vault = VaultService(tmp_path, kdf_params={"n": 1024, "r": 8, "p": 1, "dklen": 32})
+    vault.unlock("thyca")
+    save(seeded_config(), tmp_path / "config.json", vault=vault)
+    app = ChatApp(tmp_path, load(tmp_path / "config.json", vault=vault), vault=vault)
+    httpd = make_server(host="127.0.0.1", port=0, webui=default_webui(), facade=MemoryFacade(tmp_path),
+                        chat=app, config_file=tmp_path / "config.json", vault=vault)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        out = _browser_e2e(chrome, f"http://127.0.0.1:{httpd.server_port}/", tmp_path / "chrome", VAULT_PASSWORDS, None)
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        app.shutdown()
+    masked = ["password"] * 3
+    assert out.get("passed") is True, out
+    assert out["first"] == masked
+    assert out["shown"] == {"types": ["password", "text", "password"], "text": "Ẩn", "pressed": "true"}
+    assert out["closed"] == {"types": masked, "text": "Hiện"}
+    for step, tone in (("differ", "s-error"), ("wrong", "s-error"), ("done", "s-ok")):
+        assert out[step] == {"open": ["password", "text", "password"], "types": masked, "left": ["", "", ""],
+                             "tone": f"status {tone}", "hidden": False}, step
+    vault.lock(reason="test")
+    vault.unlock("new secret")
+
+
+def test_the_name_of_a_group_is_a_field_with_a_label() -> None:
+    html = INDEX.read_text(encoding="utf-8")
+    assert re.search(r'<label class="field" for="group-name"><span>[^<]+</span><input [^>]*id="group-name"', html)
 
 
 def test_l4_repeated_behaviour_is_written_once() -> None:

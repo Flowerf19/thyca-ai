@@ -8,7 +8,8 @@
 .card-head h2{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 12px}
 .card-head:has(>.icon-button){flex-wrap:nowrap}
 .card-head-total{color:var(--name)}
-.card-head .inline-field{width:auto;max-width:100%;font-size:var(--fs-sm)}
+.card-head .select-box{width:auto;max-width:100%}
+.card-head .inline-field{font-size:var(--fs-sm)}
 .trace-head-summary{font:400 var(--fs-sm) var(--sans);color:var(--muted);font-variant-numeric:tabular-nums}
 #chart-cost>.empty-note,#chart-day>.empty-note{align-self:start;margin-top:16px}
 #chart-cost>.empty-note p{margin:12px 0 0}
@@ -59,7 +60,8 @@
 .legend-bar i{display:block;min-width:3px;height:100%;border-radius:4px}
 .chart-summary{margin:0;white-space:pre-line;padding:0 12px;color:var(--muted);font-size:var(--fs-sm);font-variant-numeric:tabular-nums}
 .list-filters{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
-.list-filters .inline-field{flex:0 1 180px;font-size:var(--fs-sm)}
+.list-filters>.inline-field,.list-filters>.select-box{flex:0 1 180px}
+.list-filters .inline-field{font-size:var(--fs-sm)}
 .list-filters input.inline-field{flex:1 1 220px}
 #trace-status{position:static;margin-top:14px}
 #trace-empty{margin-top:14px}
@@ -114,8 +116,8 @@
 .legend-item,.chart-summary{padding-inline:0}
 .day-chart{gap:3px}
 .day-chart.is-hourly{gap:1px}
-.card-head .inline-field{width:100%}
-.list-filters .inline-field{flex:1 1 140px}
+.card-head .select-box{width:100%}
+.list-filters>.inline-field,.list-filters>.select-box{flex:1 1 140px}
 .list-filters input.inline-field{flex:1 1 100%}
 .tl-flat-turns{margin-inline:-8px}
 .tl-turn{align-items:start;gap:0 10px;padding:9px 8px}

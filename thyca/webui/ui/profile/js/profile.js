@@ -283,10 +283,10 @@ function botFieldsHtml(modelId, thinking, effective, limitValues, advOpen) {
   }).join('');
   return `
     <label class="field" for="bot-model"><span>Model</span>
-     <select id="bot-model">${list.map(id => `<option value="${escapeHTML(id)}"${id === modelId ? ' selected' : ''}>${escapeHTML(botModelLabel(id) + (!known && id === modelId ? ' (không còn trong danh mục)' : ''))}</option>`).join('')}</select></label>
+     <span class="select-box"><select id="bot-model">${list.map(id => `<option value="${escapeHTML(id)}"${id === modelId ? ' selected' : ''}>${escapeHTML(botModelLabel(id) + (!known && id === modelId ? ' (không còn trong danh mục)' : ''))}</option>`).join('')}</select><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></span></label>
     <label class="field" for="bot-thinking"><span>Mức suy luận</span>
-     <select id="bot-thinking"><option value="">${escapeHTML(botThinkingLabel(modelId, effective))}</option>${choices.map(c => `<option value="${escapeHTML(c)}"${String(thinking) === String(c) ? ' selected' : ''}>${escapeHTML(c)}</option>`).join('')}</select></label>
-   <p class="field-hint" id="bot-model-notice"${known ? ' hidden' : ''}>${known ? '' : 'Model đã lưu không còn trong danh mục — chọn model khác rồi lưu.'}</p>
+     <span class="select-box"><select id="bot-thinking"><option value="">${escapeHTML(botThinkingLabel(modelId, effective))}</option>${choices.map(c => `<option value="${escapeHTML(c)}"${String(thinking) === String(c) ? ' selected' : ''}>${escapeHTML(c)}</option>`).join('')}</select><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></span></label>
+   <p class="status s-error" id="bot-model-notice"${known ? ' hidden' : ''}>${known ? '' : 'Model đã lưu không còn trong danh mục — chọn model khác rồi lưu.'}</p>
    <details class="fold" id="bot-advanced"${advOpen ? ' open' : ''}>
     <summary>${icon('chevron')}<span class="fold-title">Nâng cao</span><span class="tag" id="bot-limits-badge" data-custom="${custom}">${custom ? 'Tự cấu hình' : 'Mặc định'}</span></summary>
     <div class="fold-body">

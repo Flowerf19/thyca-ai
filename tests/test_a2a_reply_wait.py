@@ -302,9 +302,8 @@ def test_a_request_stopped_before_it_started_is_taken_back(
     assert len(llm.seen) == 1
     assert "hello" in llm.seen[0]
     assert "STOPPED-QUESTION" not in llm.seen[0]
-    if by == "user":
-        rows = [m.content or "" for m in app._conversations.store.load(room).messages]
-        assert not any("STOPPED-QUESTION" in row for row in rows)
+    rows = [m.content or "" for m in app._conversations.store.load(room).messages]
+    assert not any("STOPPED-QUESTION" in row for row in rows)
 
 
 @pytest.mark.parametrize("name", [

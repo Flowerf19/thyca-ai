@@ -1003,52 +1003,48 @@ function renderTokenWaits(token) {
   if (textNode) textNode.textContent = `${askerName} đang chờ ${busyName} (đang bận)…`;
 }
 
+function handleTurnWaitEvent(token, ev) {
+  if (!ev.bot_id) return;
+  if (ev.type === 'turn.dequeued') {
+    const waits = token.waits || [];
+    const idx = waits.findIndex(w => w.botId === ev.bot_id && w.askedBy === ev.asked_by);
+    if (idx !== -1) waits.splice(idx, 1);
+    renderTokenWaits(token);
+    return;
+  }
+  const busyBot = getBot(ev.bot_id);
+  if (!ev.asked_by) {
+    adoptTokenResponder(token, ev.bot_id);
+    token.userWaitBot = ev.bot_id;
+    setState(ev.bot_id, 'working');
+    const timeNode = token.node && $('.message-byline time', token.node);
+    if (timeNode) timeNode.textContent = 'đang bận việc khác';
+    const textNode = liveStatusTextNode(token);
+    if (textNode) textNode.textContent = `${busyBot ? busyBot.name : ev.bot_id} đang làm việc khác, xong sẽ tới bạn…`;
+  } else {
+    const waits = token.waits || (token.waits = []);
+    if (!waits.length) {
+      const textNode = liveStatusTextNode(token);
+      token.waitSavedText = textNode ? textNode.textContent : null;
+    }
+    waits.push({ botId: ev.bot_id, askedBy: ev.asked_by });
+    renderTokenWaits(token);
+  }
+}
+
 function handleStreamEvent(token, ev) {
   if (!token || token.superseded) return;
   const type = ev.type;
-  if (type === 'turn.queued') {
-    if (!ev.bot_id) return;
-    const busyBot = getBot(ev.bot_id);
-    if (!ev.asked_by) {
-      adoptTokenResponder(token, ev.bot_id);
-      token.userWaitBot = ev.bot_id;
-      setState(ev.bot_id, 'working');
-      const timeNode = token.node && $('.message-byline time', token.node);
-      if (timeNode) timeNode.textContent = 'đang bận việc khác';
-      const textNode = liveStatusTextNode(token);
-      if (textNode) textNode.textContent = `${busyBot ? busyBot.name : ev.bot_id} đang làm việc khác, xong sẽ tới bạn…`;
-    } else {
-      const waits = token.waits || (token.waits = []);
-      if (!waits.length) {
-        const textNode = liveStatusTextNode(token);
-        token.waitSavedText = textNode ? textNode.textContent : null;
-      }
-      waits.push({ botId: ev.bot_id, askedBy: ev.asked_by });
-      renderTokenWaits(token);
-    }
+  if (type === 'turn.queued' || type === 'turn.dequeued') {
+    handleTurnWaitEvent(token, ev);
     return;
   }
-  if (type === 'turn.accepted' && ev.bot_id) {
-    if (token.userWaitBot === ev.bot_id) {
-      token.userWaitBot = null;
-      const timeNode = token.node && $('.message-byline time', token.node);
-      if (timeNode) timeNode.textContent = TURN_LISTENING_BYLINE;
-      const textNode = liveStatusTextNode(token);
-      if (textNode) textNode.textContent = TURN_LISTENING_TEXT;
-    }
-    if (token.waits && token.waits.length) {
-      const idx = token.waits.findIndex(w => w.botId === ev.bot_id);
-      if (idx !== -1) {
-        token.waits.splice(idx, 1);
-        renderTokenWaits(token);
-      }
-    }
-  } else if (type === 'llm.started' && ev.bot_id && token.waits && token.waits.length) {
-    const kept = token.waits.filter(w => w.askedBy !== ev.bot_id);
-    if (kept.length !== token.waits.length) {
-      token.waits = kept;
-      renderTokenWaits(token);
-    }
+  if (type === 'turn.accepted' && ev.bot_id && token.userWaitBot === ev.bot_id) {
+    token.userWaitBot = null;
+    const timeNode = token.node && $('.message-byline time', token.node);
+    if (timeNode) timeNode.textContent = TURN_LISTENING_BYLINE;
+    const textNode = liveStatusTextNode(token);
+    if (textNode) textNode.textContent = TURN_LISTENING_TEXT;
   }
   if (type === 'turn.accepted' && ev.bot_id) adoptTokenResponder(token, ev.bot_id);
   const botId = ev.bot_id || token.botId;

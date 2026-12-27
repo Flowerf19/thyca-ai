@@ -9,7 +9,8 @@ import asyncio
 import json
 import shutil
 import threading
-from contextlib import contextmanager
+import time
+from contextlib import contextmanager, suppress
 from dataclasses import replace
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -18,9 +19,11 @@ import pytest
 from seeded_config import seeded_config
 from test_team_frontend import _run
 
-from thyca.app.chat_app import ChatApp
+from thyca.agents.events import TurnEvent
+from thyca.app.chat_app import ChatApp, TurnCancelled
 from thyca.bots.admin_tools import peer
 from thyca.bots.card import BotCard
+from thyca.bots.workspace import WorkspaceTurnConflict
 from thyca.configs import load, save
 from thyca.conversations.store import AdminStore
 from thyca.core.protocol import ToolCall
@@ -182,8 +185,8 @@ def test_b2_the_page_hears_who_waits_for_whom_and_b4_the_asker_does_not(
     assert detail["reply"] == "asker done"
     queued = [line for line in seen if line["type"] == "turn.queued"]
     assert queued == [{"type": "turn.queued", "bot_id": "helper", "asked_by": "asker"}]
-    order = [(line["type"], line["bot_id"]) for line in seen]
-    assert order.index(("turn.queued", "helper")) < order.index(("turn.accepted", "helper"))
+    order = [line["type"] for line in seen if line["bot_id"] == "helper"]
+    assert order[:3] == ["turn.queued", "turn.dequeued", "turn.accepted"]
     assert rounds_while_waiting == [1]
     assert model.asker_rounds == 2
     assert json.loads(model.told[0])["reply"] == "helper answer"
@@ -201,20 +204,171 @@ def test_b3_the_asker_learns_that_the_other_bot_never_started(app_for, monkeypat
         "within 0.4 seconds; the request was taken back."]
 
 
-def test_b3_a_request_read_as_mail_by_other_work_still_counts_as_not_started(
-    app_for, monkeypatch
-) -> None:
-    monkeypatch.setattr(peer, "REPLY_LIMIT_S", 0.4)
-    model = Model()
-    app = app_for(model)
+class Script:
+    """Every bot calls ``bot_send`` once for each name in ``asks[bot]``, then answers."""
 
-    def sink(event) -> None:
-        if event.type == "turn.queued":
-            app._runtime._bus.drain("helper")
+    def __init__(self, asks: dict[str, list[str]], delay: dict[str, float] | None = None) -> None:
+        self.asks = asks
+        self.delay = delay or {}
+        self.heard: dict[str, list[str]] = {"asker": [], "helper": [], "third": []}
+
+    async def chat(self, messages, tools=None):
+        system = messages[0].content or ""
+        who = next(name for name in self.heard if f"PERSONA-{name.upper()}" in system)
+        self.heard[who].append(messages[-1].content or "")
+        await asyncio.sleep(self.delay.get(who, 0))
+        targets = self.asks.pop(who, [])
+        if not targets:
+            return ChatReply(content=f"{who} done", model="m")
+        return ChatReply(content=None, model="m", tool_calls=[
+            ToolCall(id=f"{who}-{name}", name="bot_send",
+                     arguments={"bot_id": name, "message": f"QUESTION-FOR-{name.upper()}"})
+            for name in targets])
+
+
+def _add_third(app: ChatApp) -> None:
+    app._bots.create(BotCard(bot_id="third", name="third", role="third", description="third",
+                             persona="PERSONA-THIRD"))
+
+
+def _group(root: Path) -> str:
+    return AdminStore(root).create_group(["asker", "helper"], title="Team").ref.id
+
+
+def _rows(app: ChatApp, room: str) -> list[str]:
+    return [m.content or "" for m in app._conversations.store.load(room).messages]
+
+
+def _until(ready) -> None:
+    end = time.monotonic() + 5
+    while not ready():
+        assert time.monotonic() < end
+        time.sleep(0.01)
+
+
+def _background(run) -> threading.Thread:
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    return thread
+
+
+def test_s3_a_waiting_question_is_not_read_as_mail_by_other_work(app_for, tmp_path: Path) -> None:
+    model = Script({"asker": ["helper"]})
+    app = app_for(model)
+    room, queued = _group(tmp_path), []
+    with _busy(app, "helper"):
+        mine = _background(lambda: app.turn(
+            app.bot_dm("helper")["conversation_id"], "my own words", event_sink=queued.append))
+        _until(lambda: queued)
+        asking = _background(lambda: app.turn(room, "@asker go", event_sink=queued.append))
+        _until(lambda: [e for e in queued if e.type == "turn.queued" and e.asked_by == "asker"])
+    mine.join(5)
+    asking.join(5)
+    assert len(model.heard["helper"]) == 2
+    assert "my own words" in model.heard["helper"][0]
+    assert ["QUESTION-FOR-HELPER" in text for text in model.heard["helper"]] == [False, True]
+
+
+def test_s3_a_waiting_question_is_not_in_the_chat_before_the_bot_starts(app_for) -> None:
+    model = Script({"asker": ["helper", "third"]})
+    app = app_for(model)
+    _add_third(app)
+    room, seen = app.bot_dm("asker")["conversation_id"], []
+
+    def turn() -> None:
+        with suppress(TurnCancelled):
+            app.turn(room, "go", event_sink=seen.append)
 
     with _busy(app, "helper"):
-        app.turn(app.bot_dm("asker")["conversation_id"], "ask the helper", event_sink=sink)
-    assert "did not start on this request" in model.told[0]
+        asking = _background(turn)
+        _until(lambda: any("third done" in row for row in _rows(app, room)))
+        assert any("QUESTION-FOR-THIRD" in row for row in _rows(app, room))
+        assert not any("QUESTION-FOR-HELPER" in row for row in _rows(app, room))
+        app.cancel(room)
+        asking.join(5)
+    assert not any("QUESTION-FOR-HELPER" in row for row in _rows(app, room))
+
+
+def test_a_question_that_waited_is_in_the_chat_once_the_bot_answered(app_for) -> None:
+    model = Script({"asker": ["helper", "third"]})
+    app = app_for(model)
+    _add_third(app)
+    room = app.bot_dm("asker")["conversation_id"]
+    with _busy(app, "helper") as let_go:
+        asking = _background(lambda: app.turn(room, "go"))
+        _until(lambda: any("third done" in row for row in _rows(app, room)))
+        let_go()
+        asking.join(5)
+    rows = _rows(app, room)
+    asked, answered = rows.index("QUESTION-FOR-HELPER"), rows.index("helper done")
+    assert asked < answered and rows.count("QUESTION-FOR-HELPER") == 1
+
+
+def test_b2a_a_group_hears_nothing_of_a_wait_for_a_bot_outside(app_for, tmp_path: Path) -> None:
+    model = Script({"asker": ["third"]})
+    app = app_for(model)
+    _add_third(app)
+    seen: list = []
+    with _busy(app, "third") as let_go:
+        threading.Timer(0.3, let_go).start()
+        app.turn(_group(tmp_path), "@asker go", event_sink=seen.append)
+    assert model.heard["third"]
+    assert "third" not in {event.bot_id for event in seen}
+    assert not [event for event in seen if event.type in ("turn.queued", "turn.dequeued")]
+
+
+def test_b2_the_page_hears_that_a_nested_wait_ended_with_the_bot_that_waited(
+    app_for, monkeypatch
+) -> None:
+    monkeypatch.setattr(peer, "REPLY_LIMIT_S", 0.6)
+    model = Script({"asker": ["helper"], "helper": ["third"]}, delay={"helper": 0.3})
+    app = app_for(model)
+    _add_third(app)
+    seen: list[dict] = []
+    with _busy(app, "third"):
+        app.turn(app.bot_dm("asker")["conversation_id"], "go",
+                 event_sink=lambda event: seen.append(event.to_dict()))
+    waits = [line for line in seen if line["type"] in ("turn.queued", "turn.dequeued")]
+    assert waits == [
+        {"type": "turn.queued", "bot_id": "third", "asked_by": "helper"},
+        {"type": "turn.dequeued", "bot_id": "third", "asked_by": "helper"},
+    ]
+    last_round = max(i for i, line in enumerate(seen) if line["type"] == "llm.started")
+    assert seen.index(waits[1]) < last_round
+
+
+def test_only_a_request_that_really_waits_is_announced(app_for) -> None:
+    app = app_for(Model())
+    registry = app._runtime.workspaces
+    told: list[str] = []
+
+    async def hold(name: str, first: asyncio.Event, go: asyncio.Event, then: str | None = None) -> None:
+        async with registry.lease(name, on_wait=lambda: told.append(f"free {name}")):
+            first.set()
+            await go.wait()
+            if then:
+                with suppress(WorkspaceTurnConflict):
+                    async with registry.lease(then, on_wait=lambda: told.append(f"{name}->{then}")):
+                        pass
+
+    async def cycle() -> None:
+        a, b, go = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        both = asyncio.gather(hold("asker", a, go, "helper"), hold("helper", b, go, "asker"))
+        await a.wait()
+        await b.wait()
+        go.set()
+        await asyncio.wait_for(both, 5)
+
+    asyncio.run_coroutine_threadsafe(cycle(), app._loop).result(10)
+    assert told == ["asker->helper"]
+
+
+def test_the_event_carries_bot_ids_only() -> None:
+    for kind in ("turn.queued", "turn.dequeued"):
+        event = TurnEvent(type=kind, bot_id="helper", asked_by="not an id <b>")
+        assert event.to_dict() == {"type": kind, "bot_id": "helper"}
+    with pytest.raises(ValueError, match="asked_by"):
+        TurnEvent(type="turn.accepted", bot_id="helper", asked_by="asker")
 
 
 def test_b3_the_asker_learns_that_the_other_bot_did_not_finish(app_for, monkeypatch) -> None:
@@ -282,6 +436,7 @@ def test_b2_the_page_says_who_waits_until_the_other_bot_starts() -> None:
         await step('calling', { type: 'tool.started', name: 'bot_send', call_id: 'c1', bot_id: 'asker' });
         await step('queued', { type: 'turn.queued', bot_id: 'helper', asked_by: 'asker' });
         await step('beside', { type: 'tool.started', name: 'bash', call_id: 'c2', bot_id: 'asker' });
+        await fire({ type: 'turn.dequeued', bot_id: 'helper', asked_by: 'asker' });
         await step('accepted', { type: 'turn.accepted', bot_id: 'helper' });
     """)
     assert out["queued"]["time"] == "đang chờ Helper (đang bận)"
@@ -300,8 +455,8 @@ def test_b2_a_wait_further_down_names_both_bots_and_parallel_waits_end_one_by_on
         await fire({ type: 'turn.accepted', bot_id: 'helper' });
         await step('deep', { type: 'turn.queued', bot_id: 'third', asked_by: 'helper' });
         await step('both', { type: 'turn.queued', bot_id: 'helper', asked_by: 'asker' });
-        await step('one', { type: 'turn.accepted', bot_id: 'helper' });
-        await step('none', { type: 'turn.accepted', bot_id: 'third' });
+        await step('one', { type: 'turn.dequeued', bot_id: 'helper', asked_by: 'asker' });
+        await step('none', { type: 'turn.dequeued', bot_id: 'third', asked_by: 'helper' });
     """)
     assert out["deep"]["time"] == "Helper đang chờ Third (đang bận)"
     assert out["both"]["time"] == "đang chờ Helper (đang bận)"
@@ -316,11 +471,26 @@ def test_b2_a_wait_that_ended_without_a_start_leaves_the_page() -> None:
         await fire({ type: 'tool.started', name: 'bot_send', call_id: 'c1', bot_id: 'asker' });
         await step('queued', { type: 'turn.queued', bot_id: 'helper', asked_by: 'asker' });
         out.written = $('.running-response .stream-text').textContent;
+        await step('ended', { type: 'turn.dequeued', bot_id: 'helper', asked_by: 'asker' });
         await fire({ type: 'tool.finished', name: 'bot_send', call_id: 'c1', ok: true, bot_id: 'asker' });
         await step('next', { type: 'llm.started', round: 2, bot_id: 'asker' });
         await step('later', { type: 'tool.started', name: 'bash', call_id: 'c2', bot_id: 'asker' });
     """)
     assert out["queued"]["time"] == "đang chờ Helper (đang bận)"
     assert out["written"] == "Để mình hỏi."
+    assert out["ended"]["time"] == "đang làm việc"
     assert out["next"]["time"] == "đang suy nghĩ"
     assert out["later"]["time"] == "đang làm việc"
+
+
+def test_the_page_shows_the_bot_that_really_answers_and_its_name_as_text() -> None:
+    out = _page(r"""
+        getBot('helper').name = '<i>Helper</i>';
+        await step('queued', { type: 'turn.queued', bot_id: 'helper' });
+        out.byline = $('.running-response .message-byline span').textContent;
+        out.tags = $$('.running-response i', document).filter(el => el.textContent === 'Helper').length;
+        await step('accepted', { type: 'turn.accepted', bot_id: 'helper' });
+    """)
+    assert out["byline"] == "<i>Helper</i>" and out["tags"] == 0
+    assert out["queued"]["text"] == "<i>Helper</i> đang làm việc khác, xong sẽ tới bạn…"
+    assert out["accepted"]["text"] == "Mình đang đọc lời nhắn của bạn…"

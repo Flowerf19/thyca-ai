@@ -25,6 +25,7 @@ def _clean_bot_id(value: object) -> str | None:
 _ALLOWED_FIELDS: dict[str, frozenset[str]] = {
     "turn.accepted": frozenset(),
     "turn.queued": frozenset({"asked_by"}),
+    "turn.dequeued": frozenset({"asked_by"}),
     "llm.started": frozenset({"round"}),
     "llm.finished": frozenset({"round", "tool_count"}),
     "llm.retry": frozenset({"attempt", "max_attempts"}),

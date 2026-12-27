@@ -110,7 +110,15 @@ class A2ADeliveryService:
             _dm0 = None
         chain_private = bool(inherited) and bool(_rid0) and _dm0 is None
 
+        bus = self._deps.bus
+        span_id = envelope.span_id
+        announced = False
+
         def on_wait() -> None:
+            nonlocal announced
+            if envelope.private_chain:
+                return
+            announced = True
             emit_event(
                 ctx.event_sink,
                 TurnEvent(
@@ -120,10 +128,26 @@ class A2ADeliveryService:
                 ),
             )
 
+        def emit_dequeued() -> None:
+            nonlocal announced
+            if announced:
+                announced = False
+                emit_event(
+                    ctx.event_sink,
+                    TurnEvent(
+                        type="turn.dequeued",
+                        bot_id=envelope.recipient,
+                        asked_by=envelope.sender,
+                    ),
+                )
+
+        bus.hold(span_id)
         try:
             async with self._deps.runtime.workspaces.lease(
                 envelope.recipient, on_wait=on_wait
             ):
+                bus.release(span_id)
+                emit_dequeued()
                 if on_start is not None:
                     on_start()
                 window = None
@@ -156,6 +180,9 @@ class A2ADeliveryService:
                 except Exception:
                     pass
             return f"delivery failed: {exc}"
+        finally:
+            bus.release(span_id)
+            emit_dequeued()
 
     def _append_group_result(self, room, room_id: str, envelope, result) -> bool:
         """Atomically append the result row iff the recipient participates."""

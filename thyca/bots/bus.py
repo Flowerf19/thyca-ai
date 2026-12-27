@@ -89,6 +89,7 @@ class Bus:
         self._boxes: dict[str, queue.Queue[Envelope]] = {}
         self._hops: dict[str, int] = {}
         self._log: list[BusEvent] = []
+        self._held: set[str] = set()
         self.artifacts = artifacts if artifacts is not None else BusArtifactStore()
 
     def register(self, bot_id: str) -> None:
@@ -160,22 +161,39 @@ class Bus:
             del self._log[:-500]
         return envelope
 
-    def drain(self, bot_id: str) -> list[Envelope]:
-        """Take every queued envelope for one bot (delivery = runtime turn)."""
+    def hold(self, span_id: str | None) -> None:
+        with self._lock:
+            if isinstance(span_id, str) and span_id:
+                self._held.add(span_id)
+
+    def release(self, span_id: str | None) -> None:
+        with self._lock:
+            self._held.discard(span_id)
+
+    def is_held(self, span_id: str | None) -> bool:
+        with self._lock:
+            return span_id in self._held
+
+    def drain(self, bot_id: str, *, include_held: bool = False) -> list[Envelope]:
+        """Take every unheld queued envelope for one bot."""
         with self._lock:
             box = self._boxes.get(bot_id)
             if box is None:
                 return []
-        out: list[Envelope] = []
-        try:
-            while True:
-                out.append(box.get_nowait())
-        except queue.Empty:
-            pass
-        return out
+            kept: list[Envelope] = []
+            out: list[Envelope] = []
+            try:
+                while True:
+                    item = box.get_nowait()
+                    (kept if not include_held and item.span_id in self._held else out).append(item)
+            except queue.Empty:
+                pass
+            for item in kept:
+                box.put(item)
+            return out
 
     def drain_matching(self, bot_id: str, predicate) -> list[Envelope]:
-        """Take only queued envelopes matching ``predicate`` (atomic).
+        """Take only unheld queued envelopes matching ``predicate`` (atomic).
 
         Non-matching envelopes stay queued — e.g. a DM-originated A2A
         must not drain into a group turn's mailbox text."""
@@ -193,7 +211,7 @@ class Bus:
             out: list[Envelope] = []
             try:
                 for item in snapshot:
-                    (out if predicate(item) else kept).append(item)
+                    (kept if item.span_id in self._held or not predicate(item) else out).append(item)
             except Exception:
                 for item in snapshot:
                     box.put(item)
@@ -233,6 +251,7 @@ class Bus:
             return False
         removed = False
         with self._lock:
+            self._held.discard(span_id)
             for _bot_id, box in list(self._boxes.items()):
                 kept: list[Envelope] = []
                 try:
@@ -260,8 +279,10 @@ class Bus:
         the bus log is trimmed for growth, so a saved index can silently
         point past live rows and drop or duplicate events."""
         with self._lock:
-            taken = [e for e in self._log if e.envelope.conversation_id == conversation_id]
-            self._log = [e for e in self._log if e.envelope.conversation_id != conversation_id]
+            taken = [e for e in self._log if e.envelope.conversation_id == conversation_id
+                     and e.envelope.span_id not in self._held]
+            self._log = [e for e in self._log if e.envelope.conversation_id != conversation_id
+                         or e.envelope.span_id in self._held]
             return taken
 
     def pending_for(self, bot_id: str) -> list[Envelope]:

@@ -25,6 +25,7 @@ Không ghi nhật ký kỹ thuật (tên code, số test, trạng thái phát h�
 - Sửa lỗi bot đọc lại được trong nhóm kết quả lệnh của một lượt hỏi riêng bắt đầu từ nhóm đó.
 - Bấm Dừng, hoặc hết giờ chờ, giờ dừng mọi bot đang làm cho câu hỏi đó; câu trả lời muộn không còn hiện vào cuộc trò chuyện đã dừng, và câu hỏi mà bot kia chưa kịp nhận được rút lại.
 - Khi bot đang bận việc khác, trang báo rõ đang bận và chờ tới khi bot bắt đầu đọc tin; khi bot nhờ bot khác mà phải chờ, trang hiện ai đang chờ ai.
+- Sửa lỗi bot đang bận nhận lại cùng một câu hỏi hai lần.
 - Hết 10 phút chờ bot khác, bot hỏi được báo rõ bot kia bận chưa kịp bắt đầu (yêu cầu đã rút lại) hay đã bắt đầu nhưng chưa xong.
 - Các trang, két bảo mật và nút giao diện tối nằm trong menu ở góc phải.
 - Trong nhóm, ai đang nói thì to nhất. Hai bot trao đổi riêng thì quay sang nhìn nhau.

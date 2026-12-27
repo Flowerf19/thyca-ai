@@ -1270,7 +1270,8 @@ class BotRuntime:
             return view is None or view.can_read_origin(envelope.conversation_id)
 
         relevant = [
-            e for e in self._bus.pending_for(bot_id) if readable(e)]
+            e for e in self._bus.pending_for(bot_id)
+            if readable(e) and not self._bus.is_held(e.span_id)]
         for doc in self._registry.list():
             if not doc.ok or doc.card is None or doc.card.bot_id == bot_id:
                 continue
@@ -1278,6 +1279,7 @@ class BotRuntime:
                 envelope
                 for envelope in self._bus.pending_for(doc.card.bot_id)
                 if envelope.sender == bot_id and readable(envelope)
+                and not self._bus.is_held(envelope.span_id)
             )
         return relevant
 

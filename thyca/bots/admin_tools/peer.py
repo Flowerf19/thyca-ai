@@ -99,11 +99,7 @@ async def _send_and_deliver(
     except TimeoutError:
         if not reply_limit.expired():
             raise
-        bus = deps.runtime._bus
-        if envelope.private_chain:
-            bus.expunge_envelope(envelope.span_id)
-        else:
-            bus.take(envelope)
+        deps.runtime._bus.expunge_envelope(envelope.span_id)
         if started:
             return (
                 f"{tool_name} failed: {recipient} started on this request but did not finish "

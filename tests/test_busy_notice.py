@@ -13,6 +13,7 @@ import time
 from contextlib import contextmanager, suppress
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.request import Request, urlopen
 
 import pytest
@@ -22,6 +23,7 @@ from test_team_frontend import _run
 from thyca.agents.events import TurnEvent
 from thyca.app.chat_app import ChatApp, TurnCancelled
 from thyca.bots.admin_tools import peer
+from thyca.bots.admin_tools.lifecycle import _stop_spec
 from thyca.bots.card import BotCard
 from thyca.bots.workspace import WorkspaceTurnConflict
 from thyca.configs import load, save
@@ -187,6 +189,7 @@ def test_b2_the_page_hears_who_waits_for_whom_and_b4_the_asker_does_not(
     assert queued == [{"type": "turn.queued", "bot_id": "helper", "asked_by": "asker"}]
     order = [line["type"] for line in seen if line["bot_id"] == "helper"]
     assert order[:3] == ["turn.queued", "turn.dequeued", "turn.accepted"]
+    assert order.count("turn.dequeued") == 1
     assert rounds_while_waiting == [1]
     assert model.asker_rounds == 2
     assert json.loads(model.told[0])["reply"] == "helper answer"
@@ -267,6 +270,43 @@ def test_s3_a_waiting_question_is_not_read_as_mail_by_other_work(app_for, tmp_pa
     assert len(model.heard["helper"]) == 2
     assert "my own words" in model.heard["helper"][0]
     assert ["QUESTION-FOR-HELPER" in text for text in model.heard["helper"]] == [False, True]
+
+
+def test_the_user_sees_a_waiting_question_in_the_open_work(app_for, tmp_path: Path) -> None:
+    app = app_for(Script({"asker": ["helper"]}))
+    room, seen = app.bot_dm("asker")["conversation_id"], []
+    with _busy(app, "helper") as let_go:
+        asking = _background(lambda: app.turn(room, "go", event_sink=seen.append))
+        _until(lambda: [event for event in seen if event.type == "turn.queued"])
+        waiting = app.bot_work("asker")["open"]
+        let_go()
+        asking.join(5)
+    assert [(unit["title"], unit["waiting_on"]) for unit in waiting] == [("QUESTION-FOR-HELPER", "helper")]
+    assert app.bot_work("asker")["open"] == []
+
+
+def test_a_request_that_could_not_be_given_can_still_be_read_as_mail(app_for) -> None:
+    app = app_for(Script({"asker": ["helper"], "helper": ["asker"]}))
+    app.turn(app.bot_dm("asker")["conversation_id"], "go")
+    assert [mail.payload for mail in app._runtime._bus.drain("asker")] == ["QUESTION-FOR-ASKER"]
+
+
+def test_held_mail_keeps_its_place_and_leaves_with_a_stop_of_the_bot(app_for) -> None:
+    app = app_for(Model())
+    bus = app._runtime._bus
+    bus.register("helper")
+    room = app.bot_dm("asker")["conversation_id"]
+    first, held, last = (
+        bus.send(sender="asker", recipient="helper", conversation_id=room, kind="message", payload=text)
+        for text in ("first", "held", "last"))
+    bus.hold(held.span_id)
+    assert [mail.payload for mail in bus.drain("helper")] == ["first", "last"]
+    assert bus.drain_matching("helper", lambda mail: True) == []
+    assert [event.envelope.span_id for event in bus.drain_log(room)] == [first.span_id, last.span_id]
+    assert [mail.payload for mail in bus.pending_for("helper")] == ["held"]
+    stop = _stop_spec(SimpleNamespace(bots=app._bots, runtime=app._runtime))
+    told = asyncio.run_coroutine_threadsafe(stop.handler({"bot_id": "helper"}), app._loop).result(5)
+    assert json.loads(told)["queued_dropped"] == 1 and bus.pending("helper") == 0
 
 
 def test_s3_a_waiting_question_is_not_in_the_chat_before_the_bot_starts(app_for) -> None:
@@ -462,6 +502,22 @@ def test_b2_a_wait_further_down_names_both_bots_and_parallel_waits_end_one_by_on
     assert out["both"]["time"] == "đang chờ Helper (đang bận)"
     assert out["one"]["time"] == "Helper đang chờ Third (đang bận)"
     assert out["none"]["time"] == "đang làm việc"
+
+
+def test_b2_only_the_wait_that_ended_leaves_the_page() -> None:
+    out = _page(r"""
+        getBot('third').name = '<i>Third</i>';
+        await fire({ type: 'turn.accepted', bot_id: 'asker' });
+        await fire({ type: 'turn.queued', bot_id: 'third', asked_by: 'asker' });
+        await fire({ type: 'turn.queued', bot_id: 'third', asked_by: 'helper' });
+        await step('same_bot', { type: 'turn.dequeued', bot_id: 'third', asked_by: 'helper' });
+        await fire({ type: 'turn.queued', bot_id: 'helper', asked_by: 'asker' });
+        await step('same_asker', { type: 'turn.dequeued', bot_id: 'helper', asked_by: 'asker' });
+        out.tags = $$('.running-response i', document).filter(el => el.textContent === 'Third').length;
+    """)
+    assert out["same_bot"]["time"] == "đang chờ <i>Third</i> (đang bận)"
+    assert out["same_asker"]["time"] == "đang chờ <i>Third</i> (đang bận)"
+    assert out["same_asker"]["text"] == "Asker đang chờ <i>Third</i> (đang bận)…" and out["tags"] == 0
 
 
 def test_b2_a_wait_that_ended_without_a_start_leaves_the_page() -> None:

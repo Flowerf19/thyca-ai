@@ -1501,12 +1501,12 @@ class ChatApp:
             bot_id, card, current_room_id=current_room_id, content=content
         )
 
-    async def _deliver_envelope(self, envelope, ctx) -> str:
+    async def _deliver_envelope(self, envelope, ctx, on_start=None) -> str:
         """A2A delivery: run the recipient bot's own turn, record it.
 
         Installed as ``BotRuntime.deliverer`` (see the delivery service).
         """
-        return await self._delivery.deliver_envelope(envelope, ctx)
+        return await self._delivery.deliver_envelope(envelope, ctx, on_start=on_start)
 
     async def _deliver_envelope_claimed(self, envelope, ctx) -> str:
         return await self._delivery.deliver_envelope_claimed(envelope, ctx)

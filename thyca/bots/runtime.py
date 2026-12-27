@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+from collections.abc import Callable
 from dataclasses import dataclass as _dataclass
 from dataclasses import replace as _replace
 from datetime import datetime
@@ -1183,21 +1184,24 @@ class BotRuntime:
         """(sender, recipient) recorded for an artifact, or None."""
         return self._bus.artifacts.parties(span_id)
 
-    async def deliver(self, envelope: Envelope) -> str | None:
+    async def deliver(
+        self, envelope: Envelope, on_start: Callable[[], None] | None = None
+    ) -> str | None:
         """Run the recipient's turn for a just-sent envelope, if wired.
 
         ChatApp installs ``deliverer``; it runs the recipient bot's own
         AgentLoop turn (bounded by the bus hop limit already applied at
         send), records its attributed rows in the room transcript, and
-        returns the reply for the sender's tool result. Without a
-        deliverer (direct unit-level calls) the envelope stays queued
-        and this returns None."""
+        returns the reply for the sender's tool result. ``on_start`` runs
+        once the recipient's lease is taken. Without a deliverer (direct
+        unit-level calls) the envelope stays queued and this returns
+        None."""
         if self.deliverer is None:
             return None
         ctx = current_bot_turn_context()
         if ctx is None:
             return None
-        return await self.deliverer(envelope, ctx)
+        return await self.deliverer(envelope, ctx, on_start=on_start)
 
     def _prepend_mailbox(self, bot_id: str, room_id: str, text: str) -> str:
         """Prepend drained A2A envelopes so delegation is never a dead letter.

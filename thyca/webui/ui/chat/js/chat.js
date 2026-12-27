@@ -883,6 +883,9 @@ function isNearBottom() { const e = $('#conversation-scroll'); return e.scrollHe
 function toBottom(force = false) { const e = $('#conversation-scroll'); if (force || isNearBottom()) e.scrollTop = e.scrollHeight; }
 function busy(value) { $('#send-message').hidden = value; $('#stop-button').hidden = !value; $('#message-list').setAttribute('aria-busy', String(value)); settlePerch(); }
 
+const TURN_LISTENING_BYLINE = 'đang lắng nghe';
+const TURN_LISTENING_TEXT = 'Mình đang đọc lời nhắn của bạn…';
+
 async function sendTurn(text, botId = selectedBot, { retry = false } = {}) {
   if (runs.has(currentConversation) || !currentConversation) return false;
   const parts = convParts(currentConversation);
@@ -912,7 +915,7 @@ async function sendTurn(text, botId = selectedBot, { retry = false } = {}) {
   list.querySelector('.conversation-empty')?.remove();
   if (text && !retry) list.insertAdjacentHTML('beforeend', userMessage(text, now));
   const node = document.createElement('article'); node.className = 'message-assistant running-response'; node.dataset.bot = b.id;
-  node.innerHTML = `<header class="message-byline"><span>${escapeHTML(b.name)}</span><time>đang lắng nghe</time></header><div class="live-copy"><p class="live-message">${dots}<span>Mình đang đọc lời nhắn của bạn…</span></p></div>`;
+  node.innerHTML = `<header class="message-byline"><span>${escapeHTML(b.name)}</span><time>${TURN_LISTENING_BYLINE}</time></header><div class="live-copy"><p class="live-message">${dots}<span>${TURN_LISTENING_TEXT}</span></p></div>`;
   list.append(node);
   const token = { botId: b.id, conversationId: currentConversation, start: Date.now(), node, text: text || '', phase: 'waiting', timers: [], tools: [], participants: new Set([b.id]), rootAdopted: false };
   runs.set(token.conversationId, token); run = token; busy(true); toBottom(true);
@@ -976,9 +979,77 @@ function adoptTokenResponder(token, nextBotId) {
   }
 }
 
+function liveStatusTextNode(token) {
+  return token.node ? $('.live-message span:last-child', token.node) : null;
+}
+
+function renderTokenWaits(token) {
+  const waits = token.waits || [];
+  const timeNode = token.node && $('.message-byline time', token.node);
+  const textNode = liveStatusTextNode(token);
+  if (!waits.length) {
+    if (token.phase === 'working' && timeNode) timeNode.textContent = 'đang làm việc';
+    if (textNode && token.waitSavedText != null) textNode.textContent = token.waitSavedText;
+    token.waitSavedText = null;
+    return;
+  }
+  const last = waits[waits.length - 1];
+  const busyBot = getBot(last.botId), askerBot = getBot(last.askedBy);
+  const busyName = busyBot ? busyBot.name : last.botId;
+  const askerName = askerBot ? askerBot.name : last.askedBy;
+  if (timeNode) timeNode.textContent = last.askedBy === token.botId
+    ? `đang chờ ${busyName} (đang bận)`
+    : `${askerName} đang chờ ${busyName} (đang bận)`;
+  if (textNode) textNode.textContent = `${askerName} đang chờ ${busyName} (đang bận)…`;
+}
+
 function handleStreamEvent(token, ev) {
   if (!token || token.superseded) return;
   const type = ev.type;
+  if (type === 'turn.queued') {
+    if (!ev.bot_id) return;
+    const busyBot = getBot(ev.bot_id);
+    if (!ev.asked_by) {
+      adoptTokenResponder(token, ev.bot_id);
+      token.userWaitBot = ev.bot_id;
+      setState(ev.bot_id, 'working');
+      const timeNode = token.node && $('.message-byline time', token.node);
+      if (timeNode) timeNode.textContent = 'đang bận việc khác';
+      const textNode = liveStatusTextNode(token);
+      if (textNode) textNode.textContent = `${busyBot ? busyBot.name : ev.bot_id} đang làm việc khác, xong sẽ tới bạn…`;
+    } else {
+      const waits = token.waits || (token.waits = []);
+      if (!waits.length) {
+        const textNode = liveStatusTextNode(token);
+        token.waitSavedText = textNode ? textNode.textContent : null;
+      }
+      waits.push({ botId: ev.bot_id, askedBy: ev.asked_by });
+      renderTokenWaits(token);
+    }
+    return;
+  }
+  if (type === 'turn.accepted' && ev.bot_id) {
+    if (token.userWaitBot === ev.bot_id) {
+      token.userWaitBot = null;
+      const timeNode = token.node && $('.message-byline time', token.node);
+      if (timeNode) timeNode.textContent = TURN_LISTENING_BYLINE;
+      const textNode = liveStatusTextNode(token);
+      if (textNode) textNode.textContent = TURN_LISTENING_TEXT;
+    }
+    if (token.waits && token.waits.length) {
+      const idx = token.waits.findIndex(w => w.botId === ev.bot_id);
+      if (idx !== -1) {
+        token.waits.splice(idx, 1);
+        renderTokenWaits(token);
+      }
+    }
+  } else if (type === 'llm.started' && ev.bot_id && token.waits && token.waits.length) {
+    const kept = token.waits.filter(w => w.askedBy !== ev.bot_id);
+    if (kept.length !== token.waits.length) {
+      token.waits = kept;
+      renderTokenWaits(token);
+    }
+  }
   if (type === 'turn.accepted' && ev.bot_id) adoptTokenResponder(token, ev.bot_id);
   const botId = ev.bot_id || token.botId;
   const participants = token.participants || (token.participants = new Set([token.botId].filter(Boolean)));
@@ -1010,6 +1081,7 @@ function handleStreamEvent(token, ev) {
       if (own) {
         token.phase = 'working'; token.tools.push(ev.name || 'tool');
         $('.message-byline time', token.node).textContent = 'đang làm việc';
+        if (token.waits?.length) renderTokenWaits(token);
       }
       const kind = type === 'skill.started' ? 'skill' : 'tool';
       setState(botId, 'working', `Đang gọi ${ev.name || 'tool'}`);

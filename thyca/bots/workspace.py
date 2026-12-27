@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import threading
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -164,7 +165,7 @@ class WorkspaceRegistry:
         return False
 
     @asynccontextmanager
-    async def lease(self, bot_id: str):
+    async def lease(self, bot_id: str, on_wait: Callable[[], None] | None = None):
         """Exclusive turn lease for ``bot_id`` (one bot, one turn).
 
         Never re-entrant: acquiring a lease the calling turn context
@@ -173,9 +174,11 @@ class WorkspaceRegistry:
         An owner already holding bots records a counted wait-for edge to
         ``bot_id`` before blocking (parallel nested requests keep every
         edge); if that would close a cycle the acquire raises
-        :class:`WorkspaceTurnConflict` instead of waiting. Cancellation
-        while queued drops only this request's edge and acquires
-        nothing."""
+        :class:`WorkspaceTurnConflict` instead of waiting. When the lease
+        is held or already wanted by another request, ``on_wait()`` runs
+        once after the cycle check and before blocking on the lock.
+        Cancellation while queued drops only this request's edge and
+        acquires nothing."""
         _check_bot_id(bot_id)
         owner = self._owner_ctx.get()
         if owner is None:
@@ -188,6 +191,7 @@ class WorkspaceRegistry:
             raise WorkspaceTurnConflict(
                 f"turn {bot_id} already running in this context"
             )
+        queues = lease.lock.locked() or lease.wanted.is_set()
         pending = self._waiting.setdefault(owner, {})
         pending[bot_id] = pending.get(bot_id, 0) + 1
         lease.wanted.set()
@@ -196,6 +200,8 @@ class WorkspaceRegistry:
                 raise WorkspaceTurnConflict(
                     f"turn lease cycle: waiting on {bot_id} closes a loop"
                 )
+            if queues and on_wait is not None:
+                on_wait()
             await lease.lock.acquire()
         finally:
             pending = self._waiting.get(owner)

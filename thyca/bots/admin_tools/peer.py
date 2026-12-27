@@ -14,6 +14,15 @@ from .deps import AdminDeps, _deny_child
 REPLY_LIMIT_S = 600
 
 
+def _withdraw(deps: AdminDeps, envelope) -> None:
+    """Take back a stopped request, so that no later turn delivers it."""
+    bus = deps.runtime._bus
+    if envelope.private_chain:
+        bus.expunge_envelope(envelope.span_id)
+    else:
+        bus.take(envelope)
+
+
 async def _send_and_deliver(
     deps: AdminDeps,
     *,
@@ -87,14 +96,13 @@ async def _send_and_deliver(
     try:
         async with asyncio.timeout(REPLY_LIMIT_S) as reply_limit:
             reply = await deps.runtime.deliver(envelope)
+    except asyncio.CancelledError:
+        _withdraw(deps, envelope)
+        raise
     except TimeoutError:
         if not reply_limit.expired():
             raise
-        bus = deps.runtime._bus
-        if envelope.private_chain:
-            bus.expunge_envelope(envelope.span_id)
-        else:
-            bus.take(envelope)
+        _withdraw(deps, envelope)
         return (
             f"{tool_name} failed: {recipient} gave no answer within "
             f"{REPLY_LIMIT_S:g} seconds; the request was stopped."

@@ -214,6 +214,61 @@ def test_a_result_from_a_private_talk_is_unknown_in_a_group(start, tmp_path: Pat
     assert "9001" in own
 
 
+class PrivateChain:
+    """In a group: thyca asks ``out`` (not a member), ``out`` asks the member ``kid``."""
+
+    def __init__(self) -> None:
+        self.plan: list[tuple[str, dict]] = []
+        self.kid_results: list[str] = []
+
+    async def chat(self, messages, tools=None) -> ChatReply:
+        system, last = messages[0].content, messages[-1]
+        who = next((n for n in ("kid", "out") if f"PERSONA-{n.upper()}" in system), "thyca")
+        if who == "kid" and last.role == "tool":
+            self.kid_results.append(last.content)
+        step = None
+        if who == "kid" and self.plan:
+            step = self.plan.pop(0)
+        elif who != "kid" and last.role != "tool":
+            step = ("bot_send", {"bot_id": "out" if who == "thyca" else "kid", "message": "hỏi riêng"})
+        calls = [] if step is None else [
+            ToolCall(id=f"{who}{len(messages)}", name=step[0], arguments=step[1])]
+        return ChatReply(content="" if calls else "xong", model="m", tool_calls=calls)
+
+
+def test_a_result_of_a_private_question_inside_a_group_stays_private(tmp_path: Path) -> None:
+    model = PrivateChain()
+    open_app(tmp_path, model).shutdown()
+    app = ChatApp(tmp_path, load(tmp_path / "config.json"), connect=model)
+    try:
+        app._bots.create(_bot(bash="allow", tools=("bash",), persona="PERSONA-KID"))
+        app._bots.create(BotCard(bot_id="out", name="Out", role="Out",
+                                 description="ở ngoài nhóm", persona="PERSONA-OUT"))
+        group = AdminStore(tmp_path).create_group(["thyca", "kid"], title="Nhóm").ref.id
+        model.plan = [("bash", {"command": "echo KIN-6389; seq 1 20000"})]
+        app.turn(group, "@thyca hỏi giúp")
+        private = model.kid_results[-1]
+        assert "KIN-6389" in private
+        eid = _exec_id(private.split("[... clipped")[1])
+
+        model.plan = [("tool_read", {"id": "exec1"})]
+        app.turn(group, "@kid đọc đi")
+        assert eid not in model.kid_results[-1]
+        model.plan = [("tool_read", {"id": eid, "offset": 0, "limit": 3})]
+        app.turn(group, "@kid đọc đi")
+        assert "unknown execution id" in model.kid_results[-1]
+        assert "KIN-6389" not in model.kid_results[-1]
+
+        model.plan = [("bash", {"command": "echo CHUNG-7712; seq 1 20000"})]
+        app.turn(group, "@kid chạy đi")
+        own = _exec_id(model.kid_results[-1].split("[... clipped")[1])
+        model.plan = [("tool_read", {"id": own, "offset": 0, "limit": 3})]
+        app.turn(group, "@kid đọc đi")
+        assert "CHUNG-7712" in model.kid_results[-1]
+    finally:
+        app.shutdown()
+
+
 def test_the_tools_say_what_a_bot_must_know(start) -> None:
     app, model = start(_bot())
     app.turn(_room(app, "kid"), "chào")

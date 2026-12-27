@@ -68,6 +68,7 @@ from thyca.memories.visibility import (
     bound_memory_view,
     current_memory_view,
 )
+from thyca.tools.gateway.execution import bind_private_span, reset_private_span
 from thyca.tools.memory_tools import bind_chat_conversation, reset_chat_conversation
 
 if TYPE_CHECKING:
@@ -961,6 +962,7 @@ class BotRuntime:
                 )
             bot_token = bind_bot_id(card.bot_id)
             chat_token = bind_chat_conversation(room_id)
+            private_token = bind_private_span(own_span if private_invocation else None)
             hidden_token = bind_hidden_tools(denied_tools(card) | foreign_mcp)
             allowed_token = bind_allowed_tools(allowed)
             ctx_token = bind_bot_turn_context(
@@ -1119,6 +1121,7 @@ class BotRuntime:
                 reset_bot_turn_context(ctx_token)
                 reset_allowed_tools(allowed_token)
                 reset_hidden_tools(hidden_token)
+                reset_private_span(private_token)
                 reset_chat_conversation(chat_token)
                 reset_bot_id(bot_token)
         except asyncio.CancelledError:

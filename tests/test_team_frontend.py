@@ -2507,11 +2507,13 @@ def test_index_html_scripts_defs_and_static_markup() -> None:
     scripts = re.findall(r'<script(?: type="module")? src="([^"]+)"></script>', html)
     planets = "../share/avatars/planets/"
     assert scripts == [
-        "../share/util.js", "../share/markdown.js", "../share/theme.js", "../share/data.js", "js/data.js",
+        "../share/util.js", "../share/markdown.js", "../share/theme.js", "../share/data.js",
+        *(f"../share/ui/{name}.js" for name in ("field", "secret-field", "status", "duration", "form-request")), "js/data.js",
         *(planets + name + ".js" for name in ("kit", "globe", "body", "weather", "wind", "features", "planets", "expressions",
                                               "effects", "comet", "engine", "scenes", "director")),
         "../share/shell.js", "../share/avatars/planet-cat.js", "../share/avatars/avatars.js", "../share/avatars/idle.js",
         "../share/dock.js", "../share/team.js", "../share/work.js", "../share/avatars/studio.js", "../share/shell-app.js",
+        *(f"js/cards/{name}.js" for name in ("approval", "question", "error", "key", "key-share", "mcp")),
         "js/chat.js", "js/stage.js", "../share/router.js", "js/app.js",
         "../trace/js/trace.js", "../dashboard/js/dashboard.js", "../memories/js/memories.js", "../profile/js/profile.js", "../provider/js/provider.js",
     ], "script order changed"
@@ -2519,8 +2521,9 @@ def test_index_html_scripts_defs_and_static_markup() -> None:
     assert {(CHAT_DIR / src).resolve() for src in scripts} == {f.resolve() for f in UI.rglob("*.js") if "avatars/planets" in f.as_posix()} | {
         (CHAT_DIR / src).resolve() for src in scripts if not src.startswith(planets)}, "every planet file is loaded"
     sheets = re.findall(r'<link rel="stylesheet" href="([^"]+)"', html)
-    assert sheets == ["../share/fonts.css", "../share/base.css", "../share/dock.css", "../share/team.css", "../share/side.css", "../share/avatars/avatars.css",
-                      "../share/avatars/studio.css", "../share/markdown.css", "chatcss/chat.css", "../share/router.css"]
+    assert sheets == ["../share/fonts.css", "../share/base.css",
+                      *(f"../share/ui/{name}.css" for name in ("field", "secret-field", "status", "fold")), "../share/dock.css", "../share/team.css", "../share/side.css", "../share/avatars/avatars.css",
+                      "../share/avatars/studio.css", "../share/markdown.css", "chatcss/cards.css", "chatcss/chat.css", "../share/router.css"]
 
 
 def test_studio_copy_names_the_planet_workshop() -> None:

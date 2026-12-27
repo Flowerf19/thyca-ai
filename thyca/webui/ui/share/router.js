@@ -247,15 +247,7 @@
         if (!passInput.value && passInput.type === 'password') syncGateMascot('idle');
       });
     }
-    if (toggleBtn && passInput) {
-      toggleBtn.addEventListener('click', () => {
-        const show = passInput.type === 'password';
-        passInput.type = show ? 'text' : 'password';
-        toggleBtn.textContent = show ? 'Ẩn' : 'Hiện';
-        toggleBtn.setAttribute('aria-pressed', String(show));
-        updateMascotForInput();
-      });
-    }
+    bindSecretToggle(passInput, toggleBtn, { resetOnBlur: false, onToggle: updateMascotForInput });
     const unlockForm = document.querySelector('#vault-unlock-form');
     if (unlockForm) {
       unlockForm.addEventListener('submit', async event => {
@@ -278,8 +270,7 @@
         if (errEl) { errEl.hidden = true; errEl.textContent = ''; }
         try {
           lastVaultStatus = await postJson('/api/vault/unlock', { passphrase });
-          if (passInput) passInput.type = 'password';
-          if (toggleBtn) { toggleBtn.textContent = 'Hiện'; toggleBtn.setAttribute('aria-pressed', 'false'); }
+          hideSecret(passInput);
           renderVaultGate(lastVaultStatus);
           window.dispatchEvent(new Event('thyca:vault-changed'));
         } catch (err) {

@@ -877,35 +877,16 @@ async function boot() {
     state.loading = false; refreshBusyState(); setSaveStatus('Chưa tải được', 'error'); setStatus(`Không tải được cấu hình: ${error.message}`, 'error');
   }
 }
-  function resetSecretMood() {
-    const keyInput = $('#pv-key');
-    const keyToggle = $('#pv-key-toggle');
-    if (keyInput) keyInput.type = 'password';
-    if (keyToggle) {
-      keyToggle.setAttribute('aria-pressed', 'false');
-      keyToggle.setAttribute('aria-label', 'Hiện API key đang nhập');
-      keyToggle.textContent = 'Hiện';
-    }
-    dock.shy(false);
-  }
   const keyInput = $('#pv-key');
   const keyToggle = $('#pv-key-toggle');
+  const keyLabels = { show: 'Ẩn API key đang nhập', hide: 'Hiện API key đang nhập' };
+  const resetKeySecret = () => { hideSecret(keyInput, keyLabels); dock.shy(false); };
   keyInput?.addEventListener('focus', () => dock.shy('hide'));
-  keyInput?.addEventListener('blur', () => {
-    setTimeout(() => {
-      const active = typeof document !== 'undefined' ? document.activeElement : null;
-      if (active !== keyInput && active !== keyToggle) resetSecretMood();
-    }, 0);
-  });
-  keyToggle?.addEventListener('click', () => {
-    if (!keyInput) return;
-    const showing = keyInput.type === 'password';
-    keyInput.type = showing ? 'text' : 'password';
-    keyToggle.setAttribute('aria-pressed', String(showing));
-    keyToggle.setAttribute('aria-label', showing ? 'Ẩn API key đang nhập' : 'Hiện API key đang nhập');
-    keyToggle.textContent = showing ? 'Ẩn' : 'Hiện';
-    dock.shy(showing ? 'peek' : 'hide');
+  bindSecretToggle(keyInput, keyToggle, {
+    labels: keyLabels,
+    onToggle: show => dock.shy(show ? 'peek' : 'hide'),
+    onReset: () => dock.shy(false),
   });
   const ready = boot();
-  return { ready, selectBot, loadConversation, actionLabel: (_id, name) => `Hồ sơ của ${name}`, onEnter() { if (externalConfigDirty && !state.loading && !state.saving && !state.reloading && state.values && !editorIsDirty()) void syncExternalConfig(); }, onLeave() { resetSecretMood(); } };
+  return { ready, selectBot, loadConversation, actionLabel: (_id, name) => `Hồ sơ của ${name}`, onEnter() { if (externalConfigDirty && !state.loading && !state.saving && !state.reloading && state.values && !editorIsDirty()) void syncExternalConfig(); }, onLeave() { resetKeySecret(); } };
 } });

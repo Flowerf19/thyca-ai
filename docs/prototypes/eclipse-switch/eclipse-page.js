@@ -18,6 +18,7 @@
   function makePage(applyTheme) {
     const doc = root.document, rootEl = doc.documentElement;
     let wave = null;
+    let pressed = null;
 
     function show(mode) {
       const ended = wave;
@@ -64,10 +65,12 @@
       if (onward ? wave.at >= wave.span : wave.at <= wave.delay) show(wave.wanted);
     }
 
+    doc.addEventListener('pointerdown', (event) => {
+      pressed = event.target === rootEl ? controlAt(event.clientX, event.clientY) : event.target.closest(CONTROLS);
+    }, true);
     doc.addEventListener('click', (event) => {
-      if (!wave || event.target !== rootEl) return;
-      const control = controlAt(event.clientX, event.clientY);
-      if (!control) return;
+      const control = pressed;
+      if (event.target !== rootEl || !control || controlAt(event.clientX, event.clientY) !== control) return;
       control.focus({ preventScroll: true, focusVisible: false });
       control.click();
     });

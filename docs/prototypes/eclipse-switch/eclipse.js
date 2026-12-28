@@ -3,7 +3,7 @@
 
   const { clamp, lerp, hexRgb, viewSize } = root.EclipseMath;
   const { trackSkin, svgMarkup, buildRefs, renderProgress, originOf } = root.EclipseArt;
-  const { LOOKS, makeStreaks, makeStars, starLook, starPoint, sendStar, hasArrived, isFlying, drawStar, drawFlyingStar, drawBurst } = root.EclipseFlow;
+  const { LOOKS, makeStreaks, makeStars, starLook, starForm, sendStar, hasArrived, isFlying, drawStar, drawFlyingStar, drawBurst, echoesOf } = root.EclipseFlow;
 
   const SLIDE_MS = 520;
   const ROLES = ['sky', 'sheet', 'raised', 'bubble', 'chip', 'line', 'ink', 'muted', 'name', 'edge', 'fill', 'press', 'label'];
@@ -21,6 +21,7 @@
     let rafId = null;
     let lastNow = 0;
     let burst = null;
+    let origin = null;
     let stars = [];
     let starClock = 0;
     let sky = null;
@@ -114,8 +115,8 @@
       restSky();
     }
 
-    function sendStars(origin, toDark) {
-      if (toDark && !stars.some((star) => starPoint(star, starClock))) stars = makeStars(...viewSize(), looks);
+    function sendStars(toDark) {
+      if (toDark && !stars.some((star) => starForm(star, starClock))) stars = makeStars(...viewSize(), looks);
       const lead = 1 - progress;
       for (const star of stars) sendStar(star, origin, toDark, starClock, lead);
       if (toDark) openSky(); else removeSky();
@@ -166,7 +167,7 @@
         burst.elapsed += dt;
         starClock += dt;
         if (sky && !page.isTurning()) landStars();
-        drawBurst(burst, burst.elapsed, drawStars);
+        drawBurst(burst, drawStars);
         if (burst.elapsed >= burst.end && !stars.some((star) => isFlying(star, starClock))) settle();
       }
       if (progress !== targetP || burst || page.isTurning()) {
@@ -194,18 +195,17 @@
       return canvas;
     }
 
-    function startBurst(origin, toDark) {
+    function startBurst(toDark) {
       const canvas = burst ? burst.canvas : openCanvas();
       const [cssW, cssH] = viewSize();
       const streaks = makeStreaks(origin, toDark, 1 - progress);
       const end = Math.max(...streaks.map((leg) => leg.birth + leg.life * (toDark ? leg.gone : 1)));
-      burst = { canvas, ctx: canvas.getContext('2d'), cssW, cssH, origin, toDark, streaks, end, elapsed: 0 };
-      drawBurst(burst, 0, drawStars);
+      burst = { canvas, ctx: canvas.getContext('2d'), cssW, cssH, origin, toDark, streaks, end, elapsed: 0, echoes: burst ? echoesOf(burst) : [] };
+      drawBurst(burst, drawStars);
     }
 
     function onToggle(event) {
-      const clickedButton = event.currentTarget;
-      const origin = originOf(clickedButton);
+      if (!page.isTurning()) origin = originOf(event.currentTarget);
       checked = !checked;
       targetP = checked ? 1 : 0;
       const nextChecked = checked;
@@ -219,11 +219,11 @@
       startP = progress;
       slideDur = Math.max(1, Math.abs(targetP - progress) * SLIDE_MS);
       slideElapsed = 0;
-      sendStars(origin, nextChecked);
+      sendStars(nextChecked);
 
       const delay = nextChecked ? 340 * (1 - progress) : 0;
       page.turn(nextChecked ? 'dark' : 'light', origin, delay, nextChecked ? 1100 - delay : 1060);
-      startBurst(origin, nextChecked);
+      startBurst(nextChecked);
       ensureLoop();
     }
 

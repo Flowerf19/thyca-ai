@@ -8,6 +8,9 @@
   const TAIL_MS = 40;
   const TAIL_PX = 46;
   const TURN = -2.3;
+  const CARRY_MS = 220;
+  const ECHO_MS = 320;
+  const DOT_PX = 8;
   const STREAKS = 650;
   const SHADES = 12, FADES = 4;
   const HEAT = ['#f2bd4e', '#ec9a4c', '#e27350', '#dc8c9a', '#b288ab'];
@@ -29,6 +32,12 @@
     const s = leg.toDark ? t : 1 - t;
     const r = leg.r0 + (leg.r1 - leg.r0) * (1 - Math.pow(1 - s, 3.4)), a = leg.a0 + leg.turn * (1 - 0.55 * Math.pow(1 - s, 9) - 0.45 * Math.pow(1 - s, 2));
     return [leg.cx + r * Math.cos(a), leg.cy + r * Math.sin(a)];
+  }
+
+  function tailOf(leg, t) {
+    const [x, y] = flowPoint(leg, t), [tx, ty] = flowPoint(leg, Math.max(0, t - TAIL_MS / leg.life));
+    const length = Math.hypot(x - tx, y - ty), cut = length > TAIL_PX ? TAIL_PX / length : 1;
+    return [(tx - x) * cut, (ty - y) * cut];
   }
 
   const outburst = (angle) => 300 + 75 * (1 - Math.cos(angle)) + Math.random() * 150;
@@ -55,14 +64,12 @@
   function makeBrush(ctx, inkAt) {
     const paths = new Map();
     return {
-      add(leg, t, heat, alpha, width) {
+      add([x, y], [dx, dy], heat, alpha, width) {
         const fade = Math.ceil(clamp(alpha, 0, 1) * FADES - 0.25);
         if (fade < 1) return;
-        const [x, y] = flowPoint(leg, t), [tx, ty] = flowPoint(leg, Math.max(0, t - TAIL_MS / leg.life));
-        const length = Math.hypot(x - tx, y - ty), cut = length > TAIL_PX ? TAIL_PX / length : 1;
         const bold = width > 1.5 ? 1 : 0, key = (Math.round(clamp(heat, 0, 1) * SHADES) * (FADES + 1) + fade) * 2 + bold;
         if (!paths.has(key)) paths.set(key, []);
-        paths.get(key).push(x, y, x + (tx - x) * cut, y + (ty - y) * cut);
+        paths.get(key).push(x, y, x + dx, y + dy);
       },
       paint() {
         for (const [key, points] of paths) {
@@ -107,24 +114,32 @@
     return [star.fx * width, star.fy * height];
   }
 
-  function starPoint(star, clock) {
+  function starForm(star, clock) {
     const { leg } = star;
-    if (!leg) return null;
-    const t = (clock - leg.birth) / leg.life;
-    if (t < 0 && leg.fresh) return null;
-    if (t >= 1) return leg.toDark ? restPoint(star) : null;
-    return flowPoint(leg, Math.max(0, t));
+    if (!leg || (leg.fresh && clock < leg.birth) || (!leg.toDark && hasArrived(star, clock))) return null;
+    if (hasArrived(star, clock)) return { point: restPoint(star), tail: [0, 0], heat: 1, rest: 1 };
+    const t = Math.max(0, (clock - leg.birth) / leg.life), tail = tailOf(leg, t);
+    const settled = leg.toDark ? smoothstep(0.62, 0.95, t) : 1 - smoothstep(0, 0.35, t);
+    const form = { point: flowPoint(leg, t), tail, heat: leg.toDark ? t * 1.6 : 1.1 - t, rest: Math.max(settled, 1 - Math.hypot(...tail) / DOT_PX) };
+    if (!leg.carried) return form;
+    const { carried } = leg, blend = smoothstep(0, CARRY_MS, clock - leg.turned);
+    return {
+      point: form.point,
+      tail: form.tail.map((v, i) => lerp(carried.tail[i], v, blend)),
+      heat: lerp(carried.heat, form.heat, blend),
+      rest: lerp(carried.rest, form.rest, blend),
+    };
   }
 
   function sendStar(star, origin, toDark, clock, lead) {
-    const from = starPoint(star, clock);
+    const carried = starForm(star, clock), from = carried && carried.point;
     if (!from && !toDark) {
       star.leg = null;
       return;
     }
     const polar = ([x, y]) => [Math.hypot(x - origin.cx, y - origin.cy), Math.atan2(y - origin.cy, x - origin.cx)];
     const [r1, a1] = polar(toDark ? restPoint(star) : from);
-    const leg = { toDark, fresh: !from, cx: origin.cx, cy: origin.cy, r0: origin.rim, r1, a0: a1 - TURN, turn: TURN };
+    const leg = { toDark, fresh: !from, carried, turned: clock, cx: origin.cx, cy: origin.cy, r0: origin.rim, r1, a0: a1 - TURN, turn: TURN };
     if (!toDark) Object.assign(leg, { birth: clock + Math.random() * 260, life: 700 + Math.random() * 200 });
     else if (from) {
       const [r0, a0] = polar(from), gap = a1 - a0;
@@ -182,35 +197,47 @@
   }
 
   function drawFlyingStar(ctx, brush, star, clock) {
-    const { leg } = star;
-    if (!isFlying(star, clock) || (leg.fresh && clock < leg.birth)) return;
-    const t = clamp((clock - leg.birth) / leg.life, 0, 1), [x, y] = flowPoint(leg, t);
-    const rest = leg.toDark ? smoothstep(0.62, 0.95, t) : 1 - smoothstep(0, 0.35, t);
-    const swallowed = leg.toDark ? 0 : smoothstep(0.93, 1, t);
+    const form = isFlying(star, clock) ? starForm(star, clock) : null;
+    if (!form) return;
+    const { point, tail, heat, rest } = form, { leg } = star;
+    const swallowed = leg.toDark ? 0 : smoothstep(0.93, 1, (clock - leg.birth) / leg.life);
     const alpha = lerp(0.95, star.alpha, rest) * (1 - swallowed) * (1 - landing(star, clock));
-    drawStar(ctx, x, y, star, alpha * rest);
-    brush.add(leg, t, leg.toDark ? t * 1.6 : 1.1 - t, alpha * (1 - rest), star.width);
+    drawStar(ctx, ...point, star, alpha * rest);
+    brush.add(point, tail, heat, alpha * (1 - rest), star.width);
   }
 
-  function drawBurst(burst, elapsed, drawStars) {
-    const { ctx, origin, toDark, streaks } = burst;
+  function drawStreaks(brush, { streaks, toDark }, elapsed, share) {
+    for (const leg of streaks) {
+      const t = (elapsed - leg.birth) / leg.life;
+      if (t < 0 || t >= 1) continue;
+      const seen = toDark ? 1 - smoothstep(leg.gone * 0.45, leg.gone, t) : smoothstep(0, 0.35, t) * (1 - smoothstep(0.9, 1, t));
+      brush.add(flowPoint(leg, t), tailOf(leg, t), (toDark ? t * 1.75 : 1.1 - t) + leg.shade, leg.alpha * seen * share, leg.width);
+    }
+  }
+
+  const liveEchoes = (burst) => burst.echoes.filter((echo) => burst.elapsed - echo.since < ECHO_MS);
+  const echoesOf = (burst) => [...liveEchoes(burst), { streaks: burst.streaks, toDark: burst.toDark, stopped: burst.elapsed, since: burst.elapsed }]
+    .map((echo) => ({ ...echo, since: echo.since - burst.elapsed }));
+
+  function drawBurst(burst, drawStars) {
+    const { ctx, origin, toDark, elapsed } = burst;
     ctx.clearRect(0, 0, burst.cssW, burst.cssH);
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, 0, burst.cssW, burst.cssH);
     ctx.arc(origin.cx, origin.cy, (MOON_R + 1.6) * origin.unit, 0, Math.PI * 2, true);
     ctx.clip('evenodd');
-    const brush = makeBrush(ctx, toDark ? heatAt : dawnAt);
-    for (const leg of streaks) {
-      const t = (elapsed - leg.birth) / leg.life;
-      if (t < 0 || t >= 1) continue;
-      const seen = toDark ? 1 - smoothstep(leg.gone * 0.45, leg.gone, t) : smoothstep(0, 0.35, t) * (1 - smoothstep(0.9, 1, t));
-      brush.add(leg, t, (toDark ? t * 1.75 : 1.1 - t) + leg.shade, leg.alpha * seen, leg.width);
+    for (const echo of liveEchoes(burst)) {
+      const age = elapsed - echo.since, brush = makeBrush(ctx, echo.toDark ? heatAt : dawnAt);
+      drawStreaks(brush, echo, echo.stopped - age, 1 - age / ECHO_MS);
+      brush.paint();
     }
+    const brush = makeBrush(ctx, toDark ? heatAt : dawnAt);
+    drawStreaks(brush, burst, elapsed, 1);
     drawStars(ctx, brush);
     brush.paint();
     ctx.restore();
   }
 
-  root.EclipseFlow = { LOOKS, makeStreaks, makeStars, starLook, starPoint, sendStar, hasArrived, isFlying, drawStar, drawFlyingStar, drawBurst };
+  root.EclipseFlow = { LOOKS, makeStreaks, makeStars, starLook, starForm, sendStar, hasArrived, isFlying, drawStar, drawFlyingStar, drawBurst, echoesOf };
 })(window);

@@ -16,7 +16,7 @@
   const STREAKS = 650;
   const SHADES = 12, FADES = 4;
   const HEAT = ['#FFE98F', '#FFC24A', '#FF8A1C', '#FF4F78', '#A98BEA'];
-  const DAWN = ['#F58B28', '#E9651F', '#EE2D16', '#FF4F78', '#A98BEA'];
+  const DAWN = ['#cb8900', '#c17841', '#c25335', '#c8818e', '#8d6684'];
   const STAR_AREA = 1440 * 900 / 170;
   const SPARKLES = 7;
   const LOOKS = [0.5, 0.7, 0.9, 1.1, 1.3, 1.5].map((size) => ({ size, bright: size > 1, sparkle: false })).concat({ size: 1.5, bright: true, sparkle: true });

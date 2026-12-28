@@ -41,11 +41,11 @@ class WorkspaceTurnService:
         self._workspaces = registry
 
     async def _leased(self, bot_id: str, window, factory, event=None,
-                      skip_busy: bool = False):
+                      skip_busy: bool = False, on_wait=None):
 
         if skip_busy and self._workspaces.busy(bot_id):
             raise ConversationBusy(f"{bot_id} turn lease held")
-        async with self._workspaces.lease(bot_id):
+        async with self._workspaces.lease(bot_id, on_wait=on_wait):
             self._app._bots.require(bot_id)
             if window is not None:
                 window = self._app._webui.window_for(
@@ -153,9 +153,12 @@ class WorkspaceTurnService:
                     model_override=model,
                     diagnostic_sink=diagnostic_sink,
                 )
+            def on_wait() -> None:
+                sink(TurnEvent(type="turn.queued", bot_id=responder))
+
             coro = self._leased(
                 responder, window, executor, event=event,
-                skip_busy=skip_busy)
+                skip_busy=skip_busy, on_wait=on_wait)
             try:
                 detail = app._loop_turns.submit(job, coro)
             except TurnCancelled:

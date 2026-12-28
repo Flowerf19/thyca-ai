@@ -111,7 +111,7 @@ function renderWorkPanel() {
   $('#work-sub').textContent = data ? workSummary(data.open) : '';
   setText($('#work-side-title'), `Việc của ${b.name}`);
   const html = [
-    failed ? `<div class="work-failed" role="status"><p>${data ? 'Chưa tải được danh sách mới. Đây là danh sách lần trước.' : 'Chưa tải được danh sách việc.'}</p><button type="button" class="quiet-button" data-action="retry">${icon('retry')}Thử lại</button></div>` : data ? '' : '<p class="info-copy">Đang tải…</p>',
+    failed ? `<div class="work-failed notice s-error" role="status"><p>${data ? 'Chưa tải được danh sách mới. Đây là danh sách lần trước.' : 'Chưa tải được danh sách việc.'}</p><button type="button" class="quiet-button" data-action="retry">${icon('retry')}Thử lại</button></div>` : data ? '' : '<p class="info-copy">Đang tải…</p>',
     data ? workPart('Đang mở', taskRows(data.open), 'Chưa có việc nào.') : '',
     data ? workPart('Lịch tự chạy', data.schedule ? [workRow(icon('clock'), scheduleText(data.schedule.cron), nextRunText(b, data.schedule))] : [], 'Chưa có lịch.') : '',
     data?.closed.length ? workPart('Xong gần đây', taskRows(data.closed)) : '',

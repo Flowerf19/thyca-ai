@@ -5,6 +5,8 @@ Không ghi nhật ký kỹ thuật (tên code, số test, trạng thái phát h�
 
 ## 0.91.0.dev0 — Development
 
+- Ô chọn danh sách, dòng báo trạng thái và ô mật khẩu (có nút Hiện/Ẩn) trông và hoạt động giống nhau trên mọi trang.
+- Thẻ xin chìa khóa gọn hơn: ô nhập chìa khóa và hai nút chính nằm ngoài, còn nơi dùng, nơi lưu và thời hạn nằm trong mục "Tùy chọn" đóng sẵn với dòng tóm tắt ghi rõ cả ba lựa chọn.
 - Bot đặt ghi chú hôm nay và việc đang mở sau tin nhắn mới nhất của bạn thay vì đầu phiên, giúp tận dụng bộ nhớ đệm của nhà cung cấp và giảm chi phí khi trò chuyện dài.
 - Bot phụ mặc định đọc lại được kết quả chạy lâu hoặc bị cắt của chính nó trong cuộc trò chuyện đó; khi nhờ bot khác việc mất nhiều phút, bot sẽ báo bạn một câu ngắn trước khi chờ.
 - Khi một bot nhờ bot khác làm việc, bot sẽ chờ kết quả tối đa 10 phút và không còn hỏi lại lần nữa vì mất kết quả.
@@ -22,6 +24,11 @@ Không ghi nhật ký kỹ thuật (tên code, số test, trạng thái phát h�
 - Sửa lỗi nhóm mới tạo mà chưa nhắn gì thì biến mất khi bạn tạo nhóm khác.
 - Khung nội dung rộng hơn, và mọi trang rộng bằng nhau.
 - Sửa thứ tự tin nhắn giữa các bot: cũ ở trên, mới ở dưới, giống các tin nhắn khác.
+- Sửa lỗi bot đọc lại được trong nhóm kết quả lệnh của một lượt hỏi riêng bắt đầu từ nhóm đó.
+- Bấm Dừng, hoặc hết giờ chờ, giờ dừng mọi bot đang làm cho câu hỏi đó; câu trả lời muộn không còn hiện vào cuộc trò chuyện đã dừng, và câu hỏi mà bot kia chưa kịp nhận được rút lại.
+- Khi bot đang bận việc khác, trang báo rõ đang bận và chờ tới khi bot bắt đầu đọc tin; khi bot nhờ bot khác mà phải chờ, trang hiện ai đang chờ ai.
+- Sửa lỗi bot đang bận nhận lại cùng một câu hỏi hai lần.
+- Hết 10 phút chờ bot khác, bot hỏi được báo rõ bot kia bận chưa kịp bắt đầu (yêu cầu đã rút lại) hay đã bắt đầu nhưng chưa xong.
 - Các trang, két bảo mật và nút giao diện tối nằm trong menu ở góc phải.
 - Trong nhóm, ai đang nói thì to nhất. Hai bot trao đổi riêng thì quay sang nhìn nhau.
 - Trên điện thoại, trượt ngón tay dọc thanh nhân vật rồi nhấc tay để mở bot ở dưới ngón tay.

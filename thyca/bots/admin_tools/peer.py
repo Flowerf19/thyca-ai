@@ -84,20 +84,30 @@ async def _send_and_deliver(
         parent_span_id=ctx.span_id if ctx is not None else None,
         refs=refs,
     )
+    started = False
+
+    def mark_started() -> None:
+        nonlocal started
+        started = True
+
     try:
         async with asyncio.timeout(REPLY_LIMIT_S) as reply_limit:
-            reply = await deps.runtime.deliver(envelope)
+            reply = await deps.runtime.deliver(envelope, on_start=mark_started)
+    except asyncio.CancelledError:
+        deps.runtime._bus.expunge_envelope(envelope.span_id)
+        raise
     except TimeoutError:
         if not reply_limit.expired():
             raise
-        bus = deps.runtime._bus
-        if envelope.private_chain:
-            bus.expunge_envelope(envelope.span_id)
-        else:
-            bus.take(envelope)
+        deps.runtime._bus.expunge_envelope(envelope.span_id)
+        if started:
+            return (
+                f"{tool_name} failed: {recipient} started on this request but did not finish "
+                f"within {REPLY_LIMIT_S:g} seconds; the request was stopped."
+            )
         return (
-            f"{tool_name} failed: {recipient} gave no answer within "
-            f"{REPLY_LIMIT_S:g} seconds; the request was stopped."
+            f"{tool_name} failed: {recipient} was busy with other work and did not start "
+            f"on this request within {REPLY_LIMIT_S:g} seconds; the request was taken back."
         )
     out: dict = {
         "ok": True,

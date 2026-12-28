@@ -432,7 +432,7 @@ def _stop_spec(deps: AdminDeps) -> ToolSpec:
             deps.bots.require(bot_id)
         except Exception as exc:
             return f"bot_stop failed: {exc}"
-        pending = deps.runtime._bus.drain(bot_id)
+        pending = deps.runtime._bus.drain(bot_id, include_held=True)
         return json.dumps(
             {"ok": True, "bot_id": bot_id, "queued_dropped": len(pending)},
             ensure_ascii=False,

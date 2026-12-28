@@ -59,7 +59,7 @@ const botDrafts = new Map();
 function setStatus(node, text, kind = '') {
   if (!node) return;
   node.hidden = !text;
-  node.className = 'page-status' + (kind ? ' ' + kind : '');
+  node.className = 'page-status notice' + (kind ? ' ' + kind : '');
   node.textContent = text || '';
 }
 
@@ -264,7 +264,7 @@ function syncBotLimitsChrome() {
   const custom = hasCustomBotLimits(readBotLimitInputs());
   if (badge) {
     badge.textContent = custom ? 'Tự cấu hình' : 'Mặc định';
-    badge.dataset.custom = String(custom);
+    badge.classList.toggle('is-ok', custom);
   }
   if (resetBtn) resetBtn.hidden = !custom;
 }
@@ -283,12 +283,12 @@ function botFieldsHtml(modelId, thinking, effective, limitValues, advOpen) {
   }).join('');
   return `
     <label class="field" for="bot-model"><span>Model</span>
-     <select id="bot-model">${list.map(id => `<option value="${escapeHTML(id)}"${id === modelId ? ' selected' : ''}>${escapeHTML(botModelLabel(id) + (!known && id === modelId ? ' (không còn trong danh mục)' : ''))}</option>`).join('')}</select></label>
+     <span class="select-box"><select id="bot-model">${list.map(id => `<option value="${escapeHTML(id)}"${id === modelId ? ' selected' : ''}>${escapeHTML(botModelLabel(id) + (!known && id === modelId ? ' (không còn trong danh mục)' : ''))}</option>`).join('')}</select><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></span></label>
     <label class="field" for="bot-thinking"><span>Mức suy luận</span>
-     <select id="bot-thinking"><option value="">${escapeHTML(botThinkingLabel(modelId, effective))}</option>${choices.map(c => `<option value="${escapeHTML(c)}"${String(thinking) === String(c) ? ' selected' : ''}>${escapeHTML(c)}</option>`).join('')}</select></label>
-   <p class="field-hint" id="bot-model-notice"${known ? ' hidden' : ''}>${known ? '' : 'Model đã lưu không còn trong danh mục — chọn model khác rồi lưu.'}</p>
+     <span class="select-box"><select id="bot-thinking"><option value="">${escapeHTML(botThinkingLabel(modelId, effective))}</option>${choices.map(c => `<option value="${escapeHTML(c)}"${String(thinking) === String(c) ? ' selected' : ''}>${escapeHTML(c)}</option>`).join('')}</select><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></span></label>
+   <p class="status s-error" id="bot-model-notice"${known ? ' hidden' : ''}>${known ? '' : 'Model đã lưu không còn trong danh mục — chọn model khác rồi lưu.'}</p>
    <details class="fold" id="bot-advanced"${advOpen ? ' open' : ''}>
-    <summary>${icon('chevron')}<span class="fold-title">Nâng cao</span><span class="tag" id="bot-limits-badge" data-custom="${custom}">${custom ? 'Tự cấu hình' : 'Mặc định'}</span></summary>
+    <summary>${icon('chevron')}<span class="fold-title">Nâng cao</span><span class="tag${custom ? ' is-ok' : ''}" id="bot-limits-badge">${custom ? 'Tự cấu hình' : 'Mặc định'}</span></summary>
     <div class="fold-body">
      <div class="profile-form" id="bot-limits-fields">${limitsHtml}</div>
      <div class="fold-foot">
@@ -686,7 +686,7 @@ function renderEditCard(file) {
           <article class="markdown-body profile-content" id="edit-preview"></article>
         </div>
       </div>
-      <p class="page-status" id="edit-status" role="status" hidden></p>
+      <p class="page-status notice" id="edit-status" role="status" hidden></p>
       <div class="profile-editor-footer">
         <button class="primary-action" type="submit" id="edit-save">Lưu file</button>
         <button class="quiet-button" type="button" id="edit-cancel">Hủy</button>
@@ -706,7 +706,7 @@ function renderSectionEditorForm(isNew) {
       <span>Nội dung markdown</span>
       <textarea id="section-edit-body" spellcheck="false" placeholder="Ghi ý chính dạng gạch đầu dòng hoặc đoạn ngắn..."></textarea>
     </label>
-    <p class="page-status" id="section-edit-status" role="status" hidden></p>
+    <p class="page-status notice" id="section-edit-status" role="status" hidden></p>
     <div class="profile-editor-footer">
       <button class="primary-action" type="submit" id="section-edit-save">${isNew ? 'Thêm mục' : 'Lưu mục'}</button>
       <button class="quiet-button" type="button" id="section-edit-cancel">Hủy</button>
@@ -927,7 +927,7 @@ function renderBotDossier(b) {
           <h2>${escapeHTML(b.name)}</h2>
           ${b.role ? `<p class="profile-bot-role">${escapeHTML(b.role)}</p>` : ''}
           ${b.description ? `<p class="profile-bot-desc">${escapeHTML(b.description)}</p>` : ''}
-          ${facts.length ? `<ul class="profile-facts">${facts.map(f => `<li class="tag">${escapeHTML(f)}</li>`).join('')}</ul>` : ''}
+          ${facts.length ? `<ul class="profile-facts">${facts.map(f => `<li class="tag on-tint">${escapeHTML(f)}</li>`).join('')}</ul>` : ''}
         </div>
         <form id="bot-settings-form" class="paper-card profile-form" novalidate aria-label="Cấu hình bot">
           <div class="profile-form" id="bot-settings-fields"><p class="page-muted">Đang tải cài đặt bot…</p></div>

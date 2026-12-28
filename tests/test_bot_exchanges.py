@@ -2278,7 +2278,7 @@ def test_concurrent_lease_wait_then_cancel_publishes_nothing(tmp_path: Path) -> 
             _room_with(app, room), room) is True
         assert all("wait me" not in (r.content or "")
                    for r in _room_with(app, room).current.messages)
-        assert bus.pending("helper") == 1, "cancelled private mail stays queued"
+        assert bus.pending("helper") == 0, "a stopped request is taken back"
         assert all("wait me" not in row.get("title", "")
                    for row in app.bot_room_tasks(room, "coder")["tasks"]), \
             "task API stays clean after release too"
@@ -2439,7 +2439,7 @@ def test_concurrent_early_failure_cleans_up_waiters(tmp_path: Path) -> None:
             "no private content may be published after cleanup"
         assert all((r.meta or {}).get("kind") != "result" for r in rows), \
             "no turn ran, so no result rows may exist"
-        assert bus.pending("helper") == 1, "cancelled private mail stays queued"
+        assert bus.pending("helper") == 0, "a stopped request is taken back"
         assert bus.pending("coder") == 1, "member mail stays queued"
         assert all("wait me" not in row.get("title", "")
                    for row in app.bot_room_tasks(room, "coder")["tasks"]), \

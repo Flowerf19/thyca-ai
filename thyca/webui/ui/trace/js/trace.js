@@ -203,7 +203,7 @@
     if (d.trace_id) rows.push(['Trace', `<span class="tl-mono">${escapeHTML(d.trace_id)}</span>`]);
     if (d.work_id) rows.push(['Work', `<span class="tl-mono">${escapeHTML(d.work_id)}</span>`]);
     const err = d.error && (d.error.message || d.error.code)
-      ? `<p class="tl-error-line"><b>Lỗi${d.error.code ? ' · ' + escapeHTML(d.error.code) : ''}</b>${escapeHTML(d.error.message || '')}</p>`
+      ? `<p class="tl-error-line notice s-error"><b>Lỗi${d.error.code ? ' · ' + escapeHTML(d.error.code) : ''}</b>${escapeHTML(d.error.message || '')}</p>`
       : '';
     return `<article class="paper-card">
       <p class="tl-detail-line">Lượt #${d.turn_index} ${statusChip(d.status)}</p>

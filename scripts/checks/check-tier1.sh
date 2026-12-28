@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
 RUFF_VERSION="0.17.8"
-echo "[tier1] 1/6 ruff check"
+echo "[tier1] 1/7 ruff check"
 if command -v ruff >/dev/null 2>&1; then
     ruff check .
 elif command -v uvx >/dev/null 2>&1; then
@@ -17,7 +17,7 @@ else
     exit 1
 fi
 
-echo "[tier1] 2/6 JS syntax check"
+echo "[tier1] 2/7 JS syntax check"
 if command -v node >/dev/null 2>&1; then
     while IFS= read -r jsfile; do
         node --check "$jsfile"
@@ -27,7 +27,10 @@ else
     exit 1
 fi
 
-echo "[tier1] 3/6 architectural boundaries & version sync"
+echo "[tier1] 3/7 ui parts, corners and field wrappers"
+bash "$ROOT/scripts/checks/check-ui-parts.sh"
+
+echo "[tier1] 4/7 architectural boundaries & version sync"
 python3 - <<'PY'
 import ast
 import re
@@ -207,13 +210,13 @@ if errors:
     sys.exit(1)
 PY
 
-echo "[tier1] 4/6 test integrity guard"
+echo "[tier1] 5/7 test integrity guard"
 bash "$ROOT/scripts/checks/check-no-weakened-tests.sh"
 
-echo "[tier1] 5/6 comment ban guard"
+echo "[tier1] 6/7 comment ban guard"
 bash "$ROOT/scripts/checks/check-comment-ban.sh"
 
-echo "[tier1] 6/6 git diff --check"
+echo "[tier1] 7/7 git diff --check"
 git diff --check
 
 echo "[tier1] ALL CHECKS PASSED"

@@ -3,7 +3,7 @@
 body[data-active-page="chat"] .app{grid-template-columns:minmax(0,1fr) min(max(var(--sheet-w),56%),100% - 520px) minmax(0,1fr)}
 body[data-active-page="chat"] .sky{grid-column:1/-1}
 body[data-active-page="chat"] .sheet{grid-column:2;width:100%}
-body[data-active-page="chat"] .side{display:grid;grid-template-rows:auto minmax(0,1fr);align-self:start;width:min(400px,100% - 28px);max-height:calc(100% - 14px);border-radius:22px;background:color-mix(in oklab,var(--sheet) 62%,var(--sky));transition:background-color var(--change)}
+body[data-active-page="chat"] .side{display:grid;grid-template-rows:auto minmax(0,1fr);align-self:start;width:min(400px,100% - 28px);max-height:calc(100% - 14px);border-radius:var(--r-xl);background:color-mix(in oklab,var(--sheet) 62%,var(--sky));transition:background-color var(--change)}
 #group-side{grid-area:2/1;justify-self:end;margin-right:14px}
 #work-side{grid-area:2/3;margin-left:14px}
 body[data-active-page="chat"] #work-open{display:none}
@@ -25,7 +25,7 @@ button.side-title:hover{text-decoration:underline;text-underline-offset:4px}
 .side-dot{width:10px;height:10px;margin:7px 5px 0;border-radius:50%;background:var(--fill)}
 .side-body.group-chips{display:grid;align-content:start;gap:4px;padding-inline:8px}
 .group-chips>.info-copy{padding:0 10px}
-.group-chip{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:5px 10px;padding:9px 10px 8px;border-radius:15px;text-align:left}
+.group-chip{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:5px 10px;padding:9px 10px 8px;border-radius:var(--r-md);text-align:left}
 .group-chip>span:first-child{grid-column:1/-1;color:var(--name);font-size:var(--fs-sm);font-weight:600;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .group-chip>small{color:var(--muted);font-size:var(--fs-xs);line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .group-row{position:relative}

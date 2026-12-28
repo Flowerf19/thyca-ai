@@ -20,6 +20,7 @@ from thyca.tools.gateway.execution import (
     Execution,
     bind_execution,
     cap_reply,
+    current_private_span,
     parse_limit,
     parse_offset,
     parse_wait,
@@ -40,6 +41,7 @@ if TYPE_CHECKING:
 
 _SOFT_TIMEOUT_S = 60
 _SETTLE_GRACE_S = 5.0
+_STOP_GRACE_S = 2.0
 _RETAIN_CAP = 200
 
 
@@ -191,6 +193,7 @@ class ToolGateway:
         execution = Execution(
             self._ids.next(), spec.name, TASK,
             owner=current_bot_id(), conversation_id=current_chat_conversation(),
+            private_span=current_private_span(),
         )
         execution.scrub_map = secret_map
         self._executions[execution.id] = execution
@@ -213,7 +216,8 @@ class ToolGateway:
         """Run the handler with a soft timeout: past it, the handler keeps
         running as a tracked execution and a synthetic result goes back now.
         The call's resource lock (if any) is released as soon as this returns,
-        so same-key calls may overlap the tail of a tracked execution."""
+        so same-key calls may overlap the tail of a tracked execution.
+        A handler without a soft timeout is stopped together with its caller."""
         token = bind_execution(execution)
         try:
             task = asyncio.create_task(spec.handler(resolved_args))
@@ -247,7 +251,12 @@ class ToolGateway:
                         exec_ref=execution.id,
                     )
             else:
-                await entry.done.wait()
+                try:
+                    await entry.done.wait()
+                except asyncio.CancelledError:
+                    task.cancel()
+                    await asyncio.wait({task}, timeout=_STOP_GRACE_S)
+                    raise
             raw = task.result()
             if isinstance(raw, Detached):
                 return self._retain_detached(call, execution, raw)
@@ -336,21 +345,17 @@ class ToolGateway:
             self._background.drop(execution.proc.id)
 
     def _lookup(self, id: str) -> Execution:
-        # SECURITY: a child bot reads or kills only its own executions from this conversation.
+        # SECURITY: a child bot reads or kills only its own executions of this conversation and private span.
         execution = self._executions.get(id)
         caller = current_bot_id()
         if caller is not None and caller != "thyca":
-            conversation = current_chat_conversation()
+            here = (caller, current_chat_conversation(), current_private_span())
             own = sorted(
                 eid
                 for eid, item in self._executions.items()
-                if item.owner == caller and item.conversation_id == conversation
+                if (item.owner, item.conversation_id, item.private_span) == here
             )
-            if (
-                execution is None
-                or execution.owner != caller
-                or execution.conversation_id != conversation
-            ):
+            if id not in own:
                 raise unknown_id("execution", id, own)
             return execution
         if execution is None:

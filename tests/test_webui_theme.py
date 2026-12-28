@@ -230,10 +230,10 @@ def test_inline_fields_share_one_surface_and_focus() -> None:
     """Search/scope inputs share one surface and one focus treatment, visible in
     high-contrast mode as well — the memories toolbar's #memory-search is an
     .inline-field."""
-    base = BASE_CSS.read_text(encoding="utf-8")
-    field = _block(base, ".field input,.field select,.field textarea,.inline-field")
+    sheet = (UI / "share" / "ui" / "field.css").read_text(encoding="utf-8")
+    field = _block(sheet, ".field input,.field select,.field textarea,.inline-field")
     assert "background:var(--raised)" in field and "border:1.5px solid var(--edge)" in field
-    focus = _block(base, ".field :is(input,select,textarea):focus,.inline-field:focus")
+    focus = _block(sheet, ".field :is(input,select,textarea):focus,.inline-field:focus")
     assert "outline:2px solid transparent" in focus
     assert "border-color:var(--name)" in focus and "var(--focus-ring)" in focus
     for sheet in sorted(UI.rglob("*.css")):

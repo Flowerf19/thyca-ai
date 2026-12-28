@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 from seeded_config import seeded_config
 
+from thyca.agents.events import TurnEvent
 from thyca.app.chat_app import ChatApp, InvalidTurnText
 from thyca.app.loop_turns import TurnCancelled
 from thyca.app.webui_channel import WebUIChannelAdapter
@@ -319,7 +320,8 @@ def test_queued_turn_cancel_writes_nothing(tmp_path: Path) -> None:
         while not queue.empty():
             items.append(queue.get())
         terminal = [item for item in items if item is not TurnHub.SENTINEL]
-        assert terminal == [("cancelled", None)]
+        waiting = TurnEvent(type="turn.queued", bot_id="coder")
+        assert terminal in ([("cancelled", None)], [waiting, ("cancelled", None)])
         assert all("grp-cancel" not in str(m.get("content"))
                    for m in app.get_payload(group)["messages"])
         llm.gate.set()

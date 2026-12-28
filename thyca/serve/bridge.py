@@ -71,7 +71,7 @@ def bridge_worker(
 
     The sentinel lands in ``finally`` so the handler cannot hang even if
     completion enqueue/serialization fails. The first queued item before
-    ``turn.accepted`` (or the sentinel) is a pre-accept error.
+    ``turn.accepted`` or ``turn.queued`` (or the sentinel) is a pre-accept error.
     """
     from thyca.app.chat_app import TurnCancelled  # noqa: PLC0415 -- reason: serve/ lazy app import boundary
 
@@ -139,6 +139,7 @@ def pump_stream(
 ) -> None:
     """Write NDJSON from *items* until a sentinel, or HTTP JSON on pre-accept.
 
+    A leading ``turn.accepted`` or ``turn.queued`` opens the NDJSON stream.
     ``handler`` is the BaseHTTPRequestHandler — accessed only through its
     ``_stream_headers`` / ``_json`` / ``wfile`` surface, so this module never
     imports routes.
@@ -146,11 +147,11 @@ def pump_stream(
     try:
         first = items.get()
         if isinstance(first, TurnEvent):
-            if first.type == "turn.accepted":
+            if first.type in ("turn.accepted", "turn.queued"):
                 handler._stream_headers()
                 write_line(handler.wfile, first.to_dict())
             else:
-                _log_turn_failure(app, conversation_id, model, RuntimeError("no turn.accepted"))
+                _log_turn_failure(app, conversation_id, model, RuntimeError("no turn.accepted or turn.queued"))
                 handler._json(503, {"error": "chat unavailable"})
                 return
         elif _stream_end(first):

@@ -1,0 +1,4 @@
+.notice{margin:0;padding:11px 16px;border-radius:var(--r-md);background:var(--chip);font-size:var(--fs-sm);line-height:1.5;overflow-wrap:anywhere}
+.notice.s-ok{background:var(--ok-bg);color:var(--ok-ink)}
+.notice.s-warn{background:var(--warn-bg);color:var(--warn-ink)}
+.notice.s-error{background:var(--danger-bg);color:var(--danger-ink)}

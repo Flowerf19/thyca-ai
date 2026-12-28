@@ -144,7 +144,7 @@
         notice = document.createElement('aside'); notice.dataset.setupNotice = 'true';
         notice.setAttribute('role', 'status'); notice.setAttribute('aria-live', 'polite'); host.prepend(notice);
       }
-      notice.className = 'setup-notice setup-notice-checking'; notice.textContent = 'Kiểm tra cấu hình model…';
+      notice.className = 'setup-notice notice'; notice.textContent = 'Kiểm tra cấu hình model…';
       return;
     }
     host.querySelectorAll(':scope > [data-setup-notice]').forEach(notice => notice.remove());
@@ -156,7 +156,7 @@
       notice.setAttribute('role', 'status'); notice.setAttribute('aria-live', 'polite');
       view.prepend(notice);
     }
-    notice.className = `setup-notice setup-notice-${setupState}`;
+    notice.className = setupState === 'error' ? 'setup-notice notice s-error' : 'setup-notice notice';
     notice.replaceChildren();
     if (setupState === 'checking') {
       notice.textContent = 'Kiểm tra cấu hình model…';
@@ -211,7 +211,7 @@
       const input = document.querySelector('#vault-passphrase');
       if (input) input.value = '';
       const errEl = document.querySelector('#vault-unlock-error');
-      if (errEl) { errEl.hidden = true; errEl.textContent = ''; }
+      showStatus(errEl, '', 'error');
       syncGateMascot('idle');
       return;
     }
@@ -247,15 +247,7 @@
         if (!passInput.value && passInput.type === 'password') syncGateMascot('idle');
       });
     }
-    if (toggleBtn && passInput) {
-      toggleBtn.addEventListener('click', () => {
-        const show = passInput.type === 'password';
-        passInput.type = show ? 'text' : 'password';
-        toggleBtn.textContent = show ? 'Ẩn' : 'Hiện';
-        toggleBtn.setAttribute('aria-pressed', String(show));
-        updateMascotForInput();
-      });
-    }
+    bindSecretToggle(passInput, toggleBtn, { resetOnBlur: false, onToggle: updateMascotForInput });
     const unlockForm = document.querySelector('#vault-unlock-form');
     if (unlockForm) {
       unlockForm.addEventListener('submit', async event => {
@@ -267,7 +259,7 @@
         const passphrase = input ? input.value : '';
         if (input) input.value = '';
         if (!passphrase) {
-          if (errEl) { errEl.textContent = 'Vui lòng nhập mật khẩu két.'; errEl.hidden = false; }
+          showStatus(errEl, 'Vui lòng nhập mật khẩu két.', 'error');
           syncGateMascot('confused');
           triggerGateShake();
           input?.focus();
@@ -275,18 +267,14 @@
         }
         if (submit) submit.disabled = true;
         if (submitLabel) submitLabel.textContent = 'Đang mở khóa…';
-        if (errEl) { errEl.hidden = true; errEl.textContent = ''; }
+        showStatus(errEl, '', 'error');
         try {
           lastVaultStatus = await postJson('/api/vault/unlock', { passphrase });
-          if (passInput) passInput.type = 'password';
-          if (toggleBtn) { toggleBtn.textContent = 'Hiện'; toggleBtn.setAttribute('aria-pressed', 'false'); }
+          hideSecret(passInput);
           renderVaultGate(lastVaultStatus);
           window.dispatchEvent(new Event('thyca:vault-changed'));
         } catch (err) {
-          if (errEl) {
-            errEl.textContent = err?.status === 401 ? 'Mật khẩu chưa đúng.' : (err?.message || 'Không mở khóa được két.');
-            errEl.hidden = false;
-          }
+          showStatus(errEl, err?.status === 401 ? 'Mật khẩu chưa đúng.' : (err?.message || 'Không mở khóa được két.'), 'error');
           syncGateMascot('confused');
           triggerGateShake();
           input?.focus();
@@ -303,9 +291,9 @@
         const inp = document.querySelector(inputSel);
         const errEl = document.querySelector(errSel);
         const confirm = inp ? inp.value.trim() : '';
-        if (errEl) { errEl.hidden = true; errEl.textContent = ''; }
+        showStatus(errEl, '', 'error');
         if (confirm !== 'RESET_VAULT') {
-          if (errEl) { errEl.textContent = 'Cần gõ chính xác RESET_VAULT để xác nhận.'; errEl.hidden = false; }
+          showStatus(errEl, 'Cần gõ chính xác RESET_VAULT để xác nhận.', 'error');
           return;
         }
         btn.disabled = true;
@@ -315,13 +303,16 @@
           if (dialogEl?.open) dialogEl.close();
           window.dispatchEvent(new Event('thyca:vault-changed'));
         } catch (err) {
-          if (errEl) { errEl.textContent = err?.message || 'Không đặt lại được két.'; errEl.hidden = false; }
+          showStatus(errEl, err?.message || 'Không đặt lại được két.', 'error');
         } finally {
           btn.disabled = false;
         }
       });
     };
     const vaultDialog = document.querySelector('#vault-dialog');
+    vaultDialog?.addEventListener('close', () => {
+      for (const id of ['#vault-cur-pass', '#vault-new-pass', '#vault-confirm-pass']) hideSecret(document.querySelector(id));
+    });
     wireReset('#vault-gate-reset-input', '#vault-gate-reset-btn', '#vault-gate-reset-error', null);
     wireReset('#vault-dialog-reset-input', '#vault-dialog-reset-btn', '#vault-dialog-reset-error', vaultDialog);
     const openBtn = document.querySelector('#vault-open-btn');
@@ -358,9 +349,9 @@
         try {
           lastVaultStatus = await postJson('/api/vault/settings', { auto_lock_s: val });
           syncVaultDialog(lastVaultStatus);
-          if (out) { out.textContent = 'Đã lưu cài đặt tự động khóa.'; out.className = 'vault-feedback'; out.hidden = false; }
+          showStatus(out, 'Đã lưu cài đặt tự động khóa.', 'ok');
         } catch (err) {
-          if (out) { out.textContent = err?.message || 'Lưu thất bại.'; out.className = 'vault-feedback is-error'; out.hidden = false; }
+          showStatus(out, err?.message || 'Lưu thất bại.', 'error');
         } finally {
           autoLockSave.disabled = false;
         }
@@ -381,12 +372,13 @@
         if (curEl) curEl.value = '';
         if (newEl) newEl.value = '';
         if (confEl) confEl.value = '';
+        hideSecret(curEl); hideSecret(newEl); hideSecret(confEl);
         if (!cur || !next) {
-          if (out) { out.textContent = 'Vui lòng nhập đầy đủ mật khẩu.'; out.className = 'vault-feedback is-error'; out.hidden = false; }
+          showStatus(out, 'Vui lòng nhập đầy đủ mật khẩu.', 'error');
           return;
         }
         if (next !== conf) {
-          if (out) { out.textContent = 'Mật khẩu mới nhập lại không khớp.'; out.className = 'vault-feedback is-error'; out.hidden = false; }
+          showStatus(out, 'Mật khẩu mới nhập lại không khớp.', 'error');
           return;
         }
         if (btn) btn.disabled = true;
@@ -394,9 +386,9 @@
           lastVaultStatus = await postJson('/api/vault/passphrase', { current_passphrase: cur, new_passphrase: next });
           syncVaultDialog(lastVaultStatus);
           setNavigationLock();
-          if (out) { out.textContent = 'Đã đổi mật khẩu két.'; out.className = 'vault-feedback'; out.hidden = false; }
+          showStatus(out, 'Đã đổi mật khẩu két.', 'ok');
         } catch (err) {
-          if (out) { out.textContent = err?.status === 401 ? 'Mật khẩu hiện tại chưa đúng.' : (err?.message || 'Đổi mật khẩu thất bại.'); out.className = 'vault-feedback is-error'; out.hidden = false; }
+          showStatus(out, err?.status === 401 ? 'Mật khẩu hiện tại chưa đúng.' : (err?.message || 'Đổi mật khẩu thất bại.'), 'error');
         } finally {
           if (btn) btn.disabled = false;
         }
@@ -445,7 +437,7 @@
   }
   function showError(view, error, retry) {
     let note = view.querySelector('.spa-error');
-    if (!note) { note = document.createElement('div'); note.className = 'spa-error'; note.setAttribute('role', 'alert'); view.append(note); }
+    if (!note) { note = document.createElement('div'); note.className = 'spa-error notice s-error'; note.setAttribute('role', 'alert'); view.append(note); }
     note.replaceChildren(document.createTextNode(`Không thể mở màn hình: ${error?.message || error} `));
     const button = document.createElement('button'); button.type = 'button'; button.textContent = 'Thử lại';
     button.addEventListener('click', retry, { once: true }); note.append(button);

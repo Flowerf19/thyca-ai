@@ -10,7 +10,9 @@
 <style>
 html, body { height: auto; min-height: 100%; overflow-x: hidden; overflow-y: auto; }
 html { background: var(--sky); }
-body { min-height: 100dvh; }
+body { min-height: 100dvh; background: transparent; }
+html[data-theme="dark"] :is(.demo-controls, .mock-chat, .large-card) { background: color-mix(in srgb, var(--sheet) 74%, transparent); }
+html[data-theme="dark"] .mock-sky { background: color-mix(in srgb, var(--sky) 45%, transparent); }
 .demo-wrap { max-width: 1320px; margin: 0 auto; padding: 20px clamp(14px, 2.4vw, 32px) 28px; }
 .demo-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 20px; margin-bottom: 14px; }
 .demo-head p { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
@@ -92,7 +94,7 @@ body { min-height: 100dvh; }
 <main class="demo-wrap">
   <header class="demo-head">
     <h1>Công tắc nhật thực</h1>
-    <p>Nguyên mẫu chuyển sáng / tối bằng Mặt Trăng che Mặt Trời — bấm giữa chừng để đổi chiều.</p>
+    <p>Nguyên mẫu chuyển sáng / tối bằng Mặt Trăng che Mặt Trời, tia nắng bay ra thành sao — bấm giữa chừng để đổi chiều.</p>
   </header>
 
   <section class="demo-controls" aria-label="Điều khiển nguyên mẫu">
@@ -216,6 +218,7 @@ body { min-height: 100dvh; }
     picker.appendChild(btn);
   });
 
+  reduceBox.addEventListener('change', controller.refreshMotion);
   controller.refreshTheme();
 })();
 </script>

@@ -6,6 +6,8 @@
 <title>Công tắc nhật thực — nguyên mẫu thyca</title>
 <link rel="stylesheet" href="../../../thyca/webui/ui/share/fonts.css">
 <link rel="stylesheet" href="../../../thyca/webui/ui/share/base.css">
+<link rel="stylesheet" href="../../../thyca/webui/ui/share/ui/button.css">
+<link rel="stylesheet" href="../../../thyca/webui/ui/share/ui/field.css">
 <link rel="stylesheet" href="eclipse.css">
 <style>
 html, body { height: auto; min-height: 100%; overflow-x: hidden; overflow-y: auto; }
@@ -50,6 +52,7 @@ html[data-theme="dark"] .mock-sky { background: color-mix(in srgb, var(--sky) 45
 .demo-menu-row > span { font-size: var(--fs-sm); font-weight: 600; }
 .mock-composer { display: flex; align-items: center; gap: 10px; margin: 0 18px 18px; padding: 8px 8px 8px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--raised); }
 .mock-composer input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); outline: none; }
+.mock-composer:focus-within { border-color: var(--name); box-shadow: 0 0 0 3px var(--focus-ring); }
 .mock-composer input::placeholder { color: var(--muted); }
 .large-card { display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 8px; padding: 20px 20px 24px; border: 1px solid var(--line); border-radius: 26px; background: var(--sheet); box-shadow: var(--shadow); text-align: center; }
 .large-card h2 { color: var(--ink); }
@@ -173,6 +176,10 @@ html[data-theme="dark"] .mock-sky { background: color-mix(in srgb, var(--sky) 45
 <script src="../../../thyca/webui/ui/share/avatars/planets/features.js"></script>
 <script src="../../../thyca/webui/ui/share/avatars/planets/planets.js"></script>
 <script src="../../../thyca/webui/ui/share/avatars/planets/expressions.js"></script>
+<script src="eclipse-math.js"></script>
+<script src="eclipse-art.js"></script>
+<script src="eclipse-flow.js"></script>
+<script src="eclipse-page.js"></script>
 <script src="eclipse.js"></script>
 <script>
 (function () {

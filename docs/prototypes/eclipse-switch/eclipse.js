@@ -13,11 +13,13 @@
   const TAIL_MS = 40;
   const TAIL_PX = 46;
   const TURN = -2.3;
-  const STREAKS = 1500;
+  const STREAKS = 650;
+  const SHADES = 12, FADES = 4;
   const HEAT = ['#FFE98F', '#FFC24A', '#FF8A1C', '#FF4F78', '#A98BEA'];
   const DAWN = ['#F58B28', '#E9651F', '#EE2D16', '#FF4F78', '#A98BEA'];
   const STAR_AREA = 1440 * 900 / 170;
   const SPARKLES = 7;
+  const LOOKS = [0.5, 0.7, 0.9, 1.1, 1.3, 1.5].map((size) => ({ size, bright: size > 1, sparkle: false })).concat({ size: 1.5, bright: true, sparkle: true });
   const ROLES = ['sky', 'sheet', 'raised', 'bubble', 'chip', 'line', 'ink', 'muted', 'name', 'edge', 'fill', 'press', 'label'];
   const BODY_R = 56;
   const FIT = { small: { bold: 1.7, spread: 1.35, drop: 5, plain: true }, large: { bold: 1.25, spread: 1.1, drop: 1 } };
@@ -183,29 +185,35 @@
     });
   }
 
-  function drawStreak(ctx, leg, t, rgb, alpha, width) {
-    if (alpha < 0.015) return;
-    const [x, y] = flowPoint(leg, t);
-    let [tx, ty] = flowPoint(leg, Math.max(0, t - TAIL_MS / leg.life));
-    const length = Math.hypot(x - tx, y - ty), cut = length > TAIL_PX ? TAIL_PX / length : 1;
-    tx = x + (tx - x) * cut;
-    ty = y + (ty - y) * cut;
-    const mx = (x + tx) / 2, my = (y + ty) / 2, ink = rgb.join(',');
-    ctx.lineWidth = width * 0.7;
-    ctx.strokeStyle = `rgba(${ink},${(alpha * 0.45).toFixed(3)})`;
-    ctx.beginPath();
-    ctx.moveTo(tx, ty);
-    ctx.lineTo(mx, my);
-    ctx.stroke();
-    ctx.lineWidth = width;
-    ctx.strokeStyle = `rgba(${ink},${alpha.toFixed(3)})`;
-    ctx.beginPath();
-    ctx.moveTo(mx, my);
-    ctx.lineTo(x, y);
-    ctx.stroke();
+  function makeBrush(ctx, inkAt) {
+    const paths = new Map();
+    return {
+      add(leg, t, heat, alpha, width) {
+        const fade = Math.ceil(clamp(alpha, 0, 1) * FADES - 0.25);
+        if (fade < 1) return;
+        const [x, y] = flowPoint(leg, t), [tx, ty] = flowPoint(leg, Math.max(0, t - TAIL_MS / leg.life));
+        const length = Math.hypot(x - tx, y - ty), cut = length > TAIL_PX ? TAIL_PX / length : 1;
+        const bold = width > 1.5 ? 1 : 0, key = (Math.round(clamp(heat, 0, 1) * SHADES) * (FADES + 1) + fade) * 2 + bold;
+        if (!paths.has(key)) paths.set(key, []);
+        paths.get(key).push(x, y, x + (tx - x) * cut, y + (ty - y) * cut);
+      },
+      paint() {
+        for (const [key, points] of paths) {
+          const mixed = key >> 1;
+          ctx.strokeStyle = `rgba(${inkAt(Math.floor(mixed / (FADES + 1)) / SHADES).join(',')},${mixed % (FADES + 1) / FADES})`;
+          ctx.lineWidth = key % 2 ? 2 : 1.3;
+          ctx.beginPath();
+          for (let i = 0; i < points.length; i += 4) {
+            ctx.moveTo(points[i], points[i + 1]);
+            ctx.lineTo(points[i + 2], points[i + 3]);
+          }
+          ctx.stroke();
+        }
+      },
+    };
   }
 
-  function makeStars(width, height) {
+  function makeStars(width, height, looks) {
     const count = clamp(Math.round(width * height / STAR_AREA), 60, 420);
     const cols = Math.max(1, Math.round(Math.sqrt(count * width / height)));
     const rows = Math.ceil(count / cols);
@@ -214,17 +222,15 @@
       return {
         fx: (i % cols + 0.08 + Math.random() * 0.84) / cols,
         fy: (Math.floor(i / cols) + 0.08 + Math.random() * 0.84) / rows,
-        size: bright ? 1.1 + Math.random() * 0.4 : 0.5 + Math.random() * 0.4,
+        look: looks[Math.floor(Math.random() * 3) + (bright ? 3 : 0)],
         alpha: bright ? 0.85 + Math.random() * 0.15 : 0.35 + Math.random() * 0.35,
         width: 1.5 + Math.random() * 1.1,
-        bright,
-        sparkle: false,
         leg: null,
       };
     });
     const slice = list.length / SPARKLES;
     for (let i = 0; i < SPARKLES; i++) {
-      Object.assign(list[Math.floor((i + Math.random()) * slice)], { size: 1.5, alpha: 1, bright: true, sparkle: true });
+      Object.assign(list[Math.floor((i + Math.random()) * slice)], { look: looks[6], alpha: 1 });
     }
     return list;
   }
@@ -258,20 +264,19 @@
   const landing = (star, clock) => (star.leg && star.leg.toDark ? clamp((clock - star.leg.birth - star.leg.life) / HANDOFF_MS, 0, 1) : 0);
   const isFlying = (star, clock) => Boolean(star.leg) && (star.leg.toDark ? landing(star, clock) < 1 : clock < star.leg.birth + star.leg.life);
 
-  function drawStar(ctx, x, y, star, rgb, alpha) {
-    if (alpha < 0.01) return;
-    const paint = (a) => `rgba(${rgb.join(',')},${a.toFixed(3)})`;
+  function paintStar(ctx, x, y, star, rgb) {
+    const paint = (a) => `rgba(${rgb.join(',')},${a})`;
     if (star.bright) {
       const reach = star.size * (star.sparkle ? 6 : 4.5);
       const glow = ctx.createRadialGradient(x, y, 0, x, y, reach);
-      glow.addColorStop(0, paint(alpha * 0.4));
+      glow.addColorStop(0, paint(0.4));
       glow.addColorStop(1, paint(0));
       ctx.fillStyle = glow;
       ctx.beginPath();
       ctx.arc(x, y, reach, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.fillStyle = paint(alpha);
+    ctx.fillStyle = paint(1);
     ctx.beginPath();
     ctx.arc(x, y, star.size, 0, Math.PI * 2);
     ctx.fill();
@@ -286,36 +291,51 @@
     }
   }
 
-  function drawFlyingStar(ctx, star, clock, night) {
+  function starLook(star, rgb) {
+    const half = Math.ceil(star.size * (star.sparkle ? 6 : 4.5)) + 1, canvas = root.document.createElement('canvas');
+    canvas.width = canvas.height = half * 4;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(2, 2);
+    paintStar(ctx, half, half, star, rgb);
+    return { ...star, canvas, half };
+  }
+
+  function drawStar(ctx, x, y, star, alpha) {
+    if (alpha < 0.02) return;
+    const { canvas, half } = star.look;
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(canvas, x - half, y - half, half * 2, half * 2);
+    ctx.globalAlpha = 1;
+  }
+
+  function drawFlyingStar(ctx, brush, star, clock) {
     const { leg } = star;
     if (!isFlying(star, clock) || (leg.fresh && clock < leg.birth)) return;
     const t = clamp((clock - leg.birth) / leg.life, 0, 1), [x, y] = flowPoint(leg, t);
     const rest = leg.toDark ? smoothstep(0.62, 0.95, t) : 1 - smoothstep(0, 0.35, t);
     const swallowed = leg.toDark ? 0 : smoothstep(0.93, 1, t);
     const alpha = lerp(0.95, star.alpha, rest) * (1 - swallowed) * (1 - landing(star, clock));
-    drawStar(ctx, x, y, star, night, alpha * rest);
-    drawStreak(ctx, leg, t, leg.toDark ? heatAt(t * 1.6) : dawnAt(1.1 - t), alpha * (1 - rest), lerp(star.width, star.size * 2, rest));
+    drawStar(ctx, x, y, star, alpha * rest);
+    brush.add(leg, t, leg.toDark ? t * 1.6 : 1.1 - t, alpha * (1 - rest), star.width);
   }
 
   function drawBurst(burst, elapsed, drawStars) {
-    const { ctx, dpr, origin, toDark, streaks } = burst;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const { ctx, origin, toDark, streaks } = burst;
     ctx.clearRect(0, 0, burst.cssW, burst.cssH);
-    ctx.lineCap = 'round';
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, 0, burst.cssW, burst.cssH);
     ctx.arc(origin.cx, origin.cy, (MOON_R + 1.6) * origin.unit, 0, Math.PI * 2, true);
     ctx.clip('evenodd');
-    ctx.globalCompositeOperation = toDark ? 'lighter' : 'source-over';
+    const brush = makeBrush(ctx, toDark ? heatAt : dawnAt);
     for (const leg of streaks) {
       const t = (elapsed - leg.birth) / leg.life;
       if (t < 0 || t >= 1) continue;
       const seen = toDark ? 1 - smoothstep(leg.gone * 0.45, leg.gone, t) : smoothstep(0, 0.35, t) * (1 - smoothstep(0.9, 1, t));
-      drawStreak(ctx, leg, t, toDark ? heatAt(t * 1.75 + leg.shade) : dawnAt(1.1 - t + leg.shade), leg.alpha * seen, leg.width);
+      brush.add(leg, t, (toDark ? t * 1.75 : 1.1 - t) + leg.shade, leg.alpha * seen, leg.width);
     }
-    ctx.globalCompositeOperation = 'source-over';
-    drawStars(ctx);
+    drawStars(ctx, brush);
+    brush.paint();
     ctx.restore();
   }
 
@@ -337,6 +357,7 @@
     let starClock = 0;
     let sky = null;
     const night = hexRgb(root.getComputedStyle(root.document.documentElement).getPropertyValue('--night-star').trim());
+    const looks = LOOKS.map((look) => starLook(look, night));
     let currentColor = typeof options.color === 'string' ? options.color : (options.color ? options.color() : '#cb8900');
 
     const instances = buttons.map((button, i) => {
@@ -364,11 +385,9 @@
       for (const role of ROLES) root.document.documentElement.style.setProperty(`--${role}`, theme[role]);
     }
 
-    function sizeCanvas(canvas) {
-      const dpr = Math.min(2, root.devicePixelRatio || 1);
+    function sizeCanvas(canvas, dpr) {
       canvas.width = Math.round(root.innerWidth * dpr);
       canvas.height = Math.round(root.innerHeight * dpr);
-      return dpr;
     }
 
     function removeSky() {
@@ -383,14 +402,19 @@
       layer.setAttribute('aria-hidden', 'true');
       layer.appendChild(canvas);
       root.document.body.appendChild(layer);
-      sky = { layer, ctx: canvas.getContext('2d'), dpr: sizeCanvas(canvas) };
+      const ctx = canvas.getContext('2d'), dpr = Math.min(2, root.devicePixelRatio || 1);
+      sizeCanvas(canvas, dpr);
+      ctx.scale(dpr, dpr);
+      sky = { layer, ctx, drawn: new Set() };
     }
 
     function drawSky() {
-      const { ctx, dpr } = sky, width = root.innerWidth, height = root.innerHeight;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, width, height);
-      for (const star of stars) drawStar(ctx, star.fx * width, star.fy * height, star, night, star.alpha * landing(star, starClock));
+      const width = root.innerWidth, height = root.innerHeight;
+      for (const star of stars) {
+        if (sky.drawn.has(star) || starClock < star.leg.birth + star.leg.life) continue;
+        sky.drawn.add(star);
+        drawStar(sky.ctx, star.fx * width, star.fy * height, star, star.alpha);
+      }
     }
 
     function restSky() {
@@ -399,12 +423,12 @@
         removeSky();
         return;
       }
-      if (!stars.length) stars = makeStars(root.innerWidth, root.innerHeight);
+      if (!stars.length) stars = makeStars(root.innerWidth, root.innerHeight, looks);
       for (const star of stars) star.leg = { toDark: true, birth: -Infinity, life: 0 };
       openSky();
       drawSky();
       if (isReduced()) return;
-      for (const star of stars.filter((one) => one.sparkle)) {
+      for (const star of stars.filter((one) => one.look.sparkle)) {
         const glint = root.document.createElement('i');
         glint.className = 'eclipse-glint';
         glint.style.cssText = `left:${(star.fx * 100).toFixed(3)}%;top:${(star.fy * 100).toFixed(3)}%;animation-duration:${(3.2 + Math.random() * 3.6).toFixed(2)}s;animation-delay:${(Math.random() * 3).toFixed(2)}s`;
@@ -419,7 +443,7 @@
 
     function sendStars(origin, toDark) {
       const width = root.innerWidth, height = root.innerHeight;
-      if (toDark && !stars.some((star) => starPoint(star, starClock))) stars = makeStars(width, height);
+      if (toDark && !stars.some((star) => starPoint(star, starClock))) stars = makeStars(width, height, looks);
       const lead = 1 - progress;
       for (const star of stars) sendStar(star, origin, toDark, starClock, lead, width, height);
       if (toDark) openSky(); else removeSky();
@@ -472,12 +496,14 @@
         snapReduced();
         return;
       }
-      slideElapsed += dt;
-      const rawT = slideDur > 0 ? clamp(slideElapsed / slideDur, 0, 1) : 1;
-      const eased = targetP === 0 ? Math.pow(rawT, 1.75) : easeInOutSine(rawT);
-      progress = lerp(startP, targetP, eased);
-      if (rawT >= 1) progress = targetP;
-      renderAll();
+      if (progress !== targetP) {
+        slideElapsed += dt;
+        const rawT = slideDur > 0 ? clamp(slideElapsed / slideDur, 0, 1) : 1;
+        const eased = targetP === 0 ? Math.pow(rawT, 1.75) : easeInOutSine(rawT);
+        progress = lerp(startP, targetP, eased);
+        if (rawT >= 1) progress = targetP;
+        renderAll();
+      }
 
       if (burst) {
         burst.elapsed += dt;
@@ -498,8 +524,8 @@
       }
     }
 
-    function drawStars(ctx) {
-      for (const star of stars) drawFlyingStar(ctx, star, starClock, night);
+    function drawStars(ctx, brush) {
+      for (const star of stars) drawFlyingStar(ctx, brush, star, starClock);
     }
 
     function startBurst(origin, toDark) {
@@ -508,14 +534,14 @@
       canvas.className = 'eclipse-streaks';
       canvas.setAttribute('aria-hidden', 'true');
       canvas.style.viewTransitionName = 'eclipse-streaks';
-      const dpr = sizeCanvas(canvas);
+      sizeCanvas(canvas, 1);
       const cssW = root.innerWidth;
       const cssH = root.innerHeight;
       root.document.body.appendChild(canvas);
       const ctx = canvas.getContext('2d');
       const streaks = makeStreaks(origin, toDark, 1 - progress);
       const end = Math.max(...streaks.map((leg) => leg.birth + leg.life * (toDark ? leg.gone : 1)));
-      burst = { canvas, ctx, dpr, cssW, cssH, origin, toDark, streaks, end, elapsed: 0 };
+      burst = { canvas, ctx, cssW, cssH, origin, toDark, streaks, end, elapsed: 0 };
       drawBurst(burst, 0, drawStars);
     }
 

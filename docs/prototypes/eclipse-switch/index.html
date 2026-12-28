@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="vi" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Công tắc nhật thực — nguyên mẫu thyca</title>
+<link rel="stylesheet" href="../../../thyca/webui/ui/share/fonts.css">
+<link rel="stylesheet" href="../../../thyca/webui/ui/share/base.css">
+<link rel="stylesheet" href="eclipse.css">
+<style>
+html, body { height: auto; min-height: 100%; overflow-x: hidden; overflow-y: auto; }
+html { background: var(--sky); }
+body { min-height: 100dvh; }
+.demo-wrap { max-width: 1320px; margin: 0 auto; padding: 20px clamp(14px, 2.4vw, 32px) 28px; }
+.demo-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 20px; margin-bottom: 14px; }
+.demo-head p { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.demo-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 18px; background: var(--sheet); }
+.control-group { display: grid; gap: 7px; min-width: 0; }
+.control-label, .speed-box legend { color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }
+.planet-picker { display: flex; flex-wrap: wrap; gap: 6px; }
+.planet-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 10px; border: 1.5px solid var(--line); border-radius: 11px; background: var(--raised); color: var(--ink); font-size: var(--fs-xs); white-space: nowrap; }
+.planet-chip[aria-pressed="true"] { border-color: var(--name); background: var(--bubble); color: var(--name); font-weight: 600; }
+.planet-dot { width: 11px; height: 11px; border-radius: 50%; background: var(--planet-color); box-shadow: 0 0 0 1px color-mix(in oklab, var(--ink) 18%, transparent); flex-shrink: 0; }
+.speed-box { display: flex; align-items: center; gap: 12px; margin: 0; padding: 0; border: 0; }
+.speed-box legend { float: left; margin-right: 10px; padding-top: 7px; }
+.speed-box label { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; font-size: var(--fs-sm); cursor: pointer; }
+.reduce-box { align-self: center; min-height: 44px; margin-left: auto; font-weight: 600; }
+.demo-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 18px; margin-top: 16px; align-items: stretch; }
+.mock-chat { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 520px; border-radius: 26px; background: var(--sheet); box-shadow: var(--shadow); overflow: hidden; border: 1px solid var(--line); }
+.mock-sky { display: flex; align-items: center; gap: 10px; padding: 12px 18px; background: var(--sky); color: var(--ink); }
+.mock-avatar { width: 30px; height: 30px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, var(--press), var(--fill)); flex-shrink: 0; }
+.mock-sky strong { color: var(--name); font-family: var(--serif); font-size: var(--fs-lg); }
+.mock-sky small { color: var(--muted); font-size: var(--fs-xs); }
+.mock-tag { margin-left: auto; padding: 3px 10px; border-radius: 999px; background: var(--chip); color: var(--muted); font-size: var(--fs-2xs); }
+.mock-body { display: grid; grid-template-columns: minmax(0, 1fr) 268px; gap: 16px; padding: 18px; align-content: start; }
+.mock-msgs { display: grid; gap: 12px; align-content: start; }
+.mock-sender { font-size: var(--fs-xs); font-weight: 600; color: var(--name); margin-bottom: 3px; }
+.msg { max-width: 92%; padding: 10px 14px; border-radius: 18px; font-size: var(--fs-sm); line-height: 1.5; }
+.msg-bot { background: var(--bubble); color: var(--ink); border-top-left-radius: 6px; }
+.msg-user { justify-self: end; background: var(--fill); color: var(--label); border-top-right-radius: 6px; }
+.mock-note { font-size: var(--fs-xs); color: var(--muted); }
+.mock-menu { align-self: start; padding: 8px; border: 1px solid var(--line); border-radius: 18px; background: var(--raised); color: var(--ink); box-shadow: var(--shadow); }
+.mock-menu-title { padding: 6px 12px 8px; color: var(--muted); font-size: var(--fs-xs); }
+.mock-link { display: flex; align-items: center; min-height: 36px; padding: 0 12px; border-radius: 10px; font-size: var(--fs-sm); color: var(--ink); }
+.mock-link.is-current { background: var(--chip); color: var(--name); font-weight: 600; }
+.mock-divider { height: 1px; margin: 6px 4px; background: var(--line); }
+.demo-menu-row { justify-content: space-between; cursor: default; }
+.demo-menu-row > span { font-size: var(--fs-sm); font-weight: 600; }
+.mock-composer { display: flex; align-items: center; gap: 10px; margin: 0 18px 18px; padding: 8px 8px 8px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--raised); }
+.mock-composer input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); outline: none; }
+.mock-composer input::placeholder { color: var(--muted); }
+.large-card { display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 8px; padding: 20px 20px 24px; border: 1px solid var(--line); border-radius: 26px; background: var(--sheet); box-shadow: var(--shadow); text-align: center; }
+.large-card h2 { color: var(--ink); }
+.large-card p { margin: 6px 0 0; color: var(--muted); font-size: var(--fs-sm); max-width: 34ch; }
+.large-stage { display: grid; place-items: center; min-height: 250px; padding: 20px; }
+.eclipse-lg { --eclipse-size: 160px; }
+.large-badge { padding: 4px 12px; border-radius: 999px; background: var(--chip); color: var(--name); font-size: var(--fs-xs); font-weight: 600; }
+@media (max-width: 980px) {
+  .demo-grid { grid-template-columns: minmax(0, 1fr); }
+  .mock-chat { min-height: 0; }
+  .mock-body { grid-template-columns: minmax(0, 1fr) 250px; }
+}
+@media (max-width: 640px) {
+  .demo-wrap { padding: 12px 12px 18px; }
+  .demo-head { margin-bottom: 10px; gap: 2px; }
+  .demo-head h1 { font-size: 22px; }
+  .demo-head p { font-size: 12px; }
+  .demo-controls { padding: 10px 12px; gap: 9px 14px; border-radius: 16px; }
+  .planet-picker { gap: 5px; }
+  .planet-chip { min-height: 30px; padding: 0 8px; font-size: 12px; }
+  .control-group { width: 100%; }
+  .reduce-box { margin-left: 0; min-height: 34px; }
+  .demo-grid { gap: 12px; margin-top: 12px; }
+  .large-card { order: 1; padding: 10px 12px 12px; border-radius: 20px; }
+  .large-card h2 { font-size: 17px; }
+  .large-card p { font-size: 12px; margin-top: 2px; }
+  .large-stage { min-height: 176px; padding: 4px 0; }
+  .mock-chat { order: 2; border-radius: 20px; }
+  .mock-menu { order: -1; }
+  .mock-sky { padding: 8px 14px; }
+  .mock-body { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px; }
+  .mock-msgs { gap: 8px; }
+  .msg { padding: 7px 11px; font-size: 13px; }
+  .mock-link { display: none; }
+  .mock-menu-title { display: none; }
+  .mock-divider { display: none; }
+  .mock-composer { margin: 0 12px 12px; }
+}
+</style>
+</head>
+<body>
+<main class="demo-wrap">
+  <header class="demo-head">
+    <h1>Công tắc nhật thực</h1>
+    <p>Nguyên mẫu chuyển sáng / tối bằng Mặt Trăng che Mặt Trờ — bấm giữa chừng để đổi chiều.</p>
+  </header>
+
+  <section class="demo-controls" aria-label="Điều khiển nguyên mẫu">
+    <div class="control-group">
+      <span class="control-label" id="planet-label">Màu hành tinh</span>
+      <div class="planet-picker" id="planet-picker" role="group" aria-labelledby="planet-label"></div>
+    </div>
+    <fieldset class="speed-box">
+      <legend>Tốc độ</legend>
+      <label><input type="radio" name="speed" value="1" checked> 1x</label>
+      <label><input type="radio" name="speed" value="0.25"> 0.25x</label>
+    </fieldset>
+    <label class="checkbox-row reduce-box" for="reduce-motion">
+      <input type="checkbox" id="reduce-motion">
+      <span>Giảm chuyển động</span>
+    </label>
+  </section>
+
+  <div class="demo-grid">
+    <section class="mock-chat" aria-label="Mô phỏng trang trò chuyện thyca">
+      <div class="mock-sky">
+        <span class="mock-avatar" aria-hidden="true"></span>
+        <strong>Thyca</strong>
+        <small>Mặt Trờ của hệ</small>
+        <span class="mock-tag">Bản mô phỏng</span>
+      </div>
+      <div class="mock-body">
+        <div class="mock-msgs">
+          <div class="msg msg-bot">
+            <div class="mock-sender">Thyca</div>
+            Chào bạn! Hôm nay bầu trờ muốn sáng hay tối?
+          </div>
+          <div class="msg msg-user">Cho Mặt Trăng đi qua Mặt Trờ một chuyến nhé.</div>
+          <div class="msg msg-bot">
+            <div class="mock-sender">Thyca</div>
+            Bấm nút bên cạnh — cả trang đổi màu từ tâm nhật thực.
+          </div>
+          <div class="mock-note">Màu nền, thẻ, bong bóng và chữ đều lấy từ bộ token thật của thyca.</div>
+        </div>
+        <div class="mock-menu" aria-label="Menu luôn mở">
+          <div class="mock-menu-title">Menu</div>
+          <div class="mock-link is-current">Trò chuyện</div>
+          <div class="mock-link">Bộ nhớ</div>
+          <div class="mock-divider"></div>
+          <div class="menu-row demo-menu-row">
+            <span id="theme-row-label">Giao diện tối</span>
+            <button type="button" role="switch" aria-checked="false" aria-labelledby="theme-row-label" class="eclipse" id="eclipse-menu"></button>
+          </div>
+        </div>
+      </div>
+      <div class="mock-composer">
+        <input type="text" placeholder="Nhắn tin cho Thyca…" aria-label="Tin nhắn mô phỏng" readonly>
+        <button type="button" class="primary-action">Gửi</button>
+      </div>
+    </section>
+
+    <section class="large-card" aria-label="Công tắc cỡ lớn">
+      <div>
+        <h2>Bản lớn 5x</h2>
+        <p>Luôn ăn nhịp với công tắc trong menu. Bấm khi đang chạy để quay đầu ngay từ vị trí hiện tại.</p>
+      </div>
+      <div class="large-stage">
+        <button type="button" role="switch" aria-checked="false" aria-label="Giao diện tối cỡ lớn" class="eclipse eclipse-lg" id="eclipse-large"></button>
+      </div>
+      <span class="large-badge">320 × 160 CSS px · 64 × 32 CSS px</span>
+    </section>
+  </div>
+</main>
+
+<script src="../../../thyca/webui/ui/share/theme.js"></script>
+<script src="eclipse.js"></script>
+<script>
+(function () {
+  'use strict';
+  var PLANETS = [
+    { id: 'sun', name: 'Sun', labelVi: 'Mặt Trờ', color: '#cb8900' },
+    { id: 'mercury', name: 'Mercury', labelVi: 'Sao Thủy', color: '#7a7693' },
+    { id: 'venus', name: 'Venus', labelVi: 'Sao Kim', color: '#c8818e' },
+    { id: 'earth', name: 'Earth', labelVi: 'Trái Đất', color: '#4a9874' },
+    { id: 'mars', name: 'Mars', labelVi: 'Sao Hỏa', color: '#c25335' },
+    { id: 'jupiter', name: 'Jupiter', labelVi: 'Sao Mộc', color: '#c17841' },
+    { id: 'saturn', name: 'Saturn', labelVi: 'Sao Thổ', color: '#9e9454' },
+    { id: 'uranus', name: 'Uranus', labelVi: 'Sao Thiên Vương', color: '#429ba5' },
+    { id: 'neptune', name: 'Neptune', labelVi: 'Sao Hải Vương', color: '#3a6cce' },
+    { id: 'pluto', name: 'Pluto', labelVi: 'Sao Diêm Vương', color: '#8d6684' }
+  ];
+  var currentColor = PLANETS[0].color;
+  var picker = document.getElementById('planet-picker');
+  var reduceBox = document.getElementById('reduce-motion');
+  var controller = window.EclipseSwitch.mount(
+    [document.getElementById('eclipse-menu'), document.getElementById('eclipse-large')],
+    {
+      color: function () { return currentColor; },
+      speed: function () { return Number(document.querySelector('input[name="speed"]:checked').value); },
+      reducedMotion: function () { return reduceBox.checked; }
+    }
+  );
+
+  PLANETS.forEach(function (planet, index) {
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'planet-chip';
+    btn.setAttribute('aria-pressed', index === 0 ? 'true' : 'false');
+    btn.dataset.planetId = planet.id;
+    btn.dataset.planetColor = planet.color;
+    btn.style.setProperty('--planet-color', planet.color);
+    var dot = document.createElement('i');
+    dot.className = 'planet-dot';
+    dot.setAttribute('aria-hidden', 'true');
+    var text = document.createElement('span');
+    text.textContent = planet.labelVi;
+    btn.appendChild(dot);
+    btn.appendChild(text);
+    btn.addEventListener('click', function () {
+      currentColor = planet.color;
+      Array.prototype.forEach.call(picker.querySelectorAll('.planet-chip'), function (other) {
+        other.setAttribute('aria-pressed', String(other === btn));
+      });
+      controller.refreshTheme();
+    });
+    picker.appendChild(btn);
+  });
+
+  controller.refreshTheme();
+})();
+</script>
+</body>
+</html>

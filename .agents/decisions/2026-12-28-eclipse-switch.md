@@ -20,6 +20,8 @@ The user approved the prototype after several rounds ("oke lấy màu", "cho ph�
 | E6 | With calm motion, from the app or from the system, the page changes at once and the stars stand still. The same holds in a browser without view transitions. |
 | E7 | The chosen mode is kept for the next visit. |
 
+`tests/test_webui_eclipse_rules.py` and `tests/test_webui_eclipse_presses.py` check these rules with real presses in a browser.
+
 ## Limits
 
 - During the change, about one second, the browser sends no hover to the page, and text cannot be selected.

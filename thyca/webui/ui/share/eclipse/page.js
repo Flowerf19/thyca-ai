@@ -21,6 +21,13 @@
       rootEl.classList.remove('is-turning');
     }
 
+    function swap(mode) {
+      rootEl.classList.add('is-turning');
+      apply(mode);
+      void rootEl.offsetWidth;
+      rootEl.classList.remove('is-turning');
+    }
+
     function finish(mode) {
       const ended = wave;
       if (mode !== ended.shown) dress(mode);
@@ -121,7 +128,7 @@
     }, { passive: true });
 
     return {
-      turn, advance, stop,
+      turn, advance, stop, swap,
       isTurning: () => wave !== null,
       /** Ends the change for a mode that was set from outside. Answers false when the page already wears this mode through the change itself. */
       yieldTo(mode) {

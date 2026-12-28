@@ -164,7 +164,8 @@
       target = target ? 0 : 1;
       announce();
       if (isStill()) {
-        apply(modeOf(target));
+        page.stop();
+        page.swap(modeOf(target));
         rest();
         return;
       }

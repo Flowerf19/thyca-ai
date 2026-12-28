@@ -66,7 +66,7 @@
     radial-gradient(closest-side, var(--night-star), transparent) center / 100% 1.6px no-repeat,
     radial-gradient(closest-side, var(--night-star), transparent) center / 1.6px 100% no-repeat,
     radial-gradient(closest-side, color-mix(in srgb, var(--night-star) 45%, transparent), transparent) center / 60% 60% no-repeat;
-  animation: eclipse-twinkle 5s ease-in-out infinite;
+  animation: eclipse-twinkle 5s ease-in-out 3;
 }
 @keyframes eclipse-twinkle {
   0%, 100% { opacity: 0; transform: scale(.7); }

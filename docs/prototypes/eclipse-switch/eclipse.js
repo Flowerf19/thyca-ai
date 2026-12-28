@@ -15,7 +15,7 @@
   const TURN = -2.3;
   const STREAKS = 650;
   const SHADES = 12, FADES = 4;
-  const HEAT = ['#FFE98F', '#FFC24A', '#FF8A1C', '#FF4F78', '#A98BEA'];
+  const HEAT = ['#f2bd4e', '#ec9a4c', '#e27350', '#dc8c9a', '#b288ab'];
   const DAWN = ['#cb8900', '#c17841', '#c25335', '#c8818e', '#8d6684'];
   const STAR_AREA = 1440 * 900 / 170;
   const SPARKLES = 7;

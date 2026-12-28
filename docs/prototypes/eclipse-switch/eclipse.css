@@ -34,20 +34,6 @@
   overflow: visible;
   pointer-events: none;
 }
-.eclipse-track-rim {
-  fill: color-mix(in oklab, var(--line) 75%, var(--muted));
-}
-.eclipse-track-top {
-  stop-color: color-mix(in oklab, var(--line) 68%, var(--muted));
-}
-.eclipse-track-bottom {
-  stop-color: color-mix(in oklab, var(--chip) 85%, var(--raised));
-}
-.eclipse-track-shine {
-  fill: none;
-  stroke: color-mix(in oklab, var(--raised) 80%, transparent);
-  stroke-width: 0.9;
-}
 
 .eclipse-streaks {
   position: fixed;

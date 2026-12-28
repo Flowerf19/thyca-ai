@@ -28,6 +28,11 @@
     return rgbCss(ca.map((v, i) => lerp(v, cb[i], t)));
   };
   const lerpRgb = (a, b, t) => a.map((v, i) => lerp(v, b[i], t));
+  const trackSkin = (color) => ['light', 'dark'].map((mode) => {
+    const theme = root.AgentTheme.themeOf(color, mode);
+    const blend = (one, two, t) => lerpRgb(hexRgb(theme[one]), hexRgb(theme[two]), t);
+    return { rim: blend('line', 'muted', 0.25), top: blend('line', 'muted', 0.32), bottom: blend('chip', 'raised', 0.15) };
+  });
   const ignoreAbort = (err) => {
     if (!err || err.name !== 'AbortError') setTimeout(() => { throw err; }, 0);
   };
@@ -82,14 +87,17 @@
       <circle r="7.5" fill="url(#${id}-flash)" />
       <path d="M -5.4 0 L -0.85 -0.85 L 0 -5.4 L 0.85 -0.85 L 5.4 0 L 0.85 0.85 L 0 5.4 L -0.85 0.85 Z" fill="#fffdf2" />
       <circle r="1.75" fill="#ffffff" />
+    </g>
   </g>
-  <path class="eclipse-track-shine" d="M 8 27.6 A 13 13 0 0 0 56 27.6" opacity="0.7" />
 </svg>`;
   }
 
   function buildRefs(button) {
     const q = (sel) => button.querySelector(sel);
     return {
+      rim: q('.eclipse-track-rim'),
+      trackTop: q('.eclipse-track-top'),
+      trackBottom: q('.eclipse-track-bottom'),
       moon: q('.e-moon'),
       craters: q('.e-craters'),
       moonLit: q('.e-moon-lit'),
@@ -105,7 +113,11 @@
     };
   }
 
-  function renderProgress(refs, p) {
+  function renderProgress(refs, p, [light, dusk]) {
+    const track = (part) => rgbCss(lerpRgb(light[part], dusk[part], p));
+    refs.rim.setAttribute('fill', track('rim'));
+    refs.trackTop.setAttribute('stop-color', track('top'));
+    refs.trackBottom.setAttribute('stop-color', track('bottom'));
     const mx = MOON_HOME_X + TRAVEL * p;
     const overlap = clamp((MOON_R + SUN_R - (SUN_CX - (MOON_HOME_X + TRAVEL * p))) / (SUN_R * 1.6), 0, 1);
     const dark = smoothstep(0.05, 0.92, overlap);
@@ -154,7 +166,7 @@
 
   function makeParticles(origin, toDark) {
     const list = [];
-    const count = 440;
+    const count = 1100;
     const spinDir = toDark ? -1 : 1;
     const reach = Math.min(820, Math.max(540, origin.rim * 9));
     for (let i = 0; i < count; i++) {
@@ -164,10 +176,10 @@
         birth,
         life,
         a0: Math.random() * Math.PI * 2,
-        spin: spinDir * (6.5 + Math.random() * 4.5),
+        spin: spinDir * (1.5 + Math.random() * 1.1),
         r0: origin.rim + 6 * origin.unit,
         r1: origin.rim + 40 + Math.pow(Math.random(), 1.35) * (reach - 40) + 24,
-        w: 1.3 + Math.random() * 1.2,
+        w: 1.5 + Math.random() * 1.3,
         alpha: 0.72 + Math.random() * 0.28,
         cx: origin.cx,
         cy: origin.cy,
@@ -212,7 +224,7 @@
       const col = cool < 0.5
         ? lerpRgb(burst.cols[0], burst.cols[1], cool * 2)
         : lerpRgb(burst.cols[1], burst.cols[2], (cool - 0.5) * 2);
-      const alpha = p.alpha * Math.min(1, a * 7) * Math.pow(1 - a, 1.1) * (1 - 0.45 * uMid);
+      const alpha = p.alpha * Math.min(1, a * 7) * Math.pow(1 - a, 0.8) * (1 - 0.45 * uMid);
       if (alpha < 0.015) continue;
       ctx.strokeStyle = `rgba(${Math.round(col[0])},${Math.round(col[1])},${Math.round(col[2])},${alpha.toFixed(3)})`;
       ctx.lineWidth = Math.max(0.55, p.w * (1 - 0.58 * uMid));
@@ -250,9 +262,12 @@
       if (i === 1) button.classList.add('eclipse-vt-b');
       return { button, refs: buildRefs(button) };
     });
-    instances.forEach(({ refs }) => renderProgress(refs, progress));
-
     const readColor = () => (typeof options.color === 'function' ? options.color() : (options.color || currentColor));
+    const renderAll = () => {
+      const skin = trackSkin(readColor());
+      instances.forEach(({ refs }) => renderProgress(refs, progress, skin));
+    };
+    renderAll();
     const readSpeed = () => {
       const s = typeof options.speed === 'function' ? options.speed() : (options.speed || 1);
       return Number.isFinite(s) && s > 0 ? s : 1;
@@ -297,10 +312,8 @@
       removeCanvas();
       progress = targetP;
       checked = targetP === 1;
-      instances.forEach(({ button, refs }) => {
-        button.setAttribute('aria-checked', String(checked));
-        renderProgress(refs, progress);
-      });
+      instances.forEach(({ button }) => button.setAttribute('aria-checked', String(checked)));
+      renderAll();
       applyTheme(checked ? 'dark' : 'light');
     }
 
@@ -319,7 +332,7 @@
       const eased = targetP === 0 ? Math.pow(rawT, 1.75) : easeInOutSine(rawT);
       progress = lerp(startP, targetP, eased);
       if (rawT >= 1) progress = targetP;
-      instances.forEach(({ refs }) => renderProgress(refs, progress));
+      renderAll();
 
       if (burst) {
         burst.elapsed += dt;
@@ -341,7 +354,7 @@
     function startBurst(origin, toDark) {
       removeCanvas();
       const theme = root.AgentTheme.themeOf(readColor(), toDark ? 'dark' : 'light');
-      const keys = toDark ? ['press', 'name', 'edge'] : ['fill', 'edge', 'line'];
+      const keys = toDark ? ['press', 'name', 'edge'] : ['press', 'fill', 'edge'];
       const canvas = root.document.createElement('canvas');
       canvas.className = 'eclipse-streaks';
       canvas.setAttribute('aria-hidden', 'true');
@@ -412,6 +425,7 @@
     return {
       refreshTheme() {
         applyTheme(targetP === 1 ? 'dark' : 'light');
+        renderAll();
       },
     };
   }

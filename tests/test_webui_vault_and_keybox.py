@@ -85,8 +85,10 @@ BROWSER_VAULT_E2E = r"""
       };
       const themeBefore = document.documentElement.dataset.theme;
       document.querySelector('#vault-gate-theme-toggle').click();
+      await wait(() => document.documentElement.dataset.theme !== themeBefore, 'theme_changed');
       const themeAfterToggle = document.documentElement.dataset.theme;
       document.querySelector('#vault-gate-theme-toggle').click();
+      await wait(() => document.documentElement.dataset.theme === themeBefore, 'theme_restored');
       const themeRestored = document.documentElement.dataset.theme;
       const passEl = document.querySelector('#vault-passphrase');
       const revealBtn = document.querySelector('#vault-passphrase-toggle');

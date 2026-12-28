@@ -23,4 +23,7 @@ The user approved the prototype after several rounds ("oke lấy màu", "cho ph�
 ## Limits
 
 - During the change, about one second, the browser sends no hover to the page, and text cannot be selected.
+- On a slow machine the page ends the change at the first frame that comes later than two seconds after the last press.
+- During the change a middle click does nothing, and the first turn of the wheel only ends the change.
+- Text on the sheet keeps 4.5:1 also over a star. Text that lies on the sky itself, such as the names under the bots, can cross the 3 px core of a star.
 - A new bot colour that arrives during the change is painted at once.

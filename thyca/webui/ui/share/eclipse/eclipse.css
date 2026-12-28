@@ -7,7 +7,7 @@
 .eclipse-sky canvas{display:block;width:100%;height:100%}
 .eclipse-glint{position:absolute;width:30px;height:30px;margin:-15px;opacity:0;background:var(--night-star);clip-path:polygon(50% 0,52.5% 47.5%,100% 50%,52.5% 52.5%,50% 100%,47.5% 52.5%,0 50%,47.5% 47.5%);animation:eclipse-twinkle 5s ease-in-out 3}
 @keyframes eclipse-twinkle{0%,to{opacity:0;transform:scale(.7)}50%{opacity:.9;transform:none}}
-html[data-theme="dark"] .sheet{background:color-mix(in srgb,var(--sheet) 80%,transparent)}
+html[data-theme="dark"] .sheet{background:color-mix(in srgb,var(--sheet) 84%,transparent)}
 
 html.is-turning *{transition:none!important}
 html.is-turning .workspace:not([hidden]){view-transition-name:none}

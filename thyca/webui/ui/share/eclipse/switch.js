@@ -196,8 +196,9 @@
       isTurning: page.isTurning,
       /** Shows a mode that was set without the switch. */
       follow(mode) {
-        if (page.isTurning()) return;
-        const next = mode === 'dark' ? 1 : 0, changed = next !== target;
+        const interrupted = page.isTurning();
+        if (interrupted && !page.yieldTo(mode)) return;
+        const next = mode === 'dark' ? 1 : 0, changed = interrupted || next !== target;
         target = next;
         announce();
         if (changed) rest();

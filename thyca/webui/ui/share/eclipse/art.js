@@ -2,7 +2,7 @@
   'use strict';
 
   const { CatBody, CRITTERS, PLANETS, EXPRESSIONS } = root;
-  const { smoothstep, hexRgb, lerpRgb } = root.EclipseMath;
+  const { rgb, css } = root.Kit;
 
   const MOON_R = 11.4;
   const SUN_R = 10.3;
@@ -10,18 +10,20 @@
   const MOON_HOME_X = 16;
   const TRAVEL = SUN_CX - MOON_HOME_X;
   const BODY_R = 56;
-  const FIT = { small: { bold: 1.7, spread: 1.35, drop: 5, plain: true }, large: { bold: 1.25, spread: 1.1, drop: 1 } };
+  const FIT = { bold: 1.7, spread: 1.35, drop: 5, plain: true };
 
-  const rgbCss = (rgb) => `rgb(${Math.round(rgb[0])},${Math.round(rgb[1])},${Math.round(rgb[2])})`;
+  const smoothstep = (from, to, v) => root.Kit.ease((v - from) / (to - from));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const blend = (one, two, t) => one.map((v, i) => lerp(v, two[i], t));
   const trackSkin = (color) => ['light', 'dark'].map((mode) => {
     const theme = root.AgentTheme.themeOf(color, mode);
-    const blend = (one, two, t) => lerpRgb(hexRgb(theme[one]), hexRgb(theme[two]), t);
-    return { rim: blend('line', 'muted', 0.25), top: blend('line', 'muted', 0.32), bottom: blend('chip', 'raised', 0.15) };
+    const tone = (one, two, t) => blend(rgb(theme[one]), rgb(theme[two]), t);
+    return { rim: tone('line', 'muted', 0.25), top: tone('line', 'muted', 0.32), bottom: tone('chip', 'raised', 0.15) };
   });
 
-  function svgMarkup(id, large) {
-    const fit = large ? FIT.large : FIT.small, line = large ? 1 : 2.6, outline = CatBody.bodyPath(0, 0);
-    const cat = (name, look, mood) => CatBody.still(look, mood, { id: `${id}-${name}`, line, fit });
+  function svgMarkup(id) {
+    const outline = CatBody.bodyPath(0, 0);
+    const cat = (name, look, mood) => CatBody.still(look, mood, { id: `${id}-${name}`, line: 2.6, fit: FIT });
     const moonlit = { ...CRITTERS.moon, lean: -90 };
     return `<svg class="eclipse-art" viewBox="0 0 64 32" aria-hidden="true" focusable="false">
   <defs>
@@ -72,8 +74,8 @@
 </svg>`;
   }
 
-  function buildRefs(button) {
-    const q = (sel) => button.querySelector(sel);
+  function buildRefs(art) {
+    const q = (sel) => art.querySelector(sel);
     return {
       rim: q('.eclipse-track-rim'),
       trackTop: q('.eclipse-track-top'),
@@ -92,7 +94,7 @@
   }
 
   function renderProgress(refs, p, [light, dusk]) {
-    const track = (part) => rgbCss(lerpRgb(light[part], dusk[part], p));
+    const track = (part) => css(blend(light[part], dusk[part], p));
     refs.rim.setAttribute('fill', track('rim'));
     refs.trackTop.setAttribute('stop-color', track('top'));
     refs.trackBottom.setAttribute('stop-color', track('bottom'));
@@ -113,18 +115,18 @@
     refs.diamond.setAttribute('opacity', flash.toFixed(3));
   }
 
-  function originOf(button) {
-    const rect = button.getBoundingClientRect();
+  function originOf(art) {
+    const rect = art.getBoundingClientRect();
     const unit = rect.height / 32;
     const cx = rect.left + 48 * unit;
     const cy = rect.top + 16.5 * unit;
     const rim = MOON_R * unit;
     const maxRadius = Math.max(
-      Math.hypot(cx, cy), Math.hypot(window.innerWidth - cx, cy),
-      Math.hypot(cx, window.innerHeight - cy), Math.hypot(window.innerWidth - cx, window.innerHeight - cy),
+      Math.hypot(cx, cy), Math.hypot(root.innerWidth - cx, cy),
+      Math.hypot(cx, root.innerHeight - cy), Math.hypot(root.innerWidth - cx, root.innerHeight - cy),
     ) + 4;
     return { cx, cy, rim, unit, maxRadius };
   }
 
-  root.EclipseArt = { MOON_R, trackSkin, svgMarkup, buildRefs, renderProgress, originOf };
+  root.EclipseArt = { MOON_R, lerp, blend, smoothstep, trackSkin, svgMarkup, buildRefs, renderProgress, originOf };
 })(window);

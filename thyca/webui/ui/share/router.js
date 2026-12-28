@@ -207,6 +207,7 @@
     const locked = setupState === 'vault_locked' && Boolean(vaultInfo?.locked);
     gate.hidden = !locked;
     $('#app').inert = locked;
+    themeSwitch.rehome();
     if (!locked) {
       const input = document.querySelector('#vault-passphrase');
       if (input) input.value = '';

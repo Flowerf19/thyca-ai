@@ -5,6 +5,7 @@ Không ghi nhật ký kỹ thuật (tên code, số test, trạng thái phát h�
 
 ## 0.91.0.dev0 — Development
 
+- Công tắc giao diện tối giờ là một nhật thực nhỏ: mặt trăng che mặt trời, tia sáng bay ra rồi đậu lại thành sao trên nền tối. Bấm lại giữa chừng thì mọi thứ quay ngược về.
 - Ô chọn danh sách, dòng báo trạng thái và ô mật khẩu (có nút Hiện/Ẩn) trông và hoạt động giống nhau trên mọi trang.
 - Thẻ xin chìa khóa gọn hơn: ô nhập chìa khóa và hai nút chính nằm ngoài, còn nơi dùng, nơi lưu và thời hạn nằm trong mục "Tùy chọn" đóng sẵn với dòng tóm tắt ghi rõ cả ba lựa chọn.
 - Bot đặt ghi chú hôm nay và việc đang mở sau tin nhắn mới nhất của bạn thay vì đầu phiên, giúp tận dụng bộ nhớ đệm của nhà cung cấp và giảm chi phí khi trò chuyện dài.

@@ -1,0 +1,23 @@
+.eclipse{display:block;width:64px;height:32px;margin-left:auto;flex-shrink:0}
+.eclipse-art{display:block;width:100%;height:100%;overflow:visible;pointer-events:none}
+.eclipse-button{display:grid;place-items:center;min-height:44px;padding:0;border-radius:var(--r-full)}
+
+.eclipse-streaks{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:none;overflow:hidden;pointer-events:none}
+.eclipse-sky{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
+.eclipse-sky canvas{display:block;width:100%;height:100%}
+.eclipse-glint{position:absolute;width:30px;height:30px;margin:-15px;opacity:0;background:var(--night-star);clip-path:polygon(50% 0,52.5% 47.5%,100% 50%,52.5% 52.5%,50% 100%,47.5% 52.5%,0 50%,47.5% 47.5%);animation:eclipse-twinkle 5s ease-in-out 3}
+@keyframes eclipse-twinkle{0%,to{opacity:0;transform:scale(.7)}50%{opacity:.9;transform:none}}
+html[data-theme="dark"] .sheet{background:color-mix(in srgb,var(--sheet) 84%,transparent)}
+
+html.is-turning *{transition:none!important}
+html.is-turning .workspace:not([hidden]){view-transition-name:none}
+html.is-turning #theme-toggle .eclipse{view-transition-name:eclipse-menu}
+html.is-turning #vault-gate-theme-toggle .eclipse{view-transition-name:eclipse-gate}
+html.is-turning .eclipse-streaks{view-transition-name:eclipse-streaks}
+html.is-turning::view-transition-group(root){animation:none;z-index:1}
+html.is-turning::view-transition-old(root),html.is-turning::view-transition-new(root){animation:none;mix-blend-mode:normal}
+html.is-turning::view-transition-new(root){z-index:2}
+html.is-turning::view-transition-group(eclipse-menu),html.is-turning::view-transition-group(eclipse-gate),html.is-turning::view-transition-group(eclipse-streaks){animation:none;z-index:5}
+html.is-turning::view-transition-image-pair(eclipse-menu),html.is-turning::view-transition-image-pair(eclipse-gate),html.is-turning::view-transition-image-pair(eclipse-streaks){isolation:auto}
+html.is-turning::view-transition-old(eclipse-menu),html.is-turning::view-transition-old(eclipse-gate),html.is-turning::view-transition-old(eclipse-streaks){display:none}
+html.is-turning::view-transition-new(eclipse-menu),html.is-turning::view-transition-new(eclipse-gate),html.is-turning::view-transition-new(eclipse-streaks){animation:none;mix-blend-mode:normal}

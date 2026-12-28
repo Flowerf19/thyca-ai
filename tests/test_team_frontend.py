@@ -2511,6 +2511,7 @@ def test_index_html_scripts_defs_and_static_markup() -> None:
         *(f"../share/ui/{name}.js" for name in ("field", "secret-field", "status", "duration", "form-request")), "js/data.js",
         *(planets + name + ".js" for name in ("kit", "globe", "body", "weather", "wind", "features", "planets", "expressions",
                                               "effects", "comet", "engine", "scenes", "director")),
+        *(f"../share/eclipse/{name}.js" for name in ("art", "flow", "page", "switch")),
         "../share/shell.js", "../share/avatars/planet-cat.js", "../share/avatars/avatars.js", "../share/avatars/idle.js",
         "../share/dock.js", "../share/team.js", "../share/work.js", "../share/avatars/studio.js", "../share/shell-app.js",
         *(f"js/cards/{name}.js" for name in ("approval", "question", "error", "key", "key-share", "mcp")),
@@ -2523,7 +2524,7 @@ def test_index_html_scripts_defs_and_static_markup() -> None:
     sheets = re.findall(r'<link rel="stylesheet" href="([^"]+)"', html)
     assert sheets == ["../share/fonts.css", "../share/base.css",
                       *(f"../share/ui/{name}.css" for name in ("field", "secret-field", "status", "fold", "button", "tag", "note", "card", "notice")), "../share/dock.css", "../share/team.css", "../share/side.css", "../share/avatars/avatars.css",
-                      "../share/avatars/studio.css", "../share/markdown.css", "chatcss/cards.css", "chatcss/chat.css", "../share/router.css"]
+                      "../share/avatars/studio.css", "../share/markdown.css", "chatcss/cards.css", "chatcss/chat.css", "../share/router.css", "../share/eclipse/eclipse.css"]
 
 
 def test_studio_copy_names_the_planet_workshop() -> None:

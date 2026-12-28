@@ -342,7 +342,9 @@ function announceNow(peek = null) {
 }
 function wearTheme() {
   const owner = getBot(activeBot()) || bots.find(b => b.system) || bots[0];
-  if (owner) dressPage(owner.palette, onChatPage() ? dock.spot(owner.id) : null);
+  if (!owner) return;
+  themeSwitch.wear(owner.color);
+  dressPage(owner.palette, onChatPage() ? dock.spot(owner.id) : null);
 }
 const syncShows = () => dock.setAuto(idleOptions.autoComic);
 

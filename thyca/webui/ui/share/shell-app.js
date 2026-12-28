@@ -57,10 +57,9 @@ function initShellApp() {
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close();
   }));
 
-  const menu = $('#menu'), flipTheme = () => setPrefs({ theme: themeMode() === 'dark' ? 'light' : 'dark' });
+  const menu = $('#menu');
+  themeSwitch.wear(planetColor('sun'));
   menu.addEventListener('click', e => { if (e.target.closest('a,#vault-open-btn')) menu.hidePopover(); });
-  $('#theme-toggle').onclick = flipTheme;
-  $('#vault-gate-theme-toggle').onclick = flipTheme;
   $('#menu-shows').onclick = () => setIdleOptions({ autoComic: !idleOptions.autoComic });
   syncIdleControls();
   syncShows();

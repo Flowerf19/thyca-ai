@@ -160,6 +160,7 @@ function styleSheet() {
   });
 }
 
+const blankInk = new Proxy(function () {}, { get: () => blankInk, set: () => true, apply: () => blankInk });
 export class El extends Target {
   constructor(name = 'div') {
     super();
@@ -328,6 +329,7 @@ export class El extends Target {
   releasePointerCapture() {}
   setSelectionRange() {}
   getAnimations() { return []; }
+  getContext() { return blankInk; }
   animate(frames, options) {
     const run = { frames, options, onfinish: null, cancelled: false, cancel() { run.cancelled = true; } };
     this.animations.push(run);

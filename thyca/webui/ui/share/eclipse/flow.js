@@ -1,8 +1,8 @@
 (function (root) {
   'use strict';
 
-  const { clamp, lerp, smoothstep, hexRgb, lerpRgb, viewSize } = root.EclipseMath;
-  const { MOON_R } = root.EclipseArt;
+  const { clamp, rgb } = root.Kit;
+  const { MOON_R, lerp, blend, smoothstep } = root.EclipseArt;
 
   const HANDOFF_MS = 240;
   const TAIL_MS = 40;
@@ -20,10 +20,10 @@
   const LOOKS = [0.5, 0.7, 0.9, 1.1, 1.3, 1.5].map((size) => ({ size, bright: size > 1, sparkle: false })).concat({ size: 1.5, bright: true, sparkle: true });
 
   const ramp = (hexes) => {
-    const stops = hexes.map(hexRgb);
+    const stops = hexes.map(rgb);
     return (t) => {
       const at = clamp(t, 0, 1) * (stops.length - 1), i = Math.min(stops.length - 2, Math.floor(at));
-      return lerpRgb(stops[i], stops[i + 1], at - i).map(Math.round);
+      return blend(stops[i], stops[i + 1], at - i).map(Math.round);
     };
   };
   const heatAt = ramp(HEAT), dawnAt = ramp(DAWN);
@@ -110,24 +110,22 @@
   }
 
   function restPoint(star) {
-    const [width, height] = viewSize();
-    return [star.fx * width, star.fy * height];
+    return [star.fx * root.innerWidth, star.fy * root.innerHeight];
   }
 
   function starForm(star, clock) {
     const { leg } = star;
     if (!leg || (leg.fresh && clock < leg.birth) || (!leg.toDark && hasArrived(star, clock))) return null;
     if (hasArrived(star, clock)) return { point: restPoint(star), tail: [0, 0], heat: 1, rest: 1 };
-    const t = Math.max(0, (clock - leg.birth) / leg.life), tail = tailOf(leg, t);
+    const t = Math.max(0, (clock - leg.birth) / leg.life), { carried } = leg;
+    const share = carried ? smoothstep(0, CARRY_MS, clock - leg.turned) : 1, keep = carried || { tail: [0, 0], heat: 0, rest: 0 };
+    const tail = tailOf(leg, t).map((v, i) => lerp(keep.tail[i], v, share));
     const settled = leg.toDark ? smoothstep(0.62, 0.95, t) : 1 - smoothstep(0, 0.35, t);
-    const form = { point: flowPoint(leg, t), tail, heat: leg.toDark ? t * 1.6 : 1.1 - t, rest: Math.max(settled, 1 - Math.hypot(...tail) / DOT_PX) };
-    if (!leg.carried) return form;
-    const { carried } = leg, blend = smoothstep(0, CARRY_MS, clock - leg.turned);
     return {
-      point: form.point,
-      tail: form.tail.map((v, i) => lerp(carried.tail[i], v, blend)),
-      heat: lerp(carried.heat, form.heat, blend),
-      rest: lerp(carried.rest, form.rest, blend),
+      point: flowPoint(leg, t),
+      tail,
+      heat: lerp(keep.heat, leg.toDark ? t * 1.6 : 1.1 - t, share),
+      rest: Math.max(lerp(keep.rest, settled, share), 1 - Math.hypot(...tail) / DOT_PX),
     };
   }
 

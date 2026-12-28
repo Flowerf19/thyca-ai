@@ -17,7 +17,7 @@ function readPrefs() {
 let prefs = readPrefs();
 
 function syncThemeChrome() {
-  ['#theme-toggle', '#vault-gate-theme-toggle'].forEach(id => $(id).setAttribute('aria-checked', String(themeMode() === 'dark')));
+  themeSwitch.follow(themeMode());
 }
 
 function applyPrefs(next = prefs, { save = true } = {}) {
@@ -35,6 +35,10 @@ function applyPrefs(next = prefs, { save = true } = {}) {
   if (save) try { localStorage.setItem(PREFS_KEY, JSON.stringify(normalized)); } catch {}
 }
 function setPrefs(patch = {}) { applyPrefs({ ...prefs, ...patch }); return prefs; }
+const themeSwitch = EclipseSwitch.mount([$('#theme-toggle'), $('#vault-gate-theme-toggle')], {
+  apply: theme => setPrefs({ theme }),
+  home: () => ($('#vault-unlock-gate').hidden ? $('#night') : $('#vault-unlock-gate .gate-orbit')),
+});
 applyPrefs(prefs, { save: false });
 
 function endDawn() {
@@ -53,7 +57,7 @@ function dressPage(palette, from) {
   const before = getComputedStyle(app).backgroundColor;
   paint(document.documentElement, { palette });
   $('meta[name="theme-color"]').setAttribute('content', palette.sky);
-  if (first || !from || motionPaused || reduced.matches) return;
+  if (first || !from || motionPaused || reduced.matches || themeSwitch.isTurning()) return;
   app.style.background = before;
   dawn.style.cssText = `background:${palette.sky};visibility:visible`;
   const at = `${from.x.toFixed(0)}px ${from.y.toFixed(0)}px`, far = Math.hypot(Math.max(from.x, app.offsetWidth - from.x), Math.max(from.y, app.offsetHeight - from.y));

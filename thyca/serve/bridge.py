@@ -111,11 +111,19 @@ def _log_turn_failure(
     """One stderr line per failed turn (lands in serve.log in background serve).
 
     Never raises: logging must not break the error response itself. The
-    message is the public redacted/capped text, never a key or traceback.
+    message is the public redacted/capped text, never a key or traceback. The
+    model and provider are the ones the turn noted on its error; the request's
+    own choice and the default stand in when it failed before that.
     """
+    from thyca.app.turn_options import turn_route  # noqa: PLC0415 -- reason: serve/ lazy app import boundary
+
     try:
-        resolved = model or (app.default_model() if app is not None else "?")
-        provider_id = app.provider_id_for(model) if app is not None else "?"
+        route = turn_route(exc)
+        if route is not None:
+            resolved, provider_id = route
+        else:
+            resolved = model or (app.default_model() if app is not None else "?")
+            provider_id = app.provider_id_for(model) if app is not None else "?"
     except Exception:
         resolved, provider_id = model or "?", "?"
     _status, code, message = public_turn_error(exc)

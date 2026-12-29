@@ -49,7 +49,7 @@ from thyca.bots.workspace_context import (
     build_workspace_hot,
     overhead_tokens,
 )
-from thyca.configs import DEFAULT_TIMELINE_TIMEZONE, Config, KeyAddressError
+from thyca.configs import DEFAULT_TIMELINE_TIMEZONE, Config, ProviderKeyError
 from thyca.conversations.runtime import ConversationManager, calibration_factor
 from thyca.conversations.runtime.errors import ConversationNotFound
 from thyca.conversations.runtime.store import ConversationStore
@@ -1106,8 +1106,8 @@ class BotRuntime:
                 raise
             except Exception as exc:
                 try:
-                    if isinstance(exc, KeyAddressError):
-                        error_args = ("key_address_changed", str(exc))
+                    if isinstance(exc, ProviderKeyError):
+                        error_args = (exc.code, str(exc))
                     elif isinstance(exc, LLMError):
                         error_args = ("llm_error", str(exc))
                     else:

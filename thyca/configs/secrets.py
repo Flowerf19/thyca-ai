@@ -12,10 +12,10 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
-from thyca.vault import VaultCorruptError
+from thyca.vault import VaultCorruptError, VaultError
 from thyca.vault.handles import has_handles
 
-from .errors import ConfigError
+from .errors import ConfigError, KeyLockedError
 
 if TYPE_CHECKING:
     from thyca.vault import VaultService
@@ -24,8 +24,12 @@ if TYPE_CHECKING:
     from .root import Config
 
 
-def _resolve_api_key(apiKey: str | None, apiKeyEnv: str) -> str:
-    """Shared secret resolution for ProviderCfg/ProviderEntry."""
+def _resolve_api_key(apiKey: str | None, apiKeyEnv: str, *, locked: bool = False) -> str:
+    """Shared secret resolution for ProviderCfg/ProviderEntry.
+
+    ``locked`` says that the vault holds a key it cannot hand out now; the
+    environment variable still comes first.
+    """
     if apiKey:
         if apiKey.startswith("!"):
             raise ConfigError(
@@ -35,6 +39,8 @@ def _resolve_api_key(apiKey: str | None, apiKeyEnv: str) -> str:
         return apiKey
     value = os.environ.get(apiKeyEnv, "")
     if not value:
+        if locked:
+            raise KeyLockedError()
         raise ConfigError(
             f"{apiKeyEnv} not set — export {apiKeyEnv} "
             "or save the key in the vault (secrets.db)"
@@ -61,10 +67,11 @@ def merge_vault_keys(config: Config, vault: VaultService) -> Config:
     """Overlay unlocked vault provider keys and their address bindings.
 
     Legacy unbound records are bound once here to their current addresses (or to
-    no address when their provider is gone) and persisted in the vault.
+    no address when their provider is gone) and persisted in the vault. A locked
+    vault only marks the providers whose key it holds.
     """
     if vault.is_locked():
-        return config
+        return _mark_locked_keys(config, vault)
     providers = dict(config.providers)
     changed = False
     for pid in vault.provider_key_presence():
@@ -80,6 +87,17 @@ def merge_vault_keys(config: Config, vault: VaultService) -> Config:
             providers[pid] = replace(entry, apiKey=key, keyAddresses=addresses)
             changed = True
     return replace(config, providers=providers) if changed else config
+
+
+def _mark_locked_keys(config: Config, vault: VaultService) -> Config:
+    try:
+        stored = vault.provider_key_presence()
+    except VaultError:
+        return config
+    return replace(config, providers={
+        pid: replace(entry, keyLocked=True) if pid in stored else entry
+        for pid, entry in config.providers.items()
+    })
 
 
 def merge_saved_keys(payload: dict, config: Config) -> dict:

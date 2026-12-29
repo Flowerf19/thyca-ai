@@ -35,6 +35,7 @@ from thyca.app.turn_options import (
     InvalidTurnOption,
     InvalidTurnText,
     _clean_turn_text,
+    note_turn_route,
     resolve_bot_cfg,
     resolve_bot_provider,
 )
@@ -69,7 +70,7 @@ from thyca.bots.room_context import room_delta
 from thyca.bots.runtime import BotRuntime, filtered_tool_schemas
 from thyca.bots.settings import SettingsError
 from thyca.bots.status import AgentStatusTracker, workspace_status
-from thyca.configs import Config, ConfigError, KeyAddressError, McpServerCfg, load
+from thyca.configs import Config, ConfigError, McpServerCfg, ProviderKeyError, load
 from thyca.configs.coordination import CoordinationError, hold
 from thyca.conversations.runtime import ConversationManager, ConversationRuntime
 from thyca.conversations.runtime.models import is_blank
@@ -1419,21 +1420,24 @@ class ChatApp:
                 reply = result.reply
             except asyncio.CancelledError:
                 raise
-            except KeyAddressError as exc:
+            except ProviderKeyError as exc:
+                note_turn_route(exc, turn_cfg)
                 try:
                     conversations.load(conversation_id)
-                    conversations.mark_turn_error("key_address_changed", str(exc), actor=bot_id)
+                    conversations.mark_turn_error(exc.code, str(exc), actor=bot_id)
                 except Exception:
                     pass
                 raise
             except LLMError as exc:
+                note_turn_route(exc, turn_cfg)
                 try:
                     conversations.load(conversation_id)
                     conversations.mark_turn_error("llm_error", str(exc), actor=bot_id)
                 except Exception:
                     pass
                 raise
-            except Exception:
+            except Exception as exc:
+                note_turn_route(exc, turn_cfg)
                 try:
                     conversations.load(conversation_id)
                     conversations.mark_turn_error("chat_unavailable", "chat unavailable", actor=bot_id)

@@ -100,6 +100,9 @@ class Turn:
         assert len(self.cards()) > number, f"no card came: {self.events} {self.error!r}"
         return self.cards()[number]
 
+    def running(self) -> bool:
+        return self._thread.is_alive()
+
     def done(self, seconds: float = 15) -> Turn:
         self._thread.join(seconds)
         assert not self._thread.is_alive(), "the turn did not end"

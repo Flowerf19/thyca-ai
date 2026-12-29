@@ -17,6 +17,7 @@ import pytest
 from approval_world import DENIED, EXPIRED, NOBODY, World, bash, until
 
 from thyca.app.chat_app import TurnCancelled
+from thyca.bots.card import BotModel
 
 DENIED_CHANGE = DENIED.replace("command", "change")
 NOBODY_CHANGE = NOBODY.replace("command", "change")
@@ -484,6 +485,35 @@ def test_a_card_that_changed_while_the_question_was_open_is_refused(world: World
         "not run: the bot's card changed while the question was open. Ask again."]
 
 
+def test_a_bot_whose_model_is_gone_is_no_way_around_the_question(world: World) -> None:
+    world.set_card("coder", model=BotModel(id="model-da-go"))
+    turn = world.start("thyca", [edit("coder", bash="allow")])
+    world.answer(turn.card(), "deny")
+    turn.done()
+    assert world.level("coder") == "ask"
+
+
+def test_a_new_bot_and_its_raise_in_one_reply_still_need_a_yes(world: World) -> None:
+    turn = world.start("thyca", [new_bot(tools=["bash"]), edit("moi", bash="allow")])
+    time.sleep(1)
+    for card in turn.cards():
+        world.answer(card, "deny")
+    turn.done()
+    assert world.level("moi") == "ask"
+
+
+@pytest.mark.parametrize("more", [
+    {"thinking": "rat-cao"}, {"tint": "khong-co"}, {"schedule": ""}, {"model": "khong-co"},
+    {"role": " "}, {"persona": "---"}, {"skills": ["khong-co"]}, {"memory": {}}])
+def test_no_other_field_hides_a_free_new_bot(world: World, more: dict) -> None:
+    turn = world.start("thyca", [new_bot(bash="allow", tools=["bash"], **more)])
+    until(lambda: turn.cards() or not turn.running())
+    for card in turn.cards():
+        world.answer(card, "deny")
+    turn.done()
+    assert not world.app._bots.exists("moi")
+
+
 def new_bot(**more) -> tuple[str, dict]:
     return "bot_create", {"bot_id": "moi", "role": "Mới", "description": "bot mới", **more}
 
@@ -656,6 +686,53 @@ def test_one_card_has_one_outcome(world: World) -> None:
     assert len(turn.closed()) == 1
 
 
+def test_always_is_saved_only_when_it_is_the_outcome(world: World) -> None:
+    commands = [f"echo dua-{number}" for number in range(12)]
+    turn = world.start("coder", [bash(command) for command in commands])
+    turn.card(11)
+    won: dict[str, list[str]] = {command: [] for command in commands}
+
+    def press(card: dict, decision: str, gate: threading.Barrier) -> None:
+        gate.wait()
+        if world.answer(card, decision)[0] == 200:
+            won[card["command"]].append(decision)
+
+    for card in turn.cards():
+        gate = threading.Barrier(2)
+        threads = [threading.Thread(target=press, args=(card, decision, gate))
+                   for decision in ("always", "deny")]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+    turn.done()
+    assert all(len(decisions) == 1 for decisions in won.values())
+    saved = {rule["command"] for rule in world.rules("coder")}
+    assert saved == {command for command, decisions in won.items() if decisions == ["always"]}
+
+
+def test_a_yes_in_the_last_moment_is_kept_or_refused_but_never_lost(
+    world: World, monkeypatch
+) -> None:
+    monkeypatch.setattr("thyca.bots.command_approval.APPROVAL_TIMEOUT_S", 0.8)
+    turn = world.start("coder", [bash(mark(world, f"m{number}")) for number in range(16)])
+    turn.card(15)
+    begun, kept = time.monotonic(), []
+
+    def press(number: int, card: dict) -> None:
+        time.sleep(max(0, 0.72 + number * 0.006 - (time.monotonic() - begun)))
+        if world.answer(card, "once")[0] == 200:
+            kept.append(card["command"])
+
+    threads = [threading.Thread(target=press, args=pair) for pair in enumerate(turn.cards())]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    turn.done()
+    assert sorted(mark(world, word) for word in marks(world)) == sorted(kept)
+
+
 def test_a_page_that_reloads_gets_the_card_and_its_end(world: World) -> None:
     turn = world.start("coder", [bash(mark(world))])
     card = turn.card()
@@ -693,6 +770,6 @@ def test_the_bot_is_waiting_only_while_a_card_is_open(world: World) -> None:
     time.sleep(0.2)
     assert state() == "waiting"
     world.answer(second, "once")
-    until(lambda: state() == "working")
+    until(lambda: state() in ("running", "thinking"))
     turn.done()
     assert state() == "done"

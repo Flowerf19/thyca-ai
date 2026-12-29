@@ -116,7 +116,7 @@ def _log_turn_failure(
     model and provider are the ones the turn noted on its error; the request's
     own choice and the default stand in when it failed before that.
     """
-    from thyca.app.turn_options import turn_route  # noqa: PLC0415 -- reason: serve/ lazy app import boundary
+    from thyca.app.turns.options import turn_route  # noqa: PLC0415 -- reason: serve/ lazy app import boundary
 
     try:
         route = turn_route(exc)

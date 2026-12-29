@@ -13,7 +13,7 @@ import json
 import sys
 
 from thyca.bots.context import current_bot_turn_context
-from thyca.bots.mcp_config import BotMcpError
+from thyca.bots.mcp.config import BotMcpError
 from thyca.bots.registry import RegistryError
 from thyca.memories.identity import current_bot_id
 from thyca.tools.registry import ToolRegistry, ToolSpec

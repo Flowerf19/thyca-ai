@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from thyca.agents.compacting import compact_with_llm
 from thyca.app.summarizing import LlmSummarizer
-from thyca.app.turn_options import (
+from thyca.app.turns.options import (
     overlay_turn_cfg,
     resolve_bot_cfg,
     resolve_bot_provider,

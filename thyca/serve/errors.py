@@ -34,7 +34,7 @@ def _with_json(handler, fn, *, error: str = "invalid body"):
 
 def parse_turn_body(payload: dict) -> tuple[str, str | None, str | None, bool]:
     """Shared by /turn and /turn/stream. Extra keys ignored."""
-    from thyca.app.turn_options import _clean_turn_text, validate_turn_options  # noqa: PLC0415 -- reason: serve/ lazy app import boundary
+    from thyca.app.turns.options import _clean_turn_text, validate_turn_options  # noqa: PLC0415 -- reason: serve/ lazy app import boundary
 
     model, effort, retry = validate_turn_options(payload)
     if retry:

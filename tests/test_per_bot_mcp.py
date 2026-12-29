@@ -10,7 +10,7 @@ from mcp.types import TextContent, Tool
 
 from thyca.app.chat_app import ChatApp
 from thyca.bots.card import BotCard
-from thyca.bots.mcp_config import BotMcpError
+from thyca.bots.mcp.config import BotMcpError
 from thyca.bots.policy import BotPolicy, bind_hidden_tools, reset_hidden_tools
 from thyca.bots.runtime import filtered_tool_schemas
 from thyca.bots.scheduler import tick

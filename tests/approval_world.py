@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+import pytest
 from seeded_config import seeded_config
 
 from thyca.app.chat_app import ChatApp
@@ -26,6 +27,8 @@ DENIED = ("not run: the user denied this command. Do not retry it or work around
 EXPIRED = "not run: no answer to the approval request."
 NOBODY = ("not run: this command needs approval and nobody can approve it here. "
           "Report it to the user.")
+DENIED_CHANGE = DENIED.replace("command", "change")
+NOBODY_CHANGE = NOBODY.replace("command", "change")
 
 
 def bash(command: str, **more) -> tuple[str, dict]:
@@ -198,3 +201,35 @@ class World:
 
     def rules_file(self, bot: str) -> Path:
         return self.root / "bots" / bot / "command_rules.json"
+
+
+@pytest.fixture
+def world(tmp_path: Path):
+    made = World(tmp_path)
+    yield made
+    made.close()
+
+
+def log(world: World) -> Path:
+    return world.root / "dau-vet.txt"
+
+
+def mark(world: World, word: str = "x") -> str:
+    return f"echo {word} >> {log(world)}"
+
+
+def marks(world: World) -> list[str]:
+    return log(world).read_text().split() if log(world).exists() else []
+
+
+def still_nothing(world: World) -> None:
+    time.sleep(0.3)
+    assert marks(world) == []
+
+
+def edit(bot: str, **patch) -> tuple[str, dict]:
+    return "bot_edit_card", {"bot_id": bot, **patch}
+
+
+def send(bot: str) -> tuple[str, dict]:
+    return "bot_send", {"bot_id": bot, "message": "làm giúp"}

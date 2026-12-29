@@ -18,7 +18,7 @@ from seeded_config import seeded_config
 
 from thyca.agents.events import TurnEvent
 from thyca.app.chat_app import ChatApp, InvalidTurnText
-from thyca.app.loop_turns import TurnCancelled
+from thyca.app.turns.loop import TurnCancelled
 from thyca.app.webui_channel import WebUIChannelAdapter
 from thyca.bots.card import BotCard
 from thyca.bots.workspace_store import WorkspaceStore

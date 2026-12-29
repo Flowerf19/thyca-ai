@@ -11,8 +11,9 @@ import pytest
 from seeded_config import seeded_config
 
 from tests.test_cli import FakeLLM
-from thyca.app.chat_app import ChatApp, ConnectFactory
-from thyca.app.turn_options import InvalidTurnOption
+from thyca.app.chat_app import ChatApp
+from thyca.app.turns.bot import ConnectFactory
+from thyca.app.turns.options import InvalidTurnOption
 from thyca.bots.card import BotCard
 from thyca.bots.room_context import fingerprint, public_room_messages
 from thyca.configs import McpServerCfg, ModelCfg, ProviderEntry, default_config, load, save

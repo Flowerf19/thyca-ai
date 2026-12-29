@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
-from thyca.app.turn_options import resolve_bot_cfg, resolve_bot_provider
+from thyca.app.turns.options import resolve_bot_cfg, resolve_bot_provider
 from thyca.core.protocol import Message
 from thyca.llms.llm_factory import ConnectFactory
 

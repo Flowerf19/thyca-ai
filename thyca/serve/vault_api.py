@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from thyca.bots.mcp_config import (
+from thyca.bots.mcp.config import (
     BotMcpError,
     BotMcpSecretMoveError,
     bot_mcp_to_public_dict,
@@ -12,7 +12,7 @@ from thyca.bots.mcp_config import (
     read_bot_mcp,
     write_bot_mcp,
 )
-from thyca.bots.mcp_requests import McpRequestStore
+from thyca.bots.mcp.requests import McpRequestStore
 from thyca.bots.registry import BotRegistry, RegistryError
 from thyca.serve.errors import _with_json
 from thyca.serve.secret_move import _key_may_move

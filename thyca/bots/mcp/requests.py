@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from thyca.bots.mcp_config import _SERVER_NAME_RE, BotMcpError, _parse_servers
+from thyca.bots.mcp.config import _SERVER_NAME_RE, BotMcpError, _parse_servers
 from thyca.bots.settings import _check_bot_id
 from thyca.configs import atomic_write_text
 from thyca.vault import has_handles

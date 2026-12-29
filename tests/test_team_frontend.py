@@ -37,6 +37,9 @@ MEMORIES_JS = UI / "memories" / "js" / "memories.js"
 DASHBOARD_JS = UI / "dashboard" / "js" / "dashboard.js"
 TRACE_JS = UI / "trace" / "js" / "trace.js"
 PROFILE_JS = UI / "profile" / "js" / "profile.js"
+PROFILE_SETTINGS_JS = UI / "profile" / "js" / "settings.js"
+PROFILE_EDITOR_JS = UI / "profile" / "js" / "editor.js"
+PROFILE_ACCESS_JS = UI / "profile" / "js" / "access.js"
 
 BASE_CSS = SHARE / "base.css"
 DOCK_CSS = SHARE / "dock.css"
@@ -53,7 +56,7 @@ _PAGES = {
     "provider": (PROVIDER_JS,),
     "memories": (MEMORIES_JS,),
     "dashboard": (TRACE_JS, DASHBOARD_JS),
-    "profile": (PROFILE_JS,),
+    "profile": (PROFILE_SETTINGS_JS, PROFILE_EDITOR_JS, PROFILE_ACCESS_JS, PROFILE_JS),
 }
 
 _RUNNER = r"""
@@ -112,7 +115,7 @@ def _unit_factory_source(path: Path, source: str) -> str:
     narrow extractor preserves existing unit coverage of page helpers; fail
     loudly if the production wrapper shape changes unexpectedly.
     """
-    if path.parent.name != 'js' or path.parent.parent.name not in {'dashboard', 'memories', 'profile', 'provider', 'settings', 'trace'}:
+    if path.parent.name != 'js' or path.parent.parent.name not in {'dashboard', 'memories', 'profile', 'provider', 'settings', 'trace'} or path.name != f'{path.parent.parent.name}.js':
         return source
     page = path.parent.parent.name
     if page == 'trace':
@@ -137,6 +140,8 @@ def _unit_factory_source(path: Path, source: str) -> str:
         variables.update(names)
         if kind == 'let':
             mutable.update(names)
+    for names in re.findall(r"^const \{ ([\w$, ]+) \} = \w+;$", body, re.MULTILINE):
+        variables.update(names.split(', '))
     excluded = {'ctx', 'root', '$', '$$', 'selectedBot'}
     functions.difference_update(excluded)
     variables.difference_update(excluded)
@@ -2516,7 +2521,7 @@ def test_index_html_scripts_defs_and_static_markup() -> None:
         "../share/dock.js", "../share/team.js", "../share/work.js", "../share/avatars/studio.js", "../share/shell-app.js",
         *(f"js/cards/{name}.js" for name in ("approval", "question", "error", "key", "key-share", "mcp", "command")),
         "js/chat.js", "js/stage.js", "../share/router.js", "js/app.js",
-        "../trace/js/trace.js", "../dashboard/js/dashboard.js", "../memories/js/memories.js", "../profile/js/profile.js", "../provider/js/provider.js",
+        "../trace/js/trace.js", "../dashboard/js/dashboard.js", "../memories/js/memories.js", "../profile/js/settings.js", "../profile/js/editor.js", "../profile/js/access.js", "../profile/js/profile.js", "../provider/js/provider.js",
     ], "script order changed"
     assert all((CHAT_DIR / src).resolve().is_file() for src in scripts)
     assert {(CHAT_DIR / src).resolve() for src in scripts} == {f.resolve() for f in UI.rglob("*.js") if "avatars/planets" in f.as_posix()} | {
@@ -2542,7 +2547,7 @@ def test_studio_copy_names_the_planet_workshop() -> None:
 def test_profile_and_shell_use_shared_avatar_and_local_prefs() -> None:
     """Profile reuses the shared avatar() for bot dossiers and shell.js keeps
     UI preferences localStorage-only (no API calls)."""
-    profile_js = PROFILE_JS.read_text(encoding="utf-8")
+    profile_js = "\n".join(path.read_text(encoding="utf-8") for path in _PAGES["profile"])
     assert "avatar(b, b.state" in profile_js
     assert "thyca.ui.preferences" not in profile_js
     assert "import(" not in profile_js

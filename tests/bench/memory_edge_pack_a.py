@@ -23,7 +23,8 @@ from thyca.bots.bus import Bus
 from thyca.bots.card import BotCard, BotMemoryPolicy
 from thyca.bots.context import BotTurnContext, bind_bot_turn_context, reset_bot_turn_context
 from thyca.bots.registry import SYSTEM_BOT_ID, BotRegistry
-from thyca.bots.runtime import BotRuntime, _segment_checkpointed
+from thyca.bots.runtime.flush import _segment_checkpointed
+from thyca.bots.runtime.runner import BotRuntime
 from thyca.bots.timeline import CanonicalConversationStore, WorkspaceTimeline
 from thyca.bots.workspace_context import WorkspaceContextBuilder
 from thyca.configs import Config, LimitsCfg, ProviderEntry, load, save

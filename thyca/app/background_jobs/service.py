@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 from thyca.agents.compacting import compact_with_llm
 from thyca.app.summarizing import LlmSummarizer
-from thyca.app.turn_options import resolve_bot_cfg, resolve_bot_provider
+from thyca.app.turns.options import resolve_bot_cfg, resolve_bot_provider
 from thyca.conversations.runtime import ConversationManager
 from thyca.conversations.runtime.wire import is_sidecar_message, updated_at
 from thyca.core.protocol import utc_now_ts

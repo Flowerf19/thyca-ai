@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 created: 2026-12-29
 last_updated: 2026-12-29
 issue: THY-2
@@ -7,7 +7,7 @@ issue: THY-2
 
 # Thẻ duyệt lệnh cho mức "hỏi trước"
 
-Thiết kế đã được user chốt ngày 2026-12-29. Kế hoạch này chưa được duyệt để code.
+User chốt thiết kế ("chốt.") và duyệt triển khai ("oke triển khai đi") ngày 2026-12-29. Luật nằm ở `.agents/decisions/2026-12-29-command-approval.md`.
 
 ## Mục tiêu
 

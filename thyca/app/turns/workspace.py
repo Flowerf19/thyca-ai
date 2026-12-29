@@ -145,7 +145,7 @@ class WorkspaceTurnService:
                     event_sink(turn_event)
 
             def executor():
-                return app._run_bot_turn(
+                return app._bot_turns.run_bot_turn(
                     conversation_id,
                     cleaned,
                     sink,

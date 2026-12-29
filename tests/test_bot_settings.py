@@ -16,7 +16,8 @@ from filelock import FileLock
 from seeded_config import seeded_config
 
 import thyca.bots.registry as registry_mod
-from thyca.app.chat_app import ChatApp, ConnectFactory
+from thyca.app.chat_app import ChatApp
+from thyca.app.turns.bot import ConnectFactory
 from thyca.bots.admin_tools import apply_card_edit
 from thyca.bots.bus import new_span_id, new_trace_id
 from thyca.bots.card import BotCard, BotLimits, BotModel

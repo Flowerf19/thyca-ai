@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import shutil
 import stat as _stat
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -316,7 +317,9 @@ class BotRegistry:
                     counts[variant] += 1
         return min(CHILD_AVATAR_VARIANTS, key=lambda variant: counts[variant])
 
-    def create(self, card: BotCard) -> BotCard:
+    def create(
+        self, card: BotCard, *, check_guard: Callable[[], None] | None = None
+    ) -> BotCard:
         """Write a new bot directory from a validated card.
 
         Enforces at most ``MAX_CHILD_BOTS`` (9) child bots (+ ``thyca`` =
@@ -342,6 +345,8 @@ class BotRegistry:
             dest.mkdir(parents=True, exist_ok=True)
             dest.chmod(0o700)
             with self._bot_lock(card.bot_id):
+                if check_guard is not None:
+                    check_guard()
                 self._persist_settings_first(
                     card.bot_id, replace(doc.card, limits=card.limits)
                 )
@@ -351,7 +356,12 @@ class BotRegistry:
         return self.require(card.bot_id)
 
     def update_card(
-        self, bot_id: str, card: BotCard, *, model_changed: bool = True
+        self,
+        bot_id: str,
+        card: BotCard,
+        *,
+        model_changed: bool = True,
+        check_guard: Callable[[], None] | None = None,
     ) -> BotCard:
         """Replace the card of an existing bot (bots cannot self-edit —
         callers enforce who may invoke this; see admin tools).
@@ -362,6 +372,8 @@ class BotRegistry:
         model for identity-only edits built from a stale snapshot."""
         with self._bot_lock(bot_id):
             current = self.require(bot_id)
+            if check_guard is not None:
+                check_guard()
             if (current.system or bot_id == "thyca") and card.name != current.name:
                 raise RegistryError("cannot rename the system bot")
             if card.bot_id != bot_id:

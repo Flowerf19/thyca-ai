@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING
 from thyca.agents.events import TurnEvent
 from thyca.agents.reply import ContentDelta
 from thyca.agents.thinking import ThinkingDelta
+from thyca.bots.command_approval import ApprovalClosed, ApprovalRequested
 from thyca.serve.errors import public_turn_error
 from thyca.serve.turn_state import TurnHub
 
@@ -175,7 +176,7 @@ def pump_stream(
                 break
             if terminal:
                 continue
-            if isinstance(item, (TurnEvent, ThinkingDelta, ContentDelta)):
+            if isinstance(item, (TurnEvent, ThinkingDelta, ContentDelta, ApprovalRequested, ApprovalClosed)):
                 write_line(handler.wfile, item.to_dict())
                 continue
             _kind, value = item

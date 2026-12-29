@@ -57,6 +57,7 @@ class _Turn:
     actions: dict[str, list[_Action]] = field(default_factory=dict)
     seen_invocations: set[str] = field(default_factory=set)
     wait_kind: str | None = None
+    approvals_open: int = 0
 
 
 @dataclass
@@ -224,6 +225,40 @@ class AgentStatusTracker:
                 reason="ask_user" if card_type == "question" else "report_error",
             )
 
+    def note_approval_opened(self, bot_id: object, span_id: object) -> None:
+        with self._lock:
+            turn = self._active.get(span_id) if isinstance(span_id, str) else None
+            if turn is not None and turn.bot_id == bot_id:
+                turn.approvals_open += 1
+
+    def note_approval_closed(self, bot_id: object, span_id: object) -> None:
+        with self._lock:
+            turn = self._active.get(span_id) if isinstance(span_id, str) else None
+            if turn is not None and turn.bot_id == bot_id and turn.approvals_open > 0:
+                turn.approvals_open -= 1
+
+    @staticmethod
+    def _apply_approval_wait(base: dict, active: list[_Turn], *, full: bool) -> bool:
+        waiting = [turn for turn in active if turn.approvals_open > 0]
+        if not waiting:
+            return False
+        rep = waiting[0]
+        fields = {
+            "state": "waiting",
+            "since": _format_ts(rep.started_at),
+            "updated_at": _format_ts(rep.updated_at),
+            "phase": "user",
+            "waiting_on": {"kind": "user"},
+        }
+        if full:
+            fields.update(
+                room_id=rep.room_id or None,
+                trace_id=rep.trace_id,
+                span_id=rep.span_id,
+            )
+        base.update(**fields)
+        return True
+
     def finish_turn(
         self,
         bot_id: object,
@@ -351,6 +386,8 @@ class AgentStatusTracker:
                 base["state"] = "offline"
                 return base
             if active:
+                if self._apply_approval_wait(base, active, full=True):
+                    return base
                 thinking = [turn for turn in active if turn.phase == "llm"]
                 rep = thinking[0] if thinking else active[0]
                 base.update(
@@ -467,6 +504,8 @@ class AgentStatusTracker:
             ]
             base["calls"] = calls
             if active:
+                if self._apply_approval_wait(base, active, full=False):
+                    return base
                 thinking = [turn for turn in active if turn.phase == "llm"]
                 rep = thinking[0] if thinking else active[0]
                 base.update(

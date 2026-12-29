@@ -8,7 +8,7 @@ policy reads the thyca root for its protected-path checks.
 from __future__ import annotations
 
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 
     from thyca.agents.act import Act
     from thyca.agents.think import LLMPort
+    from thyca.bots.command_approval import CommandGrant
     from thyca.conversations.runtime.store import ConversationStore
     from thyca.memories.active import ActiveMemory, ActiveState
 
@@ -35,6 +36,7 @@ class BotTurnScope:
     mcp_status: str = ""
     mcp_visibility: Callable[[str], tuple[frozenset[str], frozenset[str]]] | None = None
     mcp_schemas: Callable[[str], dict[str, dict]] | None = None
+    command_approvals: Any = None
 
 
 @dataclass
@@ -53,6 +55,11 @@ class BotTurnContext:
     window: Any = None
     pending_private_id: str | None = None
     compact: Callable[..., Awaitable[dict]] | None = None
+    can_ask_approval: bool = False
+    bash_level: str | None = None
+    approval_status_tracker: Any = None
+    denied_commands: set[tuple[str, str]] = field(default_factory=set)
+    denied_changes: set[tuple] = field(default_factory=set)
 
 
 _turn_context: ContextVar[BotTurnContext | None] = ContextVar(
@@ -70,3 +77,20 @@ def reset_bot_turn_context(token) -> None:
 
 def current_bot_turn_context() -> BotTurnContext | None:
     return _turn_context.get()
+
+
+_command_grant: ContextVar[CommandGrant | None] = ContextVar(
+    "thyca_command_grant", default=None
+)
+
+
+def bind_command_grant(grant: CommandGrant):
+    return _command_grant.set(grant)
+
+
+def reset_command_grant(token) -> None:
+    _command_grant.reset(token)
+
+
+def current_command_grant() -> CommandGrant | None:
+    return _command_grant.get()

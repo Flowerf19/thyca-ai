@@ -318,7 +318,7 @@ def test_default_webui_has_index() -> None:
     assert "'/api/memory/reinforce'" in raw
     assert "'/api/memory/forget'" in raw
     assert "canonical" not in raw
-    profile = (WEBUI / "ui" / "profile" / "js" / "profile.js").read_text(encoding="utf-8")
+    profile = "\n".join((WEBUI / "ui" / "profile" / "js" / name).read_text(encoding="utf-8") for name in ("profile.js", "settings.js", "editor.js", "access.js"))
     assert "postJson('/api/memory/canonical'" in profile
 
 
@@ -330,7 +330,7 @@ def test_profile_screen_renders_markdown() -> None:
     The root app serves the Chat document and mounts Profile into its retained
     workspace. The factory owns the tab/doc markup, markdown pipeline, and
     page-local edit dialog; util.js owns shared route links."""
-    script = (WEBUI / "ui" / "profile" / "js" / "profile.js").read_text(encoding="utf-8")
+    script = "\n".join((WEBUI / "ui" / "profile" / "js" / name).read_text(encoding="utf-8") for name in ("profile.js", "settings.js", "editor.js", "access.js"))
     css = (WEBUI / "ui" / "profile" / "profilecss" / "profile.css").read_text(encoding="utf-8")
     util = (WEBUI / "ui" / "share" / "util.js").read_text(encoding="utf-8")
     base_css = (WEBUI / "ui" / "share" / "base.css").read_text(encoding="utf-8")

@@ -1,5 +1,5 @@
 ---
-status: approved
+status: done
 created: 2026-12-29
 last_updated: 2026-12-29
 issue: THY-2

@@ -2547,7 +2547,7 @@ def test_studio_copy_names_the_planet_workshop() -> None:
 def test_profile_and_shell_use_shared_avatar_and_local_prefs() -> None:
     """Profile reuses the shared avatar() for bot dossiers and shell.js keeps
     UI preferences localStorage-only (no API calls)."""
-    profile_js = PROFILE_JS.read_text(encoding="utf-8")
+    profile_js = "\n".join(path.read_text(encoding="utf-8") for path in _PAGES["profile"])
     assert "avatar(b, b.state" in profile_js
     assert "thyca.ui.preferences" not in profile_js
     assert "import(" not in profile_js

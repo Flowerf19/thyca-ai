@@ -153,5 +153,5 @@ async function loadBotSecurity(botId) {
   }
   }
 
-  return { botVault, renderBotAccess, loadBotSecurity, handleClick };
+  return { botVault, loadBotSecurity, handleClick };
 };

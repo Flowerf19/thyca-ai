@@ -29,25 +29,21 @@ from thyca.app.toolchain import (
     install_mcp_specs,
     report_spawn_diags,
 )
-from thyca.app.turns.event import current_channel_event
+from thyca.app.turns.bot import BotTurnDeps, BotTurnService
 from thyca.app.turns.loop import _CANCEL_WAIT_S, TurnCancelled, _LoopTurns
 from thyca.app.turns.options import (
     InvalidTurnOption,
     InvalidTurnText,
     _clean_turn_text,
-    note_turn_route,
-    resolve_bot_cfg,
-    resolve_bot_provider,
 )
 from thyca.app.turns.workspace import WorkspaceTurnService
 from thyca.app.webui_channel import WebUIChannelAdapter, WebUIOutboundAdapter
 from thyca.bots.admin_tools import AdminDeps, register_admin_tools
 from thyca.bots.admin_tools.skill_share import register_skill_share_tools
-from thyca.bots.bus import Bus, new_span_id, new_trace_id
+from thyca.bots.bus import Bus
 from thyca.bots.channel_tools import register_channel_tools
 from thyca.bots.channels import ChannelActionService, ChannelRegistry
 from thyca.bots.command_approval import CommandApprovals
-from thyca.bots.context import BotTurnScope
 from thyca.bots.exchanges import collect_exchange_rooms, pair_thread, partners_for
 from thyca.bots.key_tools import register_key_tools
 from thyca.bots.mcp.requests import McpRequest, McpRequestStore
@@ -56,13 +52,10 @@ from thyca.bots.mcp.tools import register_mcp_tools
 from thyca.bots.policy import BotPolicy
 from thyca.bots.private_followups import PrivateFollowupStore
 from thyca.bots.registry import BotRegistry
-from thyca.bots.room_context import fingerprint as _fp
-from thyca.bots.room_context import public_room_messages as _prm
-from thyca.bots.room_context import room_delta
 from thyca.bots.runtime import BotRuntime, filtered_tool_schemas
 from thyca.bots.settings import SettingsError
 from thyca.bots.status import AgentStatusTracker, workspace_status
-from thyca.configs import Config, ConfigError, ProviderKeyError, load
+from thyca.configs import Config, ConfigError, load
 from thyca.configs.coordination import CoordinationError, hold
 from thyca.conversations.runtime import ConversationManager, ConversationRuntime
 from thyca.conversations.runtime.models import is_blank
@@ -79,10 +72,7 @@ from thyca.conversations.store.runtime import (
     require_no_legacy_conversations,
     runtime_reader_for,
 )
-from thyca.core.channel import WORK_REF_RE
 from thyca.core.protocol import Message
-from thyca.llms.llm_base import LLMError
-from thyca.llms.llm_factory import ConnectFactory
 from thyca.memories.active import ActiveMemory
 from thyca.memories.facade import MemoryFacade
 from thyca.serve.turn_state import TurnHub, TurnState
@@ -201,10 +191,10 @@ class ChatApp:
             prune_groups_for_bot=lambda bid: self._conversations_admin.prune_bot_from_groups(bid),
             delete_group=lambda gid: self._conversations_admin.delete_group(gid),
             vault=self._vault,
-            stop_bot_mcp=lambda bot_id: self._bot_mcp_service._stop_bot_mcp_on_delete(bot_id),
+            stop_bot_mcp=lambda bot_id: self._bot_mcp_service.stop_bot_mcp_on_delete(bot_id),
             bot_mcp_list=self.bot_mcp,
             propose_bot_mcp=self.propose_bot_mcp,
-            cancel_bot_mcp_request=lambda request_id: self._bot_mcp_service._mcp_requests.cancel(request_id),
+            cancel_bot_mcp_request=lambda request_id: self._bot_mcp_service.mcp_requests.cancel(request_id),
         )
         _deps.dm_card_post = self._posting.post_bot_dm_card
         register_admin_tools(self._registry, _deps)
@@ -261,20 +251,39 @@ class ChatApp:
             schedule_bot = getattr(self._mcp, "schedule_bot_servers", None)
             if callable(schedule_bot):
                 self._submit(
-                    schedule_bot(self._bot_mcp_service._all_bot_mcp_configs(), vault=self._vault)
+                    schedule_bot(self._bot_mcp_service.all_bot_mcp_configs(), vault=self._vault)
                 )
             self._tools = self._registry.to_openai_schema()
             self._mcp_status = ""
             self._act = Act(self._gateway, skills_root=root / "skills")
-            self._vault.subscribe_lock(self._bot_mcp_service._on_vault_lock)
-            self._vault.subscribe_unlock(self._bot_mcp_service._on_vault_unlock)
-            self._vault.subscribe_key_revoked(self._bot_mcp_service._on_vault_key_revoked)
-            self._vault.subscribe_grant_revoked(self._bot_mcp_service._on_vault_grant_revoked)
-            self._vault.subscribe_bot_key_updated(self._bot_mcp_service._on_vault_bot_key_updated)
+            self._vault.subscribe_lock(self._bot_mcp_service.on_vault_lock)
+            self._vault.subscribe_unlock(self._bot_mcp_service.on_vault_unlock)
+            self._vault.subscribe_key_revoked(self._bot_mcp_service.on_vault_key_revoked)
+            self._vault.subscribe_grant_revoked(self._bot_mcp_service.on_vault_grant_revoked)
+            self._vault.subscribe_bot_key_updated(self._bot_mcp_service.on_vault_bot_key_updated)
         except BaseException:
             self.shutdown()
             raise
 
+        self._bot_turns = BotTurnService(BotTurnDeps(
+            bots=self._bots,
+            runtime=self._runtime,
+            conversations=self._conversations,
+            injected_connect=self._injected_connect,
+            room_dm_owner=self._room_dm_owner,
+            act=self._act,
+            tools_fn=lambda: self._tools,
+            state=self._state,
+            memory=self._memory,
+            zone_fn=lambda: self._zone,
+            mcp_status_fn=lambda: self._mcp_status,
+            mcp_visibility=self._tool_visibility_for,
+            mcp_schemas=self._schemas_for_bot,
+            command_approvals=self._command_approvals,
+            consume_dm_pending=self._posting.consume_dm_pending,
+            record_bus_events=self._record_bus_events,
+            detail=self._detail,
+        ))
         self._delivery = A2ADeliveryService(A2ADeliveryDeps(
             root=self._root,
             conversations_store=self._conversations.store,
@@ -285,7 +294,7 @@ class ChatApp:
             injected_connect=self._injected_connect,
             display_meta=self._posting.display_meta,
             room_dm_owner=self._room_dm_owner,
-            room_delta_for=self._room_delta_for,
+            room_delta_for=self._bot_turns.room_delta_for,
             room_bots=self.room_bots,
         ))
         self._runtime.deliverer = self._delivery.deliver_envelope
@@ -438,7 +447,7 @@ class ChatApp:
 
     def _sync_mcp(self, turn_cfg: Config) -> None:
         """Converge global and per-bot MCP servers to current config and Vault state."""
-        bot_configs = self._bot_mcp_service._all_bot_mcp_configs()
+        bot_configs = self._bot_mcp_service.all_bot_mcp_configs()
         sync_bot = getattr(self._mcp, "sync_bot_servers", None)
         with self._mcp_lock:
             g_diags, g_removed = self._submit(self._mcp.sync(turn_cfg.mcpServers))
@@ -811,228 +820,6 @@ class ChatApp:
             if mention in active:
                 return mention
         return active[0] if active else (bots[0] if bots else "thyca")
-
-    def _room_cursor(self, bot_id: str, room_id: str) -> tuple[int, str] | None:
-        """This bot's room-context cursor (truth lives in the registry)."""
-        try:
-            return self._runtime.room_cursor(bot_id, room_id)
-        except Exception:
-            return None
-
-    def _room_delta_for(self, bot_id: str, room_id: str,
-                        room_messages: list) -> tuple[str, tuple[int, str] | None]:
-        """Unread public room text + next cursor for one bot (phase 2A)."""
-
-        return room_delta(room_messages, bot_id, self._room_cursor(bot_id, room_id))
-
-    async def _run_bot_turn(
-        self,
-        conversation_id: str,
-        text: str,
-        event_sink: EventSink | None = None,
-        *,
-        turn_cfg: Config,
-        effort: str | None,
-        retry: bool,
-        bot_id: str,
-        model_override: str | None = None,
-        diagnostic_sink: Callable[[dict], None] | None = None,
-    ) -> dict:
-        """Run one bot turn and record it into the room transcript.
-
-        The bot thinks in its private (bot x room) conversation; the room only
-        ever gains rows written here by the app layer (user row + the
-        bot's reply + fresh bus events), each stamped with
-        ``bot_id/kind/trace_id`` (contract §6/BE-6)."""
-        card = self._bots.require(bot_id)
-        operation_cfg = turn_cfg
-        turn_cfg = resolve_bot_cfg(
-            operation_cfg, card, model_override=model_override
-        )
-        conversations = ConversationManager(
-            limits=turn_cfg.effective_limits(),
-            timezone_name=turn_cfg.timeline.timezone,
-            store=self._conversations.store,
-        )
-        conversations.load(conversation_id)
-        room_row_exists = retry and conversations.truncate_to_last_user(actor=bot_id)
-        if retry and not room_row_exists:
-            raise InvalidTurnOption("no user")
-        prior = list(conversations.current.messages)
-        asked = None
-        asked_index = None
-        log_has_question = False
-        if retry:
-            asked_index = next(
-                (
-                    index for index in range(len(prior) - 1, -1, -1)
-                    if prior[index].role == "user"
-                ),
-                None,
-            )
-            if asked_index is not None:
-                asked = prior[asked_index]
-                log_has_question = self._runtime.has_question(
-                    bot_id, conversation_id, asked
-                )
-        new_turn = not retry or (
-            room_row_exists and asked is not None and not log_has_question
-        )
-        runtime_text = (
-            asked.content
-            if (retry and new_turn and asked is not None)
-            else text
-        )
-        provider = resolve_bot_provider(turn_cfg, card, effort_override=effort)
-        connect = self._injected_connect or ConnectFactory.create(
-            provider.api, provider
-        )
-        owns = self._injected_connect is None
-        room_context, room_cursor, room_after = "", None, None
-        current_msg = None
-        is_dm = self._room_dm_owner(conversation_id) is not None
-        if new_turn and not room_row_exists:
-
-            _ev = current_channel_event()
-            _row_meta = None
-            if _ev is not None:
-                _row_meta = {
-                    "event_id": _ev.event_id,
-                    "channel_id": _ev.channel_id,
-                    "window_id": _ev.window_id,
-                    "actor_kind": _ev.actor.kind,
-                }
-                _wr = getattr(_ev, "work_ref", None)
-                if isinstance(_wr, str) and WORK_REF_RE.fullmatch(_wr):
-                    _row_meta["work_id"] = _wr
-            current_msg = Message(
-                role="user", content=text,
-                meta=_row_meta or None)
-        if not is_dm:
-            try:
-
-                if new_turn and retry and asked_index is not None:
-                    delta_prior = prior[:asked_index]
-                    current_row = asked
-                else:
-                    delta_prior = prior
-                    current_row = current_msg
-                room_context, room_cursor = self._room_delta_for(
-                    bot_id, conversation_id, delta_prior)
-                if (
-                    current_row is not None
-                    and current_row.content
-                    and current_row.content.strip()
-                ):
-                    room_after = (
-                        len(_prm(delta_prior, bot_id)) + 1,
-                        _fp({"ts": current_row.ts, "speaker": "user",
-                             "content": current_row.content}),
-                    )
-                else:
-                    room_after = room_cursor
-            except Exception:
-                room_context, room_cursor, room_after = "", None, None
-        try:
-            scope = BotTurnScope(
-                store=self._conversations.store,
-                act=self._act,
-                tools=self._tools,
-                memory=self._memory,
-                state=self._state,
-                zone=self._zone,
-                injected_connect=connect,
-                mcp_status=self._mcp_status,
-                mcp_visibility=self._tool_visibility_for,
-                mcp_schemas=self._schemas_for_bot,
-                command_approvals=self._command_approvals,
-            )
-            trace_id = new_trace_id()
-            span_id = new_span_id()
-            if new_turn and not room_row_exists:
-                early_room = ConversationManager(
-                    limits=turn_cfg.effective_limits(),
-                    timezone_name=turn_cfg.timeline.timezone,
-                    store=self._conversations.store,
-                )
-                early_room.load(conversation_id)
-                early_room.append(
-                    current_msg
-                    if current_msg is not None
-                    else Message(role="user", content=text),
-                    actor=bot_id,
-                )
-                self._posting.consume_dm_pending(
-                    bot_id, conversation_id, room=early_room)
-            try:
-                result = await self._runtime.run_bot_turn_detailed(
-                    scope=scope,
-                    card=card,
-                    room_id=conversation_id,
-                    text=runtime_text,
-                    turn_cfg=operation_cfg,
-                    event_sink=event_sink,
-                    trace_id=trace_id,
-                    span_id=span_id,
-                    room_text=room_context,
-                    room_cursor_after=room_after,
-                    workspace_claimed=True,
-                    retry=retry and not new_turn,
-                    model_override=model_override,
-                    effort=effort,
-                    diagnostic_sink=diagnostic_sink,
-                )
-                reply = result.reply
-            except asyncio.CancelledError:
-                raise
-            except ProviderKeyError as exc:
-                note_turn_route(exc, turn_cfg)
-                try:
-                    conversations.load(conversation_id)
-                    conversations.mark_turn_error(exc.code, str(exc), actor=bot_id)
-                except Exception:
-                    pass
-                raise
-            except LLMError as exc:
-                note_turn_route(exc, turn_cfg)
-                try:
-                    conversations.load(conversation_id)
-                    conversations.mark_turn_error("llm_error", str(exc), actor=bot_id)
-                except Exception:
-                    pass
-                raise
-            except Exception as exc:
-                note_turn_route(exc, turn_cfg)
-                try:
-                    conversations.load(conversation_id)
-                    conversations.mark_turn_error("chat_unavailable", "chat unavailable", actor=bot_id)
-                except Exception:
-                    pass
-                raise
-            room = ConversationManager(
-                limits=turn_cfg.effective_limits(),
-                timezone_name=turn_cfg.timeline.timezone,
-                store=self._conversations.store,
-            )
-            room.load(conversation_id)
-            self._record_bus_events(room, conversation_id)
-            room.append(
-                Message(
-                    role="assistant",
-                    content=reply,
-                    meta=result.room_meta(
-                        kind="message", trace_id=trace_id, parent_span_id=None
-                    ),
-                ),
-                actor=bot_id,
-            )
-            landed = self._detail(room.current, turn_cfg, running=False)
-            return {**landed, "reply": reply}
-        finally:
-            if owns:
-                close = getattr(connect, "aclose", None)
-                if close is not None:
-                    await close()
 
     def _room_dm_owner(self, conversation_id: str) -> str | None:
         """Bot id if *conversation_id* is that bot's fixed DM, else None."""

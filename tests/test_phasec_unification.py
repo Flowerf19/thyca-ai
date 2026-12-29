@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 from seeded_config import seeded_config
 
-from thyca.app.chat_app import ChatApp, ConnectFactory
+from thyca.app.chat_app import ChatApp
+from thyca.app.turns.bot import ConnectFactory
 from thyca.bots.card import BotCard, BotMemoryPolicy, BotModel
 from thyca.bots.context import current_bot_turn_context
 from thyca.bots.workspace_context import build_workspace_hot

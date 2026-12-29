@@ -29,13 +29,13 @@ if TYPE_CHECKING:
 class BotMcpProposals:
     def __init__(self, service: BotMcpService) -> None:
         self._service = service
-        self._root = service._root
-        self._bots = service._bots
-        self._vault = service._vault
-        self._mcp_requests = service._mcp_requests
-        self._mcp_op_lock = service._mcp_op_lock
-        self._bot_server_statuses = service._bot_server_statuses
-        self._stderr = service._stderr
+        self._root = service.root
+        self._bots = service.bots
+        self._vault = service.vault
+        self._mcp_requests = service.mcp_requests
+        self._mcp_op_lock = service.mcp_op_lock
+        self._bot_server_statuses = service.bot_server_statuses
+        self._stderr = service.stderr
 
     def propose_bot_mcp(
         self,

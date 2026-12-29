@@ -379,14 +379,14 @@ def test_child_bot_isolation_deny_and_rollback(tmp_path: Path, monkeypatch: pyte
         def _boom(*_args, **_kwargs):
             raise BotMcpError("simulated write failure")
 
-        monkeypatch.setattr("thyca.app.chat_app.write_bot_mcp", _boom)
+        monkeypatch.setattr("thyca.bots.mcp.proposals.write_bot_mcp", _boom)
         code, failed = _req(
             base, "POST", "/api/bots/thyca/mcp/approve", {"request_id": rb_prop["request_id"]}
         )
         assert code == 400
         assert "simulated write failure" in failed["error"]
         assert vault.list_bot_keys("web-researcher")["shared"] == []
-        assert app._mcp_requests.get(rb_prop["request_id"]).status == "waiting"
+        assert app._bot_mcp_service._mcp_requests.get(rb_prop["request_id"]).status == "waiting"
     finally:
         httpd.shutdown()
         httpd.server_close()
@@ -428,7 +428,7 @@ def test_propose_mcp_never_decrypts_wildcard_handles_through_gateway(tmp_path: P
         assert secret not in stored_raw
         assert "{{key:thyca/wild_token}}" in stored_raw
 
-        req = app._mcp_requests.get(payload["request_id"])
+        req = app._bot_mcp_service._mcp_requests.get(payload["request_id"])
         assert req is not None
         assert req.env["WILD_TOKEN"] == "{{key:thyca/wild_token}}"
         assert req.args == ("--hint={{key:wild_token}}",)
@@ -560,12 +560,12 @@ def test_mcp_approval_hardening_concurrency_widening_rollback_and_ttl_override(
             ).content
         )
 
-        orig_write = app._mcp_requests.resolve
+        orig_write = app._bot_mcp_service._mcp_requests.resolve
 
         def _boom_resolve(*_a, **_kw):
             raise BotMcpError("simulated resolve failure")
 
-        monkeypatch.setattr(app._mcp_requests, "resolve", _boom_resolve)
+        monkeypatch.setattr(app._bot_mcp_service._mcp_requests, "resolve", _boom_resolve)
         code, fail_res = _req(
             base, "POST", "/api/bots/thyca/mcp/approve", {"request_id": widen_prop["request_id"]}
         )
@@ -577,7 +577,7 @@ def test_mcp_approval_hardening_concurrency_widening_rollback_and_ttl_override(
         assert restored.allowed_targets == ("mcp:old",)
         assert restored.expires_at == prior_grant.expires_at
 
-        monkeypatch.setattr(app._mcp_requests, "resolve", orig_write)
+        monkeypatch.setattr(app._bot_mcp_service._mcp_requests, "resolve", orig_write)
         code, ok_widen = _req(
             base,
             "POST",
@@ -691,14 +691,14 @@ def test_mcp_approval_hardening_concurrency_widening_rollback_and_ttl_override(
         def _boom_sync() -> None:
             raise RuntimeError("loop timeout")
 
-        monkeypatch.setattr(app, "sync_bot_mcp", _boom_sync)
+        monkeypatch.setattr(app._bot_mcp_service, "sync_bot_mcp", _boom_sync)
         code, sync_res = _req(
             base, "POST", "/api/bots/thyca/mcp/approve", {"request_id": sync_prop["request_id"]}
         )
         assert code == 200, sync_res
         assert sync_res["status"] == "approved"
         assert sync_res["server_status"]["status"] == "error"
-        assert app._mcp_requests.get(sync_prop["request_id"]).status == "approved"
+        assert app._bot_mcp_service._mcp_requests.get(sync_prop["request_id"]).status == "approved"
     finally:
         httpd.shutdown()
         httpd.server_close()
@@ -775,13 +775,13 @@ def test_mcp_approval_no_sync_under_lock_masked_pending_env_and_consistent_404(
         assert wrong_approve_code == 404
 
         sync_calls: list[bool] = []
-        orig_sync = app.sync_bot_mcp
+        orig_sync = app._bot_mcp_service.sync_bot_mcp
 
         def _observed_sync() -> None:
-            sync_calls.append(app._mcp_op_lock.locked())
+            sync_calls.append(app._bot_mcp_service._mcp_op_lock.locked())
             orig_sync()
 
-        monkeypatch.setattr(app, "sync_bot_mcp", _observed_sync)
+        monkeypatch.setattr(app._bot_mcp_service, "sync_bot_mcp", _observed_sync)
 
         code, ok_app = _req(
             base, "POST", "/api/bots/thyca/mcp/approve", {"request_id": prop["request_id"]}
@@ -824,7 +824,7 @@ def test_mcp_approval_no_sync_under_lock_masked_pending_env_and_consistent_404(
         def _do_delete_on_loop() -> None:
             barrier.wait()
             try:
-                app._submit(app._stop_bot_mcp_on_delete("coder"))
+                app._submit(app._bot_mcp_service._stop_bot_mcp_on_delete("coder"))
             except BaseException as exc:
                 delete_err.append(exc)
 

@@ -660,17 +660,13 @@ class BotRuntime:
                 _sink(event)
 
         parent_ctx = current_bot_turn_context()
-        if parent_ctx is not None and event_sink is parent_ctx.event_sink:
-            has_receiver = parent_ctx.can_ask_approval
-        else:
-            has_receiver = raw_sink is not None
-        _ev_now = current_channel_event()
+        turn_event = current_channel_event()
         can_ask_approval = (
-            not private_invocation
-            and has_receiver
-            and _ev_now is not None
-            and _ev_now.actor.kind == "user"
-            and (parent_ctx.can_ask_approval if parent_ctx is not None else True)
+            raw_sink is not None
+            and scope.command_approvals is not None
+            and turn_event is not None
+            and turn_event.actor.kind == "user"
+            and (parent_ctx is None or parent_ctx.can_ask_approval)
         )
         try:
 
@@ -1145,8 +1141,6 @@ class BotRuntime:
                 )
                 raise
             finally:
-                if scope.command_approvals is not None:
-                    scope.command_approvals.cancel_for_span(own_span)
                 reset_bot_turn_context(ctx_token)
                 reset_allowed_tools(allowed_token)
                 reset_hidden_tools(hidden_token)

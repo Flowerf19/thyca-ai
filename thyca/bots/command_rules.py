@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import threading
+from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -66,7 +67,7 @@ def _read_unlocked(bot_dir: Path) -> list[dict[str, str]]:
         raise CommandRulesError("command rules file is unavailable") from exc
     try:
         data = json.loads(text)
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, RecursionError) as exc:
         raise CommandRulesError("command rules file is malformed") from exc
     if not isinstance(data, dict) or set(data) != {"allow"} or not isinstance(data["allow"], list):
         raise CommandRulesError("command rules file is malformed")
@@ -86,33 +87,29 @@ def _write_unlocked(bot_dir: Path, rules: list[dict[str, str]]) -> None:
         raise CommandRulesError("cannot save command rules") from exc
 
 
-def _locked(root: Path, bot_id: str):
-    @contextmanager
-    def _guard():
-        bot_dir = _bot_dir(root, bot_id)
-        lock_path = bot_dir / f"{COMMAND_RULES_FILENAME}.lock"
-        with _PROCESS_LOCK:
-            try:
-                if lock_path.is_symlink():
-                    raise CommandRulesError("command rules file is unavailable")
-                lock = FileLock(str(lock_path), timeout=5)
-                lock.acquire()
-            except CommandRulesError:
-                raise
-            except Exception as exc:
-                raise CommandRulesError("command rules store is unavailable") from exc
-            try:
-                yield bot_dir
-            finally:
-                lock.release()
-
-    return _guard()
+@contextmanager
+def _locked(root: Path, bot_id: str) -> Iterator[Path]:
+    bot_dir = _bot_dir(root, bot_id)
+    lock_path = bot_dir / f"{COMMAND_RULES_FILENAME}.lock"
+    with _PROCESS_LOCK:
+        try:
+            if lock_path.is_symlink():
+                raise CommandRulesError("command rules file is unavailable")
+            lock = FileLock(str(lock_path), timeout=5)
+            lock.acquire()
+        except CommandRulesError:
+            raise
+        except Exception as exc:
+            raise CommandRulesError("command rules store is unavailable") from exc
+        try:
+            yield bot_dir
+        finally:
+            lock.release()
 
 
 def read_command_rules(root: Path, bot_id: str) -> list[dict[str, str]]:
-    """Return the stored rules; 404 for unknown bot, error for unreadable file."""
-    with _locked(root, bot_id) as bot_dir:
-        return _read_unlocked(bot_dir)
+    """The stored rules. No lock: a save replaces the file in one step."""
+    return _read_unlocked(_bot_dir(root, bot_id))
 
 
 def is_command_allowed(root: Path, bot_id: str, command: str, cwd: str) -> bool:
@@ -124,17 +121,15 @@ def is_command_allowed(root: Path, bot_id: str, command: str, cwd: str) -> bool:
     return any(r["command"] == command and r["cwd"] == cwd for r in rules)
 
 
-def add_command_rule(root: Path, bot_id: str, command: str, cwd: str) -> list[dict[str, str]]:
-    """Insert ``(command, cwd)`` if absent; refuse to overwrite a malformed file."""
-    if not isinstance(command, str) or not isinstance(cwd, str):
-        raise CommandRulesError("command and cwd must be strings")
+def add_command_rule(root: Path, bot_id: str, command: str, cwd: str) -> bool:
+    """Save ``(command, cwd)``; false when it was there. A malformed file is never overwritten."""
     with _locked(root, bot_id) as bot_dir:
         rules = _read_unlocked(bot_dir)
-        if not any(r["command"] == command and r["cwd"] == cwd for r in rules):
-            created_at = datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
-            rules.append({"command": command, "cwd": cwd, "created_at": created_at})
-            _write_unlocked(bot_dir, rules)
-        return rules
+        if any(r["command"] == command and r["cwd"] == cwd for r in rules):
+            return False
+        created_at = datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+        _write_unlocked(bot_dir, [*rules, {"command": command, "cwd": cwd, "created_at": created_at}])
+        return True
 
 
 def remove_command_rule(root: Path, bot_id: str, command: str, cwd: str) -> list[dict[str, str]]:

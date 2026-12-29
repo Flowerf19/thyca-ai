@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from thyca.bots.command_rules import add_command_rule
+from thyca.bots.command_rules import CommandRulesError, add_command_rule, remove_command_rule
 
 if TYPE_CHECKING:
     from thyca.bots.card import BotCard
@@ -50,7 +50,6 @@ CARD_CHANGED_MESSAGE = (
 )
 
 DECISION_TO_OUTCOME = {"once": "once", "always": "always", "deny": "denied"}
-DECISIONS = frozenset(DECISION_TO_OUTCOME)
 
 
 class CommandRefused(RuntimeError):
@@ -172,24 +171,24 @@ def command_level_of(card: BotCard) -> str:
 
 @dataclass
 class _Pending:
-    request_id: str
-    bot_id: str
-    choices: tuple[str, ...]
+    event: ApprovalRequested
     event_sink: Any
-    root: Path | None
-    command: str | None
-    cwd: str | None
+    root: Path
+    status_tracker: Any
+    span_id: str
     loop: asyncio.AbstractEventLoop
     future: asyncio.Future
-    claimed: bool = False
+    deadline: float
     timer: asyncio.TimerHandle | None = None
-    deadline: float = 0.0
-    span_id: str | None = None
-    status_tracker: Any = None
+    claimed: bool = False
 
 
 class CommandApprovals:
-    """Thread-safe registry of open approval cards and their loop futures."""
+    """Thread-safe registry of open approval cards and their loop futures.
+
+    INVARIANT: whoever takes a request out of ``_requests`` finishes it, so
+    every request has exactly one outcome.
+    """
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -197,134 +196,107 @@ class CommandApprovals:
 
     async def ask(
         self,
-        *,
-        bot_id: str,
         event: ApprovalRequested,
+        *,
         event_sink: Any,
-        root: Path | None = None,
-        command: str | None = None,
-        cwd: str | None = None,
-        status_tracker: Any = None,
-        span_id: str | None = None,
+        root: Path,
+        status_tracker: Any,
+        span_id: str,
     ) -> str:
         loop = asyncio.get_running_loop()
         req = _Pending(
-            request_id=event.request_id,
-            bot_id=bot_id,
-            choices=event.choices,
+            event=event,
             event_sink=event_sink,
             root=root,
-            command=command,
-            cwd=cwd,
+            status_tracker=status_tracker,
+            span_id=span_id,
             loop=loop,
             future=loop.create_future(),
-            span_id=span_id,
-            status_tracker=status_tracker,
+            deadline=loop.time() + APPROVAL_TIMEOUT_S,
         )
         with self._lock:
             self._requests[event.request_id] = req
-        if status_tracker is not None and span_id is not None:
-            status_tracker.note_approval_opened(bot_id, span_id)
-        req.deadline = loop.time() + APPROVAL_TIMEOUT_S
-        req.timer = loop.call_later(APPROVAL_TIMEOUT_S, self._on_timeout, req)
+        status_tracker.note_approval_opened(event.bot_id, span_id)
+        req.timer = loop.call_at(req.deadline, self._expire, req)
         try:
             if not _emit(event_sink, event):
-                self._close_on_loop(req, "cancelled")
-                return "unavailable"
+                self._cancel(req)
             return await req.future
         except asyncio.CancelledError:
-            self._close_on_loop(req, "cancelled")
+            self._cancel(req)
             raise
 
-    def answer(self, bot_id: str, request_id: str, decision: object) -> str:
-        if not isinstance(decision, str) or decision not in DECISIONS:
+    def answer(self, bot_id: str, request_id: str, decision: str) -> str:
+        if decision not in DECISION_TO_OUTCOME:
             raise ApprovalInvalid("decision must be once, always, or deny")
-        if not isinstance(request_id, str) or not request_id:
-            raise ApprovalNotFound("approval request not found")
         with self._lock:
             req = self._requests.get(request_id)
-            if req is None or req.bot_id != bot_id or req.claimed:
+            if req is None or req.event.bot_id != bot_id or req.claimed:
                 raise ApprovalNotFound("approval request not found")
-            if decision not in req.choices:
+            if decision not in req.event.choices:
                 raise ApprovalInvalid("decision is not a choice of this request")
             req.claimed = True
-
+        rule = (req.root, bot_id, req.event.command or "", req.event.cwd or "")
+        added = False
         if decision == "always":
             try:
-                add_command_rule(Path(req.root), bot_id, req.command or "", req.cwd or "")
+                added = add_command_rule(*rule)
             except Exception as exc:
-                expire_now = False
-                with self._lock:
-                    if self._requests.get(request_id) is req:
-                        req.claimed = False
-                        expire_now = req.loop.time() >= req.deadline
-                if expire_now:
-                    with suppress(RuntimeError):
-                        req.loop.call_soon_threadsafe(self._on_timeout, req)
+                self._reopen(req)
                 raise ApprovalSaveFailed("could not save always rule") from exc
-
+        if not self._take(req):
+            if added:
+                with suppress(LookupError, CommandRulesError):
+                    remove_command_rule(*rule)
+            raise ApprovalNotFound("approval request not found")
         outcome = DECISION_TO_OUTCOME[decision]
-        with self._lock:
-            self._requests.pop(request_id, None)
-        self._deliver(req, outcome)
+        self._finish_from_thread(req, outcome)
         return outcome
 
-    def cancel_for_span(self, span_id: str) -> None:
-        for req in self._take_requests(lambda r: r.span_id == span_id):
-            self._deliver(req, "cancelled")
-
     def cancel_all(self) -> None:
-        for req in self._take_requests(lambda _r: True):
-            self._deliver(req, "cancelled")
-
-    def _take_requests(self, match) -> list[_Pending]:
-        taken: list[_Pending] = []
         with self._lock:
-            for rid, req in list(self._requests.items()):
-                if not req.claimed and match(req):
-                    req.claimed = True
-                    del self._requests[rid]
-                    taken.append(req)
-        return taken
+            open_requests = list(self._requests.values())
+            self._requests.clear()
+        for req in open_requests:
+            self._finish_from_thread(req, "cancelled")
 
-    def _on_timeout(self, req: _Pending) -> None:
+    def _take(self, req: _Pending) -> bool:
         with self._lock:
-            if self._requests.get(req.request_id) is not req:
-                return
-            if req.claimed:
-                return
-            req.claimed = True
-            del self._requests[req.request_id]
-        self._finish_on_loop(req, "expired")
+            return self._requests.pop(req.event.request_id, None) is not None
 
-    def _deliver(self, req: _Pending, outcome: str) -> None:
+    def _reopen(self, req: _Pending) -> None:
+        with self._lock:
+            req.claimed = False
+        if req.loop.time() >= req.deadline:
+            with suppress(RuntimeError):
+                req.loop.call_soon_threadsafe(self._expire, req)
+
+    def _expire(self, req: _Pending) -> None:
+        with self._lock:
+            if req.claimed or self._requests.pop(req.event.request_id, None) is None:
+                return
+        self._finish(req, "expired")
+
+    def _cancel(self, req: _Pending) -> None:
+        if self._take(req):
+            self._finish(req, "cancelled")
+
+    def _finish_from_thread(self, req: _Pending, outcome: str) -> None:
         with suppress(RuntimeError):
-            req.loop.call_soon_threadsafe(self._finish_on_loop, req, outcome)
+            req.loop.call_soon_threadsafe(self._finish, req, outcome)
 
-    def _finish_on_loop(self, req: _Pending, outcome: str) -> None:
+    def _finish(self, req: _Pending, outcome: str) -> None:
         if req.timer is not None:
             req.timer.cancel()
-        if req.status_tracker is not None and req.span_id is not None:
-            req.status_tracker.note_approval_closed(req.bot_id, req.span_id)
+        req.status_tracker.note_approval_closed(req.event.bot_id, req.span_id)
         _emit(req.event_sink, ApprovalClosed(
-            outcome=outcome, request_id=req.request_id, bot_id=req.bot_id,
+            outcome=outcome, request_id=req.event.request_id, bot_id=req.event.bot_id,
         ))
         if not req.future.done():
             req.future.set_result(outcome)
 
-    def _close_on_loop(self, req: _Pending, outcome: str) -> bool:
-        with self._lock:
-            req.claimed = True
-            popped = self._requests.pop(req.request_id, None)
-        if popped is None:
-            return False
-        self._finish_on_loop(req, outcome)
-        return True
-
 
 def _emit(sink: Any, event: Any) -> bool:
-    if sink is None:
-        return False
     try:
         sink(event)
     except Exception:

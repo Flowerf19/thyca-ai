@@ -504,14 +504,23 @@ function liveStatusTextNode(token) {
   return token.node ? $('.live-message span:last-child', token.node) : null;
 }
 
+/** The line under the name: an open card first, then a bot that is waited for, then what the turn said itself. */
+function showLiveText(token, own) {
+  const textNode = liveStatusTextNode(token);
+  if (own) token.liveText = own;
+  if (!textNode) return;
+  token.liveText ??= textNode.textContent;
+  const wait = token.waits?.at(-1);
+  textNode.textContent = tokenHasOpenCommands(token) ? COMMAND_WAIT_TEXT
+    : wait ? `${peerDisplayName(wait.askedBy)} đang chờ ${peerDisplayName(wait.botId)} (đang bận)…` : token.liveText;
+}
+
 function renderTokenWaits(token) {
   const waits = token.waits || [];
+  showLiveText(token);
   const timeNode = token.node && $('.message-byline time', token.node);
-  const textNode = liveStatusTextNode(token);
   if (!waits.length) {
     if (token.phase === 'working' && timeNode) timeNode.textContent = tokenHasOpenCommands(token) ? 'đang chờ bạn duyệt' : 'đang làm việc';
-    if (textNode && token.waitSavedText != null) textNode.textContent = token.waitSavedText;
-    token.waitSavedText = null;
     return;
   }
   const last = waits[waits.length - 1];
@@ -521,7 +530,6 @@ function renderTokenWaits(token) {
   if (timeNode) timeNode.textContent = tokenHasOpenCommands(token) ? 'đang chờ bạn duyệt' : last.askedBy === token.botId
     ? `đang chờ ${busyName} (đang bận)`
     : `${askerName} đang chờ ${busyName} (đang bận)`;
-  if (textNode) textNode.textContent = `${askerName} đang chờ ${busyName} (đang bận)…`;
 }
 
 function handleTurnWaitEvent(token, ev) {
@@ -539,14 +547,9 @@ function handleTurnWaitEvent(token, ev) {
     token.userWaitBot = ev.bot_id;
     setState(ev.bot_id, 'working');
     setTokenByline(token, 'đang bận việc khác');
-    const textNode = liveStatusTextNode(token);
-    if (textNode) textNode.textContent = `${busyBot ? busyBot.name : ev.bot_id} đang làm việc khác, xong sẽ tới bạn…`;
+    showLiveText(token, `${busyBot ? busyBot.name : ev.bot_id} đang làm việc khác, xong sẽ tới bạn…`);
   } else {
     const waits = token.waits || (token.waits = []);
-    if (!waits.length) {
-      const textNode = liveStatusTextNode(token);
-      token.waitSavedText = textNode ? textNode.textContent : null;
-    }
     waits.push({ botId: ev.bot_id, askedBy: ev.asked_by });
     renderTokenWaits(token);
   }
@@ -562,8 +565,7 @@ function handleStreamEvent(token, ev) {
   if (type === 'turn.accepted' && ev.bot_id && token.userWaitBot === ev.bot_id) {
     token.userWaitBot = null;
     setTokenByline(token, TURN_LISTENING_BYLINE);
-    const textNode = liveStatusTextNode(token);
-    if (textNode) textNode.textContent = TURN_LISTENING_TEXT;
+    showLiveText(token, TURN_LISTENING_TEXT);
   }
   if (type === 'turn.accepted' && ev.bot_id) adoptTokenResponder(token, ev.bot_id);
   const botId = ev.bot_id || token.botId;
@@ -615,7 +617,7 @@ function handleStreamEvent(token, ev) {
         liveCallFinished(fb, ev.call_id,
           { kind: finKind, name: ev.name || undefined, invocation_id: ev.invocation_id, turn: token, conversation: token.conversationId });
         const remaining = liveCallsForWindow(fb, token.conversationId);
-        setState(botId, remaining.length ? 'working' : 'thinking');
+        if (!token.commandBots?.has(botId)) setState(botId, remaining.length ? 'working' : 'thinking');
         updateCard(fb);
       } else setState(botId, 'thinking');
       if (/^bot_(create|pause|delete|restore|edit_card)$/.test(ev.name || '')) scheduleRosterSync();

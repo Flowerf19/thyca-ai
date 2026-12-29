@@ -868,16 +868,16 @@ function mcpRow(name, cfg, status) {
     ${env ? `<div class="bot-mcp-env">${env}</div>` : ''}
   </article>`;
 }
-/** The bot asks for keys and proposes MCP servers in its own chat. The profile only shows what it holds, to look at or take back, so a bot with nothing shows nothing. */
 function ruleRow(rule, index) {
   return `<article class="bot-key-row">
     <div class="bot-key-top">
-      <div class="bot-mcp-cmd"><code>${escapeHTML(rule.command || '')}</code></div>
+      <div class="bot-mcp-cmd"><code class="exact-text">${exactHTML(rule.command || '')}</code></div>
       <button type="button" class="quiet-button is-danger" data-delete-rule="${index}">Xóa</button>
     </div>
-    <div class="bot-mcp-env">Thư mục: <code>${escapeHTML(rule.cwd || '')}</code></div>
+    <div class="bot-mcp-env">Thư mục: <code class="exact-text">${exactHTML(rule.cwd || '')}</code></div>
   </article>`;
 }
+/** The bot asks for keys and proposes MCP servers in its own chat. The profile only shows what it holds, to look at or take back, so a bot with nothing shows nothing. */
 function renderBotAccess() {
   const panel = $('#bot-access'), { keys, mcp, rules, error, rulesError } = botVault;
   if (!panel) return;

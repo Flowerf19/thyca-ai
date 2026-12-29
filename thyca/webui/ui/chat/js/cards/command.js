@@ -72,7 +72,7 @@ function renderCommandCard(info, outcome = '') {
     if (can('deny')) buttons += '<button type="button" class="quiet-button" data-cmd-decision="deny">Không</button>';
   }
   const body = info.kind === 'command'
-    ? `<pre class="card-command-text"><code>${escapeHTML(info.command)}</code></pre><p class="card-sub card-command-cwd">Thư mục: <code>${escapeHTML(info.cwd)}</code></p><p class="card-sub">“Luôn cho phép” áp dụng cho đúng lệnh này, trong thư mục này. Nếu lệnh chạy một script, nội dung script có thể đổi về sau.</p>`
+    ? `<pre class="card-command-text"><code class="exact-text">${exactHTML(info.command)}</code></pre><p class="card-sub card-command-cwd">Thư mục: <code class="exact-text">${exactHTML(info.cwd)}</code></p><p class="card-sub">“Luôn cho phép” áp dụng cho đúng lệnh này, trong thư mục này. Nếu lệnh chạy một script, nội dung script có thể đổi về sau.</p>`
     : `${info.tool === 'bot_create' ? '<p class="card-sub">Đây là một bot mới.</p>' : ''}<p class="card-sub">Mức hiện tại: ${escapeHTML(commandLevelPhrase(info.from_level))}.</p>`;
   return `<section class="user-card card-command" ${attrs} aria-label="${escapeHTML(title)}">
     <header class="card-top"><h3>${icon('work')}<span>${escapeHTML(title)}</span></h3></header>
@@ -103,11 +103,7 @@ function syncTokenCommandWait(token) {
     if (token.waits?.length) renderTokenWaits(token);
     else if (token.phase !== 'settled') timeNode.textContent = token.phase === 'thinking' ? 'đang suy nghĩ' : 'đang làm việc';
   }
-  const textNode = liveStatusTextNode(token);
-  if (open && textNode && textNode.textContent !== COMMAND_WAIT_TEXT) {
-    token.textBeforeCommand = textNode.textContent;
-    textNode.textContent = COMMAND_WAIT_TEXT;
-  } else if (!open && textNode?.textContent === COMMAND_WAIT_TEXT) textNode.textContent = token.textBeforeCommand;
+  showLiveText(token);
   const botsNow = new Set();
   for (const entry of commandCardsByToken.get(token)?.values() || []) botsNow.add(entry.info.bot_id);
   for (const botId of new Set([...(token.commandBots || []), ...botsNow])) {

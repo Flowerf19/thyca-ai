@@ -56,7 +56,7 @@ class BotTurnContext:
     pending_private_id: str | None = None
     compact: Callable[..., Awaitable[dict]] | None = None
     can_ask_approval: bool = False
-    bash_level: str | None = None
+    bash_level: str = "deny"
     approval_status_tracker: Any = None
     denied_commands: set[tuple[str, str]] = field(default_factory=set)
     denied_changes: set[tuple] = field(default_factory=set)

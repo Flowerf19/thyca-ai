@@ -15,6 +15,7 @@ from urllib.request import urlopen
 
 import pytest
 from approval_world import DENIED, EXPIRED, NOBODY, World, bash, until
+from filelock import FileLock
 
 from thyca.app.chat_app import TurnCancelled
 from thyca.bots.card import BotModel
@@ -364,6 +365,36 @@ def test_a_stop_reaches_the_card_of_a_bot_that_was_asked(world: World) -> None:
     turn.ended()
     assert world.answer(card, "once")[0] == 404
     still_nothing(world)
+
+
+@pytest.mark.parametrize("end", ["stop", "shutdown"])
+def test_an_end_while_always_is_being_saved_voids_the_card(world: World, end: str) -> None:
+    turn = world.start("coder", [bash(mark(world))])
+    card, answers = turn.card(), []
+    lock = FileLock(str(world.rules_file("coder")) + ".lock")
+    with lock:
+        press = threading.Thread(target=lambda: answers.append(world.answer(card, "always")[0]))
+        press.start()
+        time.sleep(0.3)
+        if end == "stop":
+            world.app.cancel(world.dm("coder"))
+        else:
+            world.app.shutdown()
+        until(lambda: turn.closed())
+    press.join()
+    turn.ended()
+    assert answers == [404]
+    assert [event["outcome"] for event in turn.closed()] == ["cancelled"]
+    assert marks(world) == [] and world.rules("coder") == []
+
+
+def test_a_slow_save_does_not_hold_up_the_app(world: World) -> None:
+    world.answer((first := world.start("coder", [bash("echo mot")])).card(), "always")
+    first.done()
+    with FileLock(str(world.rules_file("coder")) + ".lock"):
+        begun = time.monotonic()
+        world.start("coder", [bash("echo mot")]).done()
+        assert time.monotonic() - begun < 3
 
 
 def test_shutting_down_runs_nothing(world: World) -> None:

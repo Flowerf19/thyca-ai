@@ -67,4 +67,3 @@ def filtered_tool_schemas(
         else:
             out.append(overrides.get(name, schema))
     return out
-

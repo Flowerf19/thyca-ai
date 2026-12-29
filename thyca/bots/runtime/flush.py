@@ -183,4 +183,3 @@ async def maybe_memory_flush(
             except Exception:
                 pass
     return will_compact
-

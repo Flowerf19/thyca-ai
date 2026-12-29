@@ -113,4 +113,3 @@ def open_turn_conversation(
             raise InvalidTurnOption("no user")
         save_cursor()
     return conversations, group_row, save_cursor, _window, _visible_window
-

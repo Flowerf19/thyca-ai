@@ -69,6 +69,7 @@ if TYPE_CHECKING:
     from thyca.bots.timeline import CanonicalConversationStore
     from thyca.conversations.runtime import ConversationRuntime
 
+
 class BotRuntime:
     """Per-bot loop factory + internal (bot x room) conversations + bus send."""
 

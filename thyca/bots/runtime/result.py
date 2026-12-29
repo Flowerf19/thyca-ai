@@ -142,4 +142,3 @@ def _aggregate_turn_rounds(messages: list) -> int:
         and (getattr(message, "meta", None) or {}).get("kind") == "llm"
         and not is_stop_status(getattr(message, "meta", None) or {})
     )
-

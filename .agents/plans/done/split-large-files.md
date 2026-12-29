@@ -1,5 +1,5 @@
 ---
-status: approved
+status: done
 ---
 # Split the large files
 
@@ -37,7 +37,7 @@ Moving files and cutting code never share a commit.
 | 5 | `BotRuntime._run_bot_turn_detailed` (556 lines, one function) into parts of `bots/runtime/`: open the conversation, build the context, flush before compaction, run and close | 560 |
 | 6 | `profile.js`: bot settings form, editors of the shared files, the bot's keys/MCP/allowed commands to `settings.js`, `editor.js`, `access.js` | 900 |
 
-Expected sizes after: `chat_app.py` about 850, the main file of `bots/runtime/` about 650, `profile.js` about 500.
+Sizes after: `chat_app.py` 962 lines (from 1613), `bots/runtime/runner.py` 822 (from 1332), `profile.js` 387 (from 1394). The first two stay above the first estimate (850 and 650): what is left would need too many values passed back and forth.
 
 Step 5 has the highest risk: the order of cancel, error and cleanup must stay. It comes after the easy steps and gets its own independent review. Step 2 needs one too, because it moves key sharing and its rollback.
 

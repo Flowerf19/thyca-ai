@@ -220,8 +220,8 @@ Mỗi mục có đủ bốn phần: **mô tả**, **tác động**, **quyết đ
   1. Private outsider vẫn có thể đọc bộ nhớ thô qua `bash` được phép hoặc
      thực thi tùy ý tương đương. Private invocation dựng
      `MemoryView(window=None, denied_origins=...)` tại
-     `thyca/bots/runtime.py:458-462` nhưng vẫn giữ tool thường của card tại
-     `:716` qua `filtered_tool_schemas`. `BotPolicy` tại
+     `thyca/bots/runtime/runner.py` (`run_bot_turn_detailed`) nhưng vẫn giữ tool
+     thường của card qua `filtered_tool_schemas`. `BotPolicy` tại
      `thyca/bots/policy.py:68-77` và `:117-123` chỉ chặn đường team-control.
      Handler shell tại `thyca/tools/builtin/bash.py` (`bash_spec`/handler)
      không kiểm tra `MemoryView` hay `PathGuard`. Vì vậy recipient ngoài
@@ -233,7 +233,7 @@ Mỗi mục có đủ bốn phần: **mô tả**, **tác động**, **quyết đ
   2. Prompt private vẫn tự nhận text daily-memory vô chủ. Private view có
      `window=None` nên `is_group` là false
      (`thyca/memories/visibility.py`). `scope.memory.refresh` cho turn
-     private tại `thyca/bots/runtime.py:728-736` đi qua
+     private tại `thyca/bots/runtime/prompt.py` (`build_turn_prompt`) đi qua
      `thyca/memories/active.py:207` với
      `include_prefix=not (view is not None and view.is_group)`, nên private
      nhận `True`. Prefix bỏ qua kiểm tra ownership/origin; logic

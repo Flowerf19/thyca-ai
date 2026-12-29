@@ -137,4 +137,3 @@ async def build_turn_prompt(
         ),
     )
     return hot, _window, _active_pf, recall_armed, reinject_key
-

@@ -31,4 +31,5 @@ Allowed commands are stored in `bots/<bot_id>/command_rules.json`. Open cards li
 
 - A bot can change a script that is always allowed with `write` and then run the new content without a question. The card warns about it.
 - Every program on this machine can call Thyca's API, so a bot at `allow` could answer the card of another bot. It already has all the rights of the user; closing this needs a sandbox.
+- C10 stops the file tools and a plain `bash` command. A bot at `allow` can still reach the file of allowed commands with a disguised `bash` command. It already has all the rights of the user. Accepted by the user on 2026-12-29.
 - A bot is busy while its card is open.

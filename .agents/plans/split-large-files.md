@@ -13,19 +13,33 @@ status: draft
 - A test changes only where it names a moved file or name. What it expects stays.
 - 500 lines is a sign to look, not a target. A file with one job may stay longer.
 
+## Folders
+`thyca/bots/` has 29 files side by side and `thyca/app/` has 13. A folder is made only for three or more files that do one job together, and only where this branch needs it.
+
+| Folder | State | Holds |
+|---|---|---|
+| `thyca/bots/mcp/` | new | `mcp_config.py`, `mcp_requests.py`, `mcp_tools.py` move in as `config.py`, `requests.py`, `tools.py`; the MCP part of `ChatApp` joins as `service.py` and `proposals.py` |
+| `thyca/app/turns/` | new | `loop_turns.py`, `turn_event.py`, `turn_options.py`, `workspace_turns.py` move in as `loop.py`, `event.py`, `options.py`, `workspace.py`; `ChatApp._run_bot_turn` joins as `bot.py` |
+| `thyca/bots/runtime/` | new, from `runtime.py` | the parts of the runtime; `from thyca.bots.runtime import BotRuntime` stays valid, as with `thyca/conversations/runtime/` |
+| `thyca/webui/ui/profile/js/` | exists | the parts of `profile.js` |
+
+No folder for: `command_approval.py` + `command_rules.py` and `key_tools.py` + `channel_tools.py` (two files each), `serve/` (one file for each API already). `workspace*.py` + `timeline.py` do belong together, but this branch does not split them; that is a later step.
+
 ## Steps
+Moving files and cutting code never share a commit.
 
-| # | From | To | Lines moved, about |
-|---|---|---|---|
-| 1 | `ChatApp`: per-bot MCP (config, proposals, approve/deny, sync, vault hooks) | `thyca/app/bot_mcp/service.py`, `proposals.py` | 560 |
-| 2 | `ChatApp._run_bot_turn` and its room cursor helpers | `thyca/app/bot_turns/service.py` | 240 |
-| 3 | `runtime.py`: `BotTurnResult` and the functions that add up a turn | `thyca/bots/turn_result.py` | 140 |
-| 4 | `BotRuntime._run_bot_turn_detailed` (556 lines, one function) | `thyca/bots/turn/`: open the conversation, build the context, flush before compaction, run and close | 560 |
-| 5 | `profile.js`: bot settings form; editors of the shared files; the bot's keys, MCP and allowed commands | `profile/js/settings.js`, `editor.js`, `access.js` | 900 |
+| # | Work | Lines, about |
+|---|---|---|
+| 1 | Move the files into `bots/mcp/` and `app/turns/`, turn `runtime.py` into `bots/runtime/`; change the imports only | 0 changed |
+| 2 | `ChatApp`: per-bot MCP (config, proposals, approve/deny, sync, vault hooks) to `bots/mcp/service.py`, `proposals.py` | 560 |
+| 3 | `ChatApp._run_bot_turn` and its room cursor helpers to `app/turns/bot.py` | 240 |
+| 4 | `BotTurnResult` and the functions that add up a turn to `bots/runtime/result.py` | 140 |
+| 5 | `BotRuntime._run_bot_turn_detailed` (556 lines, one function) into parts of `bots/runtime/`: open the conversation, build the context, flush before compaction, run and close | 560 |
+| 6 | `profile.js`: bot settings form, editors of the shared files, the bot's keys/MCP/allowed commands to `settings.js`, `editor.js`, `access.js` | 900 |
 
-Expected sizes after: `chat_app.py` about 850, `runtime.py` about 650, `profile.js` about 500.
+Expected sizes after: `chat_app.py` about 850, the main file of `bots/runtime/` about 650, `profile.js` about 500.
 
-Step 4 has the highest risk: the order of cancel, error and cleanup must stay. It comes after the easy steps and gets its own independent review. Step 1 needs one too, because it moves key sharing and its rollback.
+Step 5 has the highest risk: the order of cancel, error and cleanup must stay. It comes after the easy steps and gets its own independent review. Step 2 needs one too, because it moves key sharing and its rollback.
 
 ## Not in this branch
 - `vault/service.py` and `vault/store.py`: long, but one job each, and they hold keys.

@@ -151,7 +151,8 @@ class Page:
         self._ready()
 
     def _ready(self) -> None:
-        self.until("window.ThycaRouter?.setupState() === 'ready' || document.querySelector('#vault-unlock-gate')?.checkVisibility()")
+        self.until("window.ThycaRouter?.setupState() === 'ready' || (window.ThycaRouter?.setupState() === 'vault_locked'"
+                   " && document.querySelector('#vault-unlock-gate').checkVisibility())")
         self.ask(WATCH)
 
     def open_menu(self) -> None:

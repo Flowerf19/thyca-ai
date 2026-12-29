@@ -140,6 +140,8 @@ def _unit_factory_source(path: Path, source: str) -> str:
         variables.update(names)
         if kind == 'let':
             mutable.update(names)
+    for names in re.findall(r"^const \{ ([\w$, ]+) \} = \w+;$", body, re.MULTILINE):
+        variables.update(names.split(', '))
     excluded = {'ctx', 'root', '$', '$$', 'selectedBot'}
     functions.difference_update(excluded)
     variables.difference_update(excluded)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 from collections.abc import AsyncIterator, Callable
 from typing import TYPE_CHECKING, Any
 
@@ -129,8 +130,13 @@ class BaseConnect(Connect):
             pass
 
     async def aclose(self) -> None:
-        if self._owns_client:
+        """Close the client; a failure is reported and never replaces how the call ended."""
+        if not self._owns_client:
+            return
+        try:
             await self._client.aclose()
+        except Exception as exc:
+            print(f"model connection did not close: {type(exc).__name__}", file=sys.stderr)
 
     def _drop_reasoning(self, payload: dict[str, Any], body: str) -> dict[str, Any] | None:
         """Return a retry payload with rejected reasoning settings removed, or None."""

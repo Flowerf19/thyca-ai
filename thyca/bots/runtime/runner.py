@@ -381,11 +381,9 @@ class BotRuntime:
             )
             raise
 
-
-        provider = resolve_bot_provider(turn_cfg, card, effort_override=effort)
         model = turn_cfg.provider.model
-
         try:
+            provider = resolve_bot_provider(turn_cfg, card, effort_override=effort)
             connect = scope.injected_connect or ConnectFactory.create(provider.api, provider)
             wire_retry_events(connect, tracked_sink, bot_id=card.bot_id)
         except asyncio.CancelledError:

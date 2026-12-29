@@ -50,17 +50,8 @@ from thyca.bots.command_approval import CommandApprovals
 from thyca.bots.context import BotTurnScope
 from thyca.bots.exchanges import collect_exchange_rooms, pair_thread, partners_for
 from thyca.bots.key_tools import register_key_tools
-from thyca.bots.mcp.config import (
-    _SERVER_NAME_RE,
-    BotMcpError,
-    bot_mcp_to_public_dict,
-    list_all_bot_mcp,
-    mcp_path,
-    parse_bot_mcp_payload,
-    read_bot_mcp,
-    write_bot_mcp,
-)
 from thyca.bots.mcp.requests import McpRequest, McpRequestStore
+from thyca.bots.mcp.service import BotMcpService
 from thyca.bots.mcp.tools import register_mcp_tools
 from thyca.bots.policy import BotPolicy
 from thyca.bots.private_followups import PrivateFollowupStore
@@ -71,7 +62,7 @@ from thyca.bots.room_context import room_delta
 from thyca.bots.runtime import BotRuntime, filtered_tool_schemas
 from thyca.bots.settings import SettingsError
 from thyca.bots.status import AgentStatusTracker, workspace_status
-from thyca.configs import Config, ConfigError, McpServerCfg, ProviderKeyError, load
+from thyca.configs import Config, ConfigError, ProviderKeyError, load
 from thyca.configs.coordination import CoordinationError, hold
 from thyca.conversations.runtime import ConversationManager, ConversationRuntime
 from thyca.conversations.runtime.models import is_blank
@@ -99,15 +90,7 @@ from thyca.skills.sharing import SharingService
 from thyca.tools.gateway.background import BackgroundProcs
 from thyca.tools.mcp import MCPManager, ProcessFactory
 from thyca.tools.task_store import TaskStore
-from thyca.vault import (
-    SecretGrant,
-    VaultLockedError,
-    VaultService,
-    extract_handles,
-    format_handle,
-    target_matches,
-)
-from thyca.vault.service import MAX_TTL_SECONDS
+from thyca.vault import VaultService
 
 __all__ = [
     "ChatApp",
@@ -206,7 +189,7 @@ class ChatApp:
             bot_dm=self.bot_dm,
             agent_status=self._agent_status,
         ))
-        self._mcp_requests = McpRequestStore(self._root)
+        mcp_requests = McpRequestStore(self._root)
         _deps = AdminDeps(
             self._bots, self._runtime, self.job_facade,
             dm_post=self._posting.post_bot_dm_message,
@@ -218,10 +201,10 @@ class ChatApp:
             prune_groups_for_bot=lambda bid: self._conversations_admin.prune_bot_from_groups(bid),
             delete_group=lambda gid: self._conversations_admin.delete_group(gid),
             vault=self._vault,
-            stop_bot_mcp=self._stop_bot_mcp_on_delete,
+            stop_bot_mcp=lambda bot_id: self._bot_mcp_service._stop_bot_mcp_on_delete(bot_id),
             bot_mcp_list=self.bot_mcp,
             propose_bot_mcp=self.propose_bot_mcp,
-            cancel_bot_mcp_request=self._mcp_requests.cancel,
+            cancel_bot_mcp_request=lambda request_id: self._bot_mcp_service._mcp_requests.cancel(request_id),
         )
         _deps.dm_card_post = self._posting.post_bot_dm_card
         register_admin_tools(self._registry, _deps)
@@ -255,7 +238,19 @@ class ChatApp:
         self._claim_lock = threading.Lock()
         self._dm_lock = threading.Lock()
         self._mcp_lock = threading.Lock()
-        self._mcp_op_lock = threading.Lock()
+        self._bot_mcp_service = BotMcpService(
+            root=self._root,
+            bots=self._bots,
+            vault=self._vault,
+            stderr=self._stderr,
+            requests=mcp_requests,
+            mcp=self._mcp,
+            submit=self._submit,
+            loop=self._loop,
+            mcp_lock=self._mcp_lock,
+            stopped=lambda: self._stopped,
+            refresh_mcp_registry=self._refresh_mcp_registry,
+        )
         self._tools_lock = threading.Lock()
         self._stopped = False
         self._thread.start()
@@ -266,16 +261,16 @@ class ChatApp:
             schedule_bot = getattr(self._mcp, "schedule_bot_servers", None)
             if callable(schedule_bot):
                 self._submit(
-                    schedule_bot(self._all_bot_mcp_configs(), vault=self._vault)
+                    schedule_bot(self._bot_mcp_service._all_bot_mcp_configs(), vault=self._vault)
                 )
             self._tools = self._registry.to_openai_schema()
             self._mcp_status = ""
             self._act = Act(self._gateway, skills_root=root / "skills")
-            self._vault.subscribe_lock(self._on_vault_lock)
-            self._vault.subscribe_unlock(self._on_vault_unlock)
-            self._vault.subscribe_key_revoked(self._on_vault_key_revoked)
-            self._vault.subscribe_grant_revoked(self._on_vault_grant_revoked)
-            self._vault.subscribe_bot_key_updated(self._on_vault_bot_key_updated)
+            self._vault.subscribe_lock(self._bot_mcp_service._on_vault_lock)
+            self._vault.subscribe_unlock(self._bot_mcp_service._on_vault_unlock)
+            self._vault.subscribe_key_revoked(self._bot_mcp_service._on_vault_key_revoked)
+            self._vault.subscribe_grant_revoked(self._bot_mcp_service._on_vault_grant_revoked)
+            self._vault.subscribe_bot_key_updated(self._bot_mcp_service._on_vault_bot_key_updated)
         except BaseException:
             self.shutdown()
             raise
@@ -402,27 +397,6 @@ class ChatApp:
         fn = getattr(self._mcp, "prompt_summary", None)
         return str(fn()) if callable(fn) else ""
 
-    def _all_bot_mcp_configs(self) -> dict[str, dict[str, McpServerCfg]]:
-        bot_ids = [
-            doc.card.bot_id
-            for doc in self._bots.list()
-            if doc.ok and doc.card is not None
-        ]
-        return list_all_bot_mcp(self._root, bot_ids)
-
-    def _run_on_mcp_loop(self, coro) -> None:
-        if self._stopped or not self._loop.is_running():
-            coro.close()
-            return
-        try:
-            running = asyncio.get_running_loop()
-        except RuntimeError:
-            running = None
-        if running is self._loop:
-            self._loop.create_task(coro)
-            return
-        asyncio.run_coroutine_threadsafe(coro, self._loop).result(timeout=15)
-
     def _refresh_mcp_registry(self, diags, removed: list[str]) -> None:
         report_spawn_diags(diags, err=self._stderr)
         with self._tools_lock:
@@ -452,87 +426,9 @@ class ChatApp:
             return fn(bot_id)
         return frozenset(), frozenset()
 
-    def _bot_server_statuses(self, bot_id: str) -> dict[str, dict[str, object]]:
-        fn = getattr(self._mcp, "bot_server_statuses", None)
-        if callable(fn):
-            return fn(bot_id)
-        return {}
-
     def sync_bot_mcp(self) -> None:
         """Converge all per-bot MCP servers against ``bots/*/mcp.json`` and the Vault."""
-        if self._stopped or not self._loop.is_running():
-            return
-        sync_bot = getattr(self._mcp, "sync_bot_servers", None)
-        if not callable(sync_bot):
-            return
-        bot_configs = self._all_bot_mcp_configs()
-        try:
-            running = asyncio.get_running_loop()
-        except RuntimeError:
-            running = None
-        if running is self._loop:
-            async def _async_sync() -> None:
-                diags, removed = await sync_bot(bot_configs, vault=self._vault)
-                self._refresh_mcp_registry(diags, removed)
-
-            self._loop.create_task(_async_sync())
-            return
-        with self._mcp_lock:
-            diags, removed = self._submit(sync_bot(bot_configs, vault=self._vault))
-            self._refresh_mcp_registry(diags, removed)
-
-    def _on_vault_lock(self, reason: str) -> None:
-        stop_fn = getattr(self._mcp, "stop_vault_dependent_servers", None)
-        if callable(stop_fn):
-            self._run_on_mcp_loop(stop_fn(reason))
-
-    def _on_vault_unlock(self) -> None:
-        self.sync_bot_mcp()
-
-    def _on_vault_key_revoked(
-        self, _owner_bot_id: str, _key_id: str, _grantees: list[str]
-    ) -> None:
-        self.sync_bot_mcp()
-
-    def _on_vault_grant_revoked(
-        self, _owner_bot_id: str, _key_id: str, _grantee_bot_id: str
-    ) -> None:
-        self.sync_bot_mcp()
-
-    def _on_vault_bot_key_updated(self, bot_ids: list[str]) -> None:
-        if self._stopped or not self._loop.is_running():
-            return
-        configs = self._all_bot_mcp_configs()
-        if any(
-            bid in configs or bool(self._bot_server_statuses(bid))
-            for bid in bot_ids
-        ):
-            self.sync_bot_mcp()
-
-    def _cancel_bot_mcp_requests(self, bot_id: str) -> None:
-        with self._mcp_op_lock:
-            self._mcp_requests.cancel_for_bot(bot_id)
-
-    async def _stop_bot_mcp_on_delete(self, bot_id: str) -> None:
-        await asyncio.to_thread(self._cancel_bot_mcp_requests, bot_id)
-        if self._stopped or not self._loop.is_running():
-            return
-        stop_fn = getattr(self._mcp, "stop_bot_servers", None)
-        if not callable(stop_fn):
-            return
-        try:
-            running = asyncio.get_running_loop()
-        except RuntimeError:
-            running = None
-        if running is self._loop:
-            removed = await stop_fn(bot_id, reason="bot_deleted", drop=True)
-            self._refresh_mcp_registry([], removed)
-            return
-        with self._mcp_lock:
-            removed = self._submit(
-                stop_fn(bot_id, reason="bot_deleted", drop=True)
-            )
-            self._refresh_mcp_registry([], removed)
+        return self._bot_mcp_service.sync_bot_mcp()
 
     def _set_timezone(self, name: str) -> None:
         """Every clock of the app follows the time zone of the present config."""
@@ -542,7 +438,7 @@ class ChatApp:
 
     def _sync_mcp(self, turn_cfg: Config) -> None:
         """Converge global and per-bot MCP servers to current config and Vault state."""
-        bot_configs = self._all_bot_mcp_configs()
+        bot_configs = self._bot_mcp_service._all_bot_mcp_configs()
         sync_bot = getattr(self._mcp, "sync_bot_servers", None)
         with self._mcp_lock:
             g_diags, g_removed = self._submit(self._mcp.sync(turn_cfg.mcpServers))
@@ -646,16 +542,7 @@ class ChatApp:
 
     def bot_mcp(self, bot_id: str) -> dict:
         """Return one bot's per-bot MCP config (handles intact, raw env masked), live status, and proposal states."""
-        self._bots.require(bot_id)
-        servers = read_bot_mcp(self._root, bot_id)
-        pending, states = self._mcp_requests.list_for_proposer(bot_id)
-        return {
-            "bot_id": bot_id,
-            "mcpServers": bot_mcp_to_public_dict(servers),
-            "statuses": self._bot_server_statuses(bot_id),
-            "pending_requests": pending,
-            "request_states": states,
-        }
+        return self._bot_mcp_service.bot_mcp(bot_id)
 
     def propose_bot_mcp(
         self,
@@ -673,93 +560,7 @@ class ChatApp:
         share_ttl_seconds: int | None = None,
     ) -> McpRequest:
         """Validate a per-bot MCP proposal and auto-detect any bundled proposer key shares."""
-        self._bots.require(proposer_bot_id)
-        self._bots.require(target_bot_id)
-        if (
-            not isinstance(server_name, str)
-            or not _SERVER_NAME_RE.fullmatch(server_name)
-            or "__" in server_name
-        ):
-            raise BotMcpError(f"invalid MCP server name: {server_name!r}")
-        if action == "remove":
-            existing = read_bot_mcp(self._root, target_bot_id)
-            if server_name not in existing:
-                raise BotMcpError(
-                    f"MCP server {server_name!r} is not configured for {target_bot_id}"
-                )
-        if share_ttl_seconds is not None and (
-            isinstance(share_ttl_seconds, bool)
-            or not isinstance(share_ttl_seconds, int)
-            or not 1 <= share_ttl_seconds <= MAX_TTL_SECONDS
-        ):
-            raise BotMcpError("share_ttl_seconds must be a positive integer")
-
-        bundled_shares: list[dict[str, object]] = []
-        if action == "upsert" and target_bot_id != proposer_bot_id and env:
-            handles = extract_handles(env)
-            if handles:
-                proposer_keys = self._vault.list_bot_keys(proposer_bot_id)
-                target_keys = self._vault.list_bot_keys(target_bot_id)
-                owned_by_proposer = {
-                    str(item["key_id"]): item
-                    for item in (proposer_keys.get("owned") or [])
-                    if isinstance(item, dict)
-                }
-                owned_by_target = {
-                    str(item["key_id"]): item
-                    for item in (target_keys.get("owned") or [])
-                    if isinstance(item, dict)
-                }
-                shared_to_target = {
-                    (str(item["owner_bot_id"]), str(item["key_id"])): item
-                    for item in (target_keys.get("shared") or [])
-                    if isinstance(item, dict)
-                }
-                needed_target = f"mcp:{server_name}"
-                seen_shares: set[tuple[str, str]] = set()
-                for href in handles:
-                    if href.owner_bot_id is None:
-                        if href.key_id in owned_by_target:
-                            continue
-                        if href.key_id in owned_by_proposer:
-                            raise BotMcpError(
-                                f"key {href.key_id!r} belongs to {proposer_bot_id!r}, not {target_bot_id!r}; "
-                                f"pass {format_handle(href.key_id, proposer_bot_id)} in env to bundle sharing"
-                            )
-                        continue
-                    if href.owner_bot_id != proposer_bot_id:
-                        continue
-                    pair = (proposer_bot_id, href.key_id)
-                    if pair in seen_shares:
-                        continue
-                    seen_shares.add(pair)
-                    owned = owned_by_proposer.get(href.key_id)
-                    if owned is None or owned.get("expired"):
-                        raise BotMcpError(
-                            f"cannot bundle share: {proposer_bot_id!r} does not own active key {href.key_id!r}"
-                        )
-                    allowed = owned.get("targets") or []
-                    if not target_matches(allowed, needed_target):
-                        raise BotMcpError(
-                            f"key {proposer_bot_id}/{href.key_id} does not allow target {needed_target!r}"
-                        )
-                    existing_share = shared_to_target.get(pair)
-                    if existing_share is not None and target_matches(
-                        existing_share.get("targets") or [], needed_target
-                    ):
-                        continue
-                    bundled_shares.append(
-                        {
-                            "owner_bot_id": proposer_bot_id,
-                            "key_id": href.key_id,
-                            "grantee_bot_id": target_bot_id,
-                            "handle": format_handle(href.key_id, proposer_bot_id),
-                            "targets": [needed_target],
-                            "ttl_seconds": share_ttl_seconds,
-                        }
-                    )
-
-        return self._mcp_requests.create(
+        return self._bot_mcp_service.proposals.propose_bot_mcp(
             proposer_bot_id=proposer_bot_id,
             target_bot_id=target_bot_id,
             action=action,
@@ -767,10 +568,10 @@ class ChatApp:
             command=command,
             args=args,
             env=env,
-            bundled_shares=bundled_shares,
             reason=reason,
             origin_window=origin_window,
             dm_window=dm_window,
+            share_ttl_seconds=share_ttl_seconds,
         )
 
     def approve_bot_mcp_request(
@@ -782,258 +583,19 @@ class ChatApp:
         override_ttl: bool = False,
     ) -> dict:
         """Apply an approved per-bot MCP proposal (and any bundled Vault key shares) atomically."""
-        if ttl_seconds is not None and (
-            isinstance(ttl_seconds, bool)
-            or not isinstance(ttl_seconds, int)
-            or not 1 <= ttl_seconds <= MAX_TTL_SECONDS
-        ):
-            raise BotMcpError("ttl_seconds must be a positive integer")
-
-        needs_rollback_sync = False
-        try:
-            with self._mcp_op_lock:
-                self._bots.require(proposer_bot_id)
-                req = self._mcp_requests.get(request_id)
-                if req is None or req.proposer_bot_id != proposer_bot_id:
-                    raise BotMcpError(f"unknown MCP request: {request_id}")
-                if req.status != "waiting":
-                    raise BotMcpError(f"MCP request {request_id} is already {req.status}")
-                self._bots.require(req.target_bot_id)
-
-                if req.bundled_shares and self._vault.is_locked():
-                    raise VaultLockedError("vault is locked")
-
-                needed_target = f"mcp:{req.server_name}"
-                owned_by_proposer: dict[str, dict[str, object]] = {}
-                if req.bundled_shares:
-                    proposer_keys = self._vault.list_bot_keys(req.proposer_bot_id)
-                    owned_by_proposer = {
-                        str(item["key_id"]): item
-                        for item in (proposer_keys.get("owned") or [])
-                        if isinstance(item, dict)
-                    }
-
-                validated_shares: list[tuple[str, str, str, list[str], int | None]] = []
-                for item in req.bundled_shares:
-                    owner = str(item.get("owner_bot_id") or "")
-                    key_id = str(item.get("key_id") or "")
-                    grantee = str(item.get("grantee_bot_id") or "")
-                    targets = [str(t) for t in (item.get("targets") or [])]
-                    if (
-                        owner != req.proposer_bot_id
-                        or grantee != req.target_bot_id
-                        or targets != [needed_target]
-                    ):
-                        raise BotMcpError("invalid bundled share specification")
-                    owned = owned_by_proposer.get(key_id)
-                    if owned is None or owned.get("expired"):
-                        raise BotMcpError(
-                            f"cannot bundle share: {owner!r} does not own active key {key_id!r}"
-                        )
-                    if not target_matches(owned.get("targets") or [], needed_target):
-                        raise BotMcpError(
-                            f"key {owner}/{key_id} does not allow target {needed_target!r}"
-                        )
-                    raw_ttl = ttl_seconds if override_ttl else (
-                        ttl_seconds if ttl_seconds is not None else item.get("ttl_seconds")
-                    )
-                    if raw_ttl is not None and (
-                        isinstance(raw_ttl, bool)
-                        or not isinstance(raw_ttl, int)
-                        or not 1 <= raw_ttl <= MAX_TTL_SECONDS
-                    ):
-                        raise BotMcpError("ttl_seconds must be a positive integer")
-                    validated_shares.append((owner, key_id, grantee, targets, raw_ttl))
-
-                existing = read_bot_mcp(self._root, req.target_bot_id)
-                target_mcp_file = mcp_path(self._root, req.target_bot_id)
-                had_mcp_file = target_mcp_file.exists()
-                applied_shares: list[dict[str, object]] = []
-                share_rollback: list[tuple[str, str, str, SecretGrant | None]] = []
-                mcp_written = False
-                try:
-                    for owner, key_id, grantee, targets, chosen_ttl in validated_shares:
-                        prior = self._vault.get_share(owner, key_id, grantee)
-                        if prior is not None and all(
-                            target_matches(prior.allowed_targets, t) for t in targets
-                        ):
-                            applied_shares.append(
-                                {
-                                    "owner_bot_id": owner,
-                                    "key_id": key_id,
-                                    "grantee_bot_id": grantee,
-                                    "handle": format_handle(key_id, owner),
-                                    "targets": targets,
-                                    "already_granted": True,
-                                }
-                            )
-                            continue
-                        merged_targets = list(targets)
-                        if prior is not None:
-                            for old_t in prior.allowed_targets:
-                                if old_t not in merged_targets:
-                                    merged_targets.append(old_t)
-                        grant = self._vault.grant_share(
-                            owner,
-                            key_id,
-                            grantee,
-                            targets=merged_targets,
-                            ttl_seconds=chosen_ttl,
-                            cap_expires_at=prior.expires_at if prior is not None else None,
-                            granted_by="user",
-                            notify=False,
-                        )
-                        share_rollback.append((owner, key_id, grantee, prior))
-                        applied_shares.append(grant)
-
-                    next_servers = dict(existing)
-                    if req.action == "upsert":
-                        next_servers[req.server_name] = McpServerCfg(
-                            command=req.command,
-                            args=list(req.args),
-                            env=dict(req.env),
-                        )
-                        saved = write_bot_mcp(self._root, req.target_bot_id, next_servers)
-                        mcp_written = True
-                    else:
-                        next_servers.pop(req.server_name, None)
-                        if had_mcp_file or req.server_name in existing:
-                            saved = write_bot_mcp(self._root, req.target_bot_id, next_servers)
-                            mcp_written = True
-                        else:
-                            saved = {}
-
-                    resolved = self._mcp_requests.resolve(
-                        request_id,
-                        proposer_bot_id=proposer_bot_id,
-                        status="approved",
-                        result_summary={
-                            "action": req.action,
-                            "server_name": req.server_name,
-                            "target_bot_id": req.target_bot_id,
-                            "server_status": None,
-                            "bundled_shares_count": len(applied_shares),
-                        },
-                    )
-                except BaseException:
-                    if mcp_written:
-                        try:
-                            if had_mcp_file:
-                                write_bot_mcp(self._root, req.target_bot_id, existing)
-                            elif target_mcp_file.exists() and not target_mcp_file.is_symlink():
-                                target_mcp_file.unlink()
-                        except Exception as exc:
-                            print(
-                                f"warning: failed to roll back mcp.json for {req.target_bot_id}: {type(exc).__name__}",
-                                file=self._stderr,
-                            )
-                    if share_rollback:
-                        needs_rollback_sync = True
-                    for owner, key_id, grantee, prior in reversed(share_rollback):
-                        try:
-                            if prior is None:
-                                self._vault.revoke_share(owner, key_id, grantee, notify=False)
-                            else:
-                                self._vault.restore_share(prior, notify=False)
-                        except Exception as exc:
-                            print(
-                                f"warning: failed to roll back bundled share {owner}/{key_id} -> {grantee}: {type(exc).__name__}",
-                                file=self._stderr,
-                            )
-                    raise
-        except BaseException:
-            if needs_rollback_sync:
-                try:
-                    self.sync_bot_mcp()
-                except Exception as exc:
-                    print(
-                        f"warning: sync_bot_mcp failed after rollback of {request_id}: {type(exc).__name__}",
-                        file=self._stderr,
-                    )
-            raise
-
-        sync_error: str | None = None
-        try:
-            self.sync_bot_mcp()
-        except Exception as exc:
-            sync_error = type(exc).__name__
-            print(
-                f"warning: sync_bot_mcp failed after approving {request_id}: {sync_error}",
-                file=self._stderr,
-            )
-        statuses = self._bot_server_statuses(req.target_bot_id)
-        server_status = statuses.get(req.server_name)
-        if sync_error is not None and server_status is None:
-            server_status = {"status": "error", "live": False, "error": sync_error}
-        result_summary = {
-            "action": req.action,
-            "server_name": req.server_name,
-            "target_bot_id": req.target_bot_id,
-            "server_status": server_status,
-            "bundled_shares_count": len(applied_shares),
-        }
-        try:
-            self._mcp_requests.update_result_summary(request_id, result_summary)
-        except Exception as exc:
-            print(
-                f"warning: failed to persist server_status for {request_id}: {type(exc).__name__}",
-                file=self._stderr,
-            )
-        return {
-            "ok": True,
-            "request_id": resolved.request_id,
-            "status": resolved.status,
-            "proposer_bot_id": resolved.proposer_bot_id,
-            "target_bot_id": resolved.target_bot_id,
-            "server_name": resolved.server_name,
-            "action": resolved.action,
-            "bundled_shares": applied_shares,
-            "server_status": server_status,
-            "mcpServers": bot_mcp_to_public_dict(saved),
-            "statuses": statuses,
-        }
+        return self._bot_mcp_service.proposals.approve_bot_mcp_request(
+            proposer_bot_id, request_id, ttl_seconds=ttl_seconds, override_ttl=override_ttl
+        )
 
     def deny_bot_mcp_request(self, proposer_bot_id: str, request_id: str) -> dict:
         """Mark a pending per-bot MCP proposal as denied without changing config or grants."""
-        with self._mcp_op_lock:
-            self._bots.require(proposer_bot_id)
-            req = self._mcp_requests.get(request_id)
-            if req is None or req.proposer_bot_id != proposer_bot_id:
-                raise BotMcpError(f"unknown MCP request: {request_id}")
-            resolved = self._mcp_requests.resolve(
-                request_id,
-                proposer_bot_id=proposer_bot_id,
-                status="denied",
-            )
-        return {
-            "ok": True,
-            "request_id": resolved.request_id,
-            "status": resolved.status,
-            "proposer_bot_id": resolved.proposer_bot_id,
-            "target_bot_id": resolved.target_bot_id,
-            "server_name": resolved.server_name,
-            "action": resolved.action,
-        }
+        return self._bot_mcp_service.proposals.deny_bot_mcp_request(proposer_bot_id, request_id)
 
     def update_bot_mcp(
         self, bot_id: str, payload: dict, *, allow_secret_move: bool = False
     ) -> dict:
         """Replace one bot's ``bots/<bot_id>/mcp.json`` and converge its MCP processes."""
-        with self._mcp_op_lock:
-            self._bots.require(bot_id)
-            if not isinstance(payload, dict) or "mcpServers" not in payload:
-                raise BotMcpError("payload must include mcpServers")
-            existing = read_bot_mcp(self._root, bot_id)
-            parsed = parse_bot_mcp_payload(
-                payload["mcpServers"], existing, allow_secret_move=allow_secret_move
-            )
-            saved = write_bot_mcp(self._root, bot_id, parsed)
-        self.sync_bot_mcp()
-        return {
-            "bot_id": bot_id,
-            "mcpServers": bot_mcp_to_public_dict(saved),
-            "statuses": self._bot_server_statuses(bot_id),
-        }
+        return self._bot_mcp_service.update_bot_mcp(bot_id, payload, allow_secret_move=allow_secret_move)
 
     def bot_dm(self, bot_id: str) -> dict:
         """The bot's fixed DM conversation (CBE-5): find-or-create, marked.

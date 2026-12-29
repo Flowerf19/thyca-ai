@@ -2514,7 +2514,7 @@ def test_index_html_scripts_defs_and_static_markup() -> None:
         *(f"../share/eclipse/{name}.js" for name in ("art", "flow", "page", "switch")),
         "../share/shell.js", "../share/avatars/planet-cat.js", "../share/avatars/avatars.js", "../share/avatars/idle.js",
         "../share/dock.js", "../share/team.js", "../share/work.js", "../share/avatars/studio.js", "../share/shell-app.js",
-        *(f"js/cards/{name}.js" for name in ("approval", "question", "error", "key", "key-share", "mcp")),
+        *(f"js/cards/{name}.js" for name in ("approval", "question", "error", "key", "key-share", "mcp", "command")),
         "js/chat.js", "js/stage.js", "../share/router.js", "js/app.js",
         "../trace/js/trace.js", "../dashboard/js/dashboard.js", "../memories/js/memories.js", "../profile/js/profile.js", "../provider/js/provider.js",
     ], "script order changed"

@@ -509,7 +509,7 @@ function renderTokenWaits(token) {
   const timeNode = token.node && $('.message-byline time', token.node);
   const textNode = liveStatusTextNode(token);
   if (!waits.length) {
-    if (token.phase === 'working' && timeNode) timeNode.textContent = 'đang làm việc';
+    if (token.phase === 'working' && timeNode) timeNode.textContent = tokenHasOpenCommands(token) ? 'đang chờ bạn duyệt' : 'đang làm việc';
     if (textNode && token.waitSavedText != null) textNode.textContent = token.waitSavedText;
     token.waitSavedText = null;
     return;
@@ -518,7 +518,7 @@ function renderTokenWaits(token) {
   const busyBot = getBot(last.botId), askerBot = getBot(last.askedBy);
   const busyName = busyBot ? busyBot.name : last.botId;
   const askerName = askerBot ? askerBot.name : last.askedBy;
-  if (timeNode) timeNode.textContent = last.askedBy === token.botId
+  if (timeNode) timeNode.textContent = tokenHasOpenCommands(token) ? 'đang chờ bạn duyệt' : last.askedBy === token.botId
     ? `đang chờ ${busyName} (đang bận)`
     : `${askerName} đang chờ ${busyName} (đang bận)`;
   if (textNode) textNode.textContent = `${askerName} đang chờ ${busyName} (đang bận)…`;
@@ -538,8 +538,7 @@ function handleTurnWaitEvent(token, ev) {
     adoptTokenResponder(token, ev.bot_id);
     token.userWaitBot = ev.bot_id;
     setState(ev.bot_id, 'working');
-    const timeNode = token.node && $('.message-byline time', token.node);
-    if (timeNode) timeNode.textContent = 'đang bận việc khác';
+    setTokenByline(token, 'đang bận việc khác');
     const textNode = liveStatusTextNode(token);
     if (textNode) textNode.textContent = `${busyBot ? busyBot.name : ev.bot_id} đang làm việc khác, xong sẽ tới bạn…`;
   } else {
@@ -562,8 +561,7 @@ function handleStreamEvent(token, ev) {
   }
   if (type === 'turn.accepted' && ev.bot_id && token.userWaitBot === ev.bot_id) {
     token.userWaitBot = null;
-    const timeNode = token.node && $('.message-byline time', token.node);
-    if (timeNode) timeNode.textContent = TURN_LISTENING_BYLINE;
+    setTokenByline(token, TURN_LISTENING_BYLINE);
     const textNode = liveStatusTextNode(token);
     if (textNode) textNode.textContent = TURN_LISTENING_TEXT;
   }
@@ -574,6 +572,8 @@ function handleStreamEvent(token, ev) {
   const fb = getBot(botId);
   const liveCopy = $('.live-copy', token.node);
   const own = botId === token.botId;
+  if (type === 'approval.requested') { openCommandCard(token, ev); return; }
+  if (type === 'approval.closed') { closeCommandCard(String(ev.request_id || ''), String(ev.outcome || 'cancelled')); return; }
   switch (type) {
     case 'turn.accepted':
       setState(botId, 'waiting');
@@ -587,21 +587,22 @@ function handleStreamEvent(token, ev) {
       if (own) {
         if (token.mdBuf) token.needRoundBreak = true;
         token.phase = 'thinking';
-        $('.message-byline time', token.node).textContent = 'đang suy nghĩ';
+        setTokenByline(token, 'đang suy nghĩ');
       }
-      setState(botId, 'thinking');
+      if (!token.commandBots?.has(botId)) setState(botId, 'thinking');
       break;
     case 'llm.thinking':
-      if (!fb || fb.state !== 'thinking' || fb.mentioned) setState(botId, 'thinking');
+      if (!token.commandBots?.has(botId) && (!fb || fb.state !== 'thinking' || fb.mentioned)) setState(botId, 'thinking');
       break;
     case 'tool.started': case 'skill.started': {
       if (own) {
         token.phase = 'working'; token.tools.push(ev.name || 'tool');
-        $('.message-byline time', token.node).textContent = 'đang làm việc';
+        setTokenByline(token, 'đang làm việc');
         if (token.waits?.length) renderTokenWaits(token);
       }
       const kind = type === 'skill.started' ? 'skill' : 'tool';
-      setState(botId, 'working', `Đang gọi ${ev.name || 'tool'}`);
+      if (token.commandBots?.has(botId)) setState(botId, 'waiting');
+      else setState(botId, 'working', `Đang gọi ${ev.name || 'tool'}`);
       if (fb) {
         liveCallStarted(fb, { kind, name: ev.name || 'tool', call_id: ev.call_id, invocation_id: ev.invocation_id, turn: token, conversation: token.conversationId });
         updateCard(fb);
@@ -626,7 +627,7 @@ function handleStreamEvent(token, ev) {
         if (p && token.mdBuf) { p.innerHTML = contentHtml(token.mdBuf); if (token.caret) p.append(token.caret); } }
       break;
     case 'llm.content': {
-      if (!fb || fb.state !== 'writing' || fb.mentioned) setState(botId, 'writing');
+      if (!token.commandBots?.has(botId) && (!fb || fb.state !== 'writing' || fb.mentioned)) setState(botId, 'writing');
       if (!own) break;
       const delta = ev.delta || '';
       const sep = token.needRoundBreak && delta ? '\n\n' : '';
@@ -634,7 +635,7 @@ function handleStreamEvent(token, ev) {
       token.phase = 'writing';
       token.mdBuf = (token.mdBuf || '') + sep + delta;
       if (token.conversationId === currentConversation) {
-        $('.message-byline time', token.node).textContent = 'đang viết';
+        setTokenByline(token, 'đang viết');
         let p = $('.stream-text', liveCopy);
         if (!p) {
           p = document.createElement('div'); p.className = 'stream-text markdown-body';
@@ -696,7 +697,17 @@ function reconcileTeamAfterRefresh(prevGroupKey) {
   void loadWork();
 }
 
+function clearTokenCommandCards(token) {
+  for (const reqId of [...(commandCardsByToken.get(token)?.keys() || [])]) {
+    const entry = commandCards.get(reqId);
+    commandCards.delete(reqId);
+    if (entry) redrawCommandCard(entry, 'cancelled');
+  }
+  commandCardsByToken.delete(token);
+}
+
 async function finishTurn(token, detail) {
+  clearTokenCommandCards(token);
   clearInterval(token.interval);
   runs.delete(token.conversationId);
   if (run === token) run = [...runs.values()].at(-1) || null;
@@ -728,6 +739,7 @@ async function finishTurn(token, detail) {
 }
 
 function cancelTurn(token, message, byline) {
+  clearTokenCommandCards(token);
   clearInterval(token.interval);
   runs.delete(token.conversationId);
   pendingToolWakes.delete(token.conversationId);

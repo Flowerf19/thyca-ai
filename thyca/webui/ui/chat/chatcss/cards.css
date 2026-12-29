@@ -32,3 +32,8 @@
 .fold>summary>.hint{min-width:0}
 .card-key-box .fold-title{flex:none}
 .card-key-box .fold>summary>.hint{flex:1;text-align:right}
+
+.card-command p{margin:0}
+.card-command-text{margin:0;padding:10px 12px;border-radius:var(--r-xs);background:var(--chip);max-width:100%;max-height:16rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.card-command-text code{padding:0;background:none;white-space:inherit;overflow-wrap:inherit}
+.card-command-cwd code{white-space:pre-wrap}

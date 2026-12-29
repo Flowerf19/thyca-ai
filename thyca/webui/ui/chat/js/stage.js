@@ -61,7 +61,8 @@ function syncHello(b, group, mood) {
   $('#hello-state').textContent = group ? groupStatusLabel(group) : states[mood][1];
 }
 function saying(b, group, mood) {
-  const { live } = botView(b), tools = live ? previewLine(b) : '', words = tools ? `Đang dùng ${tools}` : SAYING[mood];
+  const { live } = botView(b), tools = live ? previewLine(b) : '';
+  const words = tokenHasOpenCommands(runs.get(currentConversation)) ? COMMAND_WAIT_TEXT : tools ? `Đang dùng ${tools}` : SAYING[mood];
   if (!words) return '';
   return [group ? b.name : '', words, live ? formatElapsed(b.elapsed) : ''].filter(Boolean).join(' · ');
 }

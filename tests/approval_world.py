@@ -135,7 +135,8 @@ class World:
     def _serve(self) -> None:
         self._httpd = make_server(
             host="127.0.0.1", port=0, webui=ROOT / "thyca" / "webui",
-            facade=MemoryFacade(self.root, timezone_name="Asia/Ho_Chi_Minh"), chat=self.app)
+            facade=MemoryFacade(self.root, timezone_name="Asia/Ho_Chi_Minh"), chat=self.app,
+            config_file=self.root / "config.json")
         self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
         self._thread.start()
         self.base = f"http://127.0.0.1:{self._httpd.server_address[1]}"

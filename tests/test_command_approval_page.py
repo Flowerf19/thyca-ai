@@ -10,7 +10,10 @@ from pathlib import Path
 import pytest
 from approval_world import World, bash, until
 from conftest import chromium_binary, chromium_skip_reason
+from seeded_config import seeded_config
 from test_webui_eclipse_rules import Page, browser, tab
+
+from thyca.configs import save
 
 __all__ = ["browser", "tab"]
 
@@ -38,6 +41,7 @@ KIT = r"""(() => {
 def world(tmp_path: Path) -> Iterator[World]:
     made = World(tmp_path)
     assert made.http("POST", "/api/vault/unlock", {"passphrase": "thyca"})[0] == 200
+    save(seeded_config(), tmp_path / "config.json", vault=made.app.vault)
     yield made
     made.close()
 
@@ -56,9 +60,11 @@ def _open(tab: Page, world: World, bot: str = "coder", *, room: str | None = Non
 
 
 def _say(tab: Page, text: str = "làm đi") -> None:
+    tab.until("currentConversation && loadedConversation === currentConversation")
     tab.until("document.querySelector('#send-message').checkVisibility()")
     tab.ask("document.querySelector('#message').focus()")
     tab.call("Input.insertText", text=text)
+    tab.until(f"document.querySelector('#message').value === {json.dumps(text)}")
     tab.press("#send-message")
 
 

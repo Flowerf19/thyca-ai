@@ -32,7 +32,7 @@ from .defaults import (
     PROVIDER_APIS,
     REASONING_EFFORTS,
 )
-from .errors import ConfigError, KeyAddressError
+from .errors import ConfigError, KeyAddressError, KeyLockedError, ProviderKeyError
 from .limits import LimitsCfg
 from .mcp import McpServerCfg
 from .models import ModelCfg, _model_to_dict
@@ -88,12 +88,14 @@ __all__ = [
     "ConfigError",
     "FileLock",
     "KeyAddressError",
+    "KeyLockedError",
     "LimitsCfg",
     "McpServerCfg",
     "ModelCfg",
     "PricingCfg",
     "ProviderCfg",
     "ProviderEntry",
+    "ProviderKeyError",
     "TimelineCfg",
     "_model_to_dict",
     "_parse_dict",

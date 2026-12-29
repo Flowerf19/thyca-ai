@@ -21,6 +21,8 @@ from thyca.app.turn_options import (
     SYSTEM_TEXT_MAX,
     TEXT_MAX,
     _clean_turn_text,
+    note_turn_route,
+    noting_turn_route,
     overlay_turn_cfg,
     resolve_bot_cfg,
 )
@@ -122,14 +124,15 @@ class WorkspaceTurnService:
         resolved_cfg = resolve_bot_cfg(
             requested_cfg, card, model_override=model
         )
-        resolved_cfg = overlay_turn_cfg(resolved_cfg, None, effort)
+        with noting_turn_route(resolved_cfg):
+            resolved_cfg = overlay_turn_cfg(resolved_cfg, None, effort)
         app._gateway.set_soft_timeout_s(
             resolved_cfg.effective_limits().softTimeoutS
         )
         app._memory.tail_kb = resolved_cfg.effective_limits().hotTailKB
         app._set_timezone(base_cfg.timeline.timezone)
         app._sync_mcp(resolved_cfg)
-        with app._claim_lock:
+        with noting_turn_route(resolved_cfg), app._claim_lock:
             hub = app._turns.claim(conversation_id)
             job = app._loop_turns.begin(conversation_id)
         if not retry:
@@ -165,6 +168,7 @@ class WorkspaceTurnService:
                 hub.publish(("cancelled", None))
                 raise
             except Exception as exc:
+                note_turn_route(exc, resolved_cfg)
                 hub.publish(("failed", exc))
                 raise
             hub.publish(("completed", detail))

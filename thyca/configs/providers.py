@@ -28,6 +28,7 @@ def _provider_to_dict(entry: ProviderEntry) -> dict[str, Any]:
     data = asdict(entry)
     data.pop("apiKey", None)
     data.pop("keyAddresses", None)
+    data.pop("keyLocked", None)
     return data
 
 
@@ -90,6 +91,7 @@ class _ApiKeyMixin:
     apiKeyEnv: str
     baseUrl: str
     keyAddresses: tuple[str, ...] | None
+    keyLocked: bool
 
     def api_key(self) -> str:
         """Resolve the key, refusing a stored key at an unbound address."""
@@ -99,7 +101,7 @@ class _ApiKeyMixin:
             and not any(same_address(url, self.baseUrl) for url in self.keyAddresses)
         ):
             raise KeyAddressError()
-        return _resolve_api_key(self.apiKey, self.apiKeyEnv)
+        return _resolve_api_key(self.apiKey, self.apiKeyEnv, locked=self.keyLocked)
 
 
 @dataclass(frozen=True)
@@ -110,6 +112,7 @@ class ProviderEntry(_ApiKeyMixin):
     apiKeyEnv: str = DEFAULT_PROVIDER_API_KEY_ENV
     apiKey: str | None = field(default=None, repr=False)
     keyAddresses: tuple[str, ...] | None = field(default=None, repr=False, compare=False)
+    keyLocked: bool = field(default=False, repr=False, compare=False)
     reasoningEffort: str = DEFAULT_PROVIDER_REASONING_EFFORT
     api: str = DEFAULT_PROVIDER_API
 
@@ -132,6 +135,7 @@ class ProviderCfg(_ApiKeyMixin):
     apiKeyEnv: str = DEFAULT_PROVIDER_API_KEY_ENV
     apiKey: str | None = field(default=None, repr=False)
     keyAddresses: tuple[str, ...] | None = field(default=None, repr=False, compare=False)
+    keyLocked: bool = field(default=False, repr=False, compare=False)
     reasoningEffort: str = DEFAULT_PROVIDER_REASONING_EFFORT
     api: str = DEFAULT_PROVIDER_API
     model: str = DEFAULT_PROVIDER_MODEL
@@ -183,6 +187,7 @@ def resolve(
         apiKeyEnv=entry.apiKeyEnv,
         apiKey=entry.apiKey,
         keyAddresses=entry.keyAddresses,
+        keyLocked=entry.keyLocked,
         reasoningEffort=effort,
         api=entry.api,
         model=model_id,

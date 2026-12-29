@@ -1,6 +1,8 @@
 """Per-turn options + turn text validation (split from chat_app, M8)."""
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -111,6 +113,31 @@ def resolve_bot_cfg(
         limits=next_limits,
         models=next_models,
     )
+
+
+def note_turn_route(exc: Exception, cfg: Config) -> None:
+    """Keep the model and provider of a failed turn on its error, for the failure log.
+
+    The first note stays: it comes from the place closest to the call.
+    """
+    if turn_route(exc) is None:
+        model = cfg.defaultModel
+        exc.turn_route = (model, cfg.provider_id_for(model))
+
+
+def turn_route(exc: Exception) -> tuple[str, str] | None:
+    """``(model, provider id)`` of the turn that raised ``exc``, when it was chosen."""
+    return getattr(exc, "turn_route", None)
+
+
+@contextmanager
+def noting_turn_route(cfg: Config) -> Iterator[None]:
+    """Note the route of ``cfg`` on an error raised inside."""
+    try:
+        yield
+    except Exception as exc:
+        note_turn_route(exc, cfg)
+        raise
 
 
 def resolve_bot_provider(

@@ -25,10 +25,12 @@ from thyca.tools.registry import ToolSpec
 from .deps import AdminDeps, _deny_child
 
 
-def _command_grant():
+def _check_write():
     from thyca.bots.context import current_command_grant  # noqa: PLC0415 -- reason: avoid import cycle at module load
 
-    return current_command_grant()
+    grant = current_command_grant()
+    return grant.check_write if grant is not None else None
+
 
 _LEAP_YEAR = datetime(2024, 1, 1)
 _SCHEDULE_FORMAT = (
@@ -159,20 +161,14 @@ def _create_spec(deps: AdminDeps) -> ToolSpec:
             return error
         from thyca.app.bot_settings import BotSettingsError, check_model_against_config  # noqa: PLC0415 -- reason: break circular import with app.bot_settings
 
-        grant = _command_grant()
         try:
-            if grant is not None:
-                grant.check_create(card)
             with hold(deps.bots.thyca_dir):
                 cfg_path = deps.bots.thyca_dir / "config.json"
                 live = load(cfg_path) if cfg_path.exists() else default_config()
                 check_model_against_config(live, card.model)
-                created = deps.bots.create(
-                    card,
-                    check_guard=(
-                        (lambda: grant.check_create(card)) if grant is not None else None
-                    ),
-                )
+                created = deps.bots.create(card, check_write=_check_write())
+        except CommandRefused as exc:
+            return str(exc)
         except BotSettingsError as exc:
             return f"bot_create failed: {exc}"
         except (ConfigError, CoordinationError):
@@ -400,10 +396,7 @@ def _edit_card_spec(deps: AdminDeps) -> ToolSpec:
         bot_id = args["bot_id"]
         patch = {k: v for k, v in args.items() if k != "bot_id" and v is not None}
         model_changed = ("model" in patch or "thinking" in patch)
-        grant = _command_grant()
         try:
-            if grant is not None:
-                grant.check_edit(bot_id, patch)
             if model_changed:
                 from thyca.app.bot_settings import BotSettingsError, check_model_against_config  # noqa: PLC0415 -- reason: break circular import with app.bot_settings
 
@@ -416,13 +409,7 @@ def _edit_card_spec(deps: AdminDeps) -> ToolSpec:
                         current = updated.model if updated.model is not None else BotModel(id="default")
                         check_model_against_config(live, current)
                         deps.bots.update_card(
-                            bot_id,
-                            updated,
-                            model_changed=True,
-                            check_guard=(
-                                (lambda: grant.check_edit(bot_id, patch))
-                                if grant is not None else None
-                            ),
+                            bot_id, updated, model_changed=True, check_write=_check_write(),
                         )
                 except BotSettingsError as exc:
                     return f"bot_edit_card failed: {exc}"
@@ -432,13 +419,7 @@ def _edit_card_spec(deps: AdminDeps) -> ToolSpec:
                 card = deps.bots.require(bot_id)
                 updated = apply_card_edit(card, patch)
                 deps.bots.update_card(
-                    bot_id,
-                    updated,
-                    model_changed=False,
-                    check_guard=(
-                        (lambda: grant.check_edit(bot_id, patch))
-                        if grant is not None else None
-                    ),
+                    bot_id, updated, model_changed=False, check_write=_check_write(),
                 )
         except CommandRefused as exc:
             return str(exc)

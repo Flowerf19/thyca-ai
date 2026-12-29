@@ -30,13 +30,13 @@ from thyca.bots.card import CARD_FILENAMES
 from thyca.bots.command_approval import (
     CANNOT_ASK_CHANGE_MESSAGE,
     CANNOT_ASK_MESSAGE,
-    COMMAND_LEVEL_ORDER,
     DENIED_CHANGE_MESSAGE,
     DENIED_MESSAGE,
     EXPIRED_MESSAGE,
     ApprovalRequested,
     CommandGrant,
     command_level_of,
+    raises_command_level,
 )
 from thyca.bots.command_rules import is_command_allowed
 from thyca.bots.context import current_bot_turn_context
@@ -243,43 +243,19 @@ class BotPolicy(Policy):
             return None
         from thyca.bots.admin_tools.lifecycle import compute_call_levels  # noqa: PLC0415 -- reason: avoid import cycle at module load
 
-        def registry_factory() -> BotRegistry:
-            return BotRegistry(root)
         args = call.arguments
         try:
             target_bot_id, from_level, to_level = compute_call_levels(
-                registry_factory(), call.name, args
+                BotRegistry(root), call.name, args
             )
         except Exception:
-            return CommandGrant(
-                "closed",
-                target_bot_id=args.get("bot_id") if isinstance(args.get("bot_id"), str) else None,
-                registry_factory=registry_factory,
-                root=root,
-            )
-        if call.name == "bot_create":
-            raises = to_level == "allow"
-        else:
-            raises = COMMAND_LEVEL_ORDER[to_level] > COMMAND_LEVEL_ORDER[from_level]
-
-        if not raises:
-            return CommandGrant(
-                "no_raise",
-                target_bot_id=target_bot_id,
-                from_level=from_level,
-                to_level=to_level,
-                registry_factory=registry_factory,
-                root=root,
-            )
+            return CommandGrant()
+        if not raises_command_level(from_level, to_level, new_bot=call.name == "bot_create"):
+            return CommandGrant()
         if not _can_ask(ctx) or approvals is None:
-            return CommandGrant(
-                "closed",
-                target_bot_id=target_bot_id,
-                registry_factory=registry_factory,
-                root=root,
-            )
+            raise PolicyDenied(CANNOT_ASK_CHANGE_MESSAGE)
         caller_id = current_bot_id() or ctx.sender_id or "thyca"
-        change_key = (call.name, args.get("bot_id"), from_level, to_level)
+        change_key = (call.name, target_bot_id, from_level, to_level)
         if change_key in ctx.denied_changes:
             raise PolicyDenied(DENIED_CHANGE_MESSAGE)
         event = ApprovalRequested(
@@ -287,7 +263,7 @@ class BotPolicy(Policy):
             bot_id=caller_id,
             kind="command_level",
             tool=call.name,
-            target_bot_id=args.get("bot_id"),
+            target_bot_id=target_bot_id,
             from_level=from_level,
             to_level=to_level,
             choices=("once", "deny"),
@@ -299,15 +275,8 @@ class BotPolicy(Policy):
             status_tracker=ctx.approval_status_tracker,
             span_id=ctx.span_id,
         )
-        if outcome in ("once", "always"):
-            return CommandGrant(
-                "agreed",
-                target_bot_id=target_bot_id,
-                from_level=from_level,
-                to_level=to_level,
-                registry_factory=registry_factory,
-                root=root,
-            )
+        if outcome == "once":
+            return CommandGrant(agreed=(from_level, to_level))
         if outcome == "denied":
             ctx.denied_changes.add(change_key)
             raise PolicyDenied(DENIED_CHANGE_MESSAGE)

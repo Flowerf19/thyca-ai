@@ -1,6 +1,6 @@
 """Policy seam: every submit passes policy.check() first.
 
-Default allow-all (zero behavior change); approval rules are a later feature.
+Default allow-all; ``thyca/bots/policy.py`` holds the rules of the bots.
 """
 from __future__ import annotations
 
@@ -26,5 +26,5 @@ class Policy:
     def check(self, call: ToolCall) -> None:
         """Approve the call, or raise PolicyDenied with the reason."""
 
-    async def approve(self, call: ToolCall) -> None:
+    async def approve(self, call: ToolCall) -> Grant | None:
         """Ask for user confirmation when required; raise PolicyDenied to refuse."""

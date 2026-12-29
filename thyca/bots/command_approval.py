@@ -9,12 +9,16 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from contextlib import contextmanager
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from thyca.bots.command_rules import add_command_rule
+
+if TYPE_CHECKING:
+    from thyca.bots.card import BotCard
 
 APPROVAL_TIMEOUT_S = 600
 
@@ -50,31 +54,23 @@ DECISIONS = frozenset(DECISION_TO_OUTCOME)
 
 
 class CommandRefused(RuntimeError):
-    """The bot's command levels at write time differ from the approved ones."""
+    """A card write would raise the command level further than the user agreed to."""
 
 
+def raises_command_level(from_level: str, to_level: str, *, new_bot: bool) -> bool:
+    """Whether a change needs the user's yes; a new bot may always start at ``ask``."""
+    base = "ask" if new_bot else from_level
+    return COMMAND_LEVEL_ORDER[to_level] > COMMAND_LEVEL_ORDER[base]
+
+
+@dataclass(frozen=True)
 class CommandGrant:
-    """Per-call approval record checked again by the card-writing tool."""
+    """What the user agreed to for one call, checked again when the card is written."""
 
-    def __init__(
-        self,
-        mode: str,
-        *,
-        target_bot_id: str | None = None,
-        from_level: str | None = None,
-        to_level: str | None = None,
-        registry_factory=None,
-        root: Path | None = None,
-    ) -> None:
-        self.mode = mode
-        self.target_bot_id = target_bot_id
-        self.from_level = from_level
-        self.to_level = to_level
-        self.registry_factory = registry_factory
-        self.root = root
+    agreed: tuple[str, str] | None = None
 
     @contextmanager
-    def __call__(self):
+    def __call__(self) -> Iterator[None]:
         from thyca.bots.context import bind_command_grant, reset_command_grant  # noqa: PLC0415 -- reason: local import avoids cycle
 
         token = bind_command_grant(self)
@@ -83,30 +79,13 @@ class CommandGrant:
         finally:
             reset_command_grant(token)
 
-    def check_create(self, card) -> None:
-        if self.target_bot_id is not None and card.bot_id != self.target_bot_id:
-            raise CommandRefused(CARD_CHANGED_MESSAGE)
-        self._verify("deny", command_level_of(card))
-
-    def check_edit(self, bot_id: str, patch: dict) -> None:
-        from thyca.bots.admin_tools.lifecycle import apply_card_edit  # noqa: PLC0415 -- reason: local import avoids cycle
-
-        if self.target_bot_id is not None and bot_id != self.target_bot_id:
-            raise CommandRefused(CARD_CHANGED_MESSAGE)
-        current = self.registry_factory().require(bot_id)
-        updated = apply_card_edit(current, patch)
-        self._verify(command_level_of(current), command_level_of(updated))
-
-    def _verify(self, from_level: str, to_level: str) -> None:
-        if self.mode == "closed":
-            if COMMAND_LEVEL_ORDER[to_level] > COMMAND_LEVEL_ORDER[from_level]:
-                raise CommandRefused(CANNOT_ASK_CHANGE_MESSAGE)
-            return
-        if self.mode == "no_raise":
-            if to_level != self.to_level:
-                raise CommandRefused(CARD_CHANGED_MESSAGE)
-            return
-        if (from_level, to_level) != (self.from_level, self.to_level):
+    def check_write(self, before: BotCard | None, after: BotCard) -> None:
+        from_level = command_level_of(before) if before is not None else "deny"
+        to_level = command_level_of(after)
+        if (
+            raises_command_level(from_level, to_level, new_bot=before is None)
+            and (from_level, to_level) != self.agreed
+        ):
             raise CommandRefused(CARD_CHANGED_MESSAGE)
 
 
@@ -183,7 +162,7 @@ class ApprovalClosed:
         }
 
 
-def command_level_of(card) -> str:
+def command_level_of(card: BotCard) -> str:
     """Real command level of a card: ``deny`` when bash is denied/hidden/absent."""
     if card.bash == "deny" or "bash" in card.hidden_tools:
         return "deny"
@@ -279,11 +258,9 @@ class CommandApprovals:
                     if self._requests.get(request_id) is req:
                         req.claimed = False
                         expire_now = req.loop.time() >= req.deadline
-                if expire_now and not req.loop.is_closed():
-                    try:
+                if expire_now:
+                    with suppress(RuntimeError):
                         req.loop.call_soon_threadsafe(self._on_timeout, req)
-                    except RuntimeError:
-                        pass
                 raise ApprovalSaveFailed("could not save always rule") from exc
 
         outcome = DECISION_TO_OUTCOME[decision]
@@ -314,9 +291,6 @@ class CommandApprovals:
         with self._lock:
             if self._requests.get(req.request_id) is not req:
                 return
-            remaining = req.deadline - req.loop.time()
-            if req.claimed and remaining > 0:
-                return
             if req.claimed:
                 return
             req.claimed = True
@@ -324,12 +298,8 @@ class CommandApprovals:
         self._finish_on_loop(req, "expired")
 
     def _deliver(self, req: _Pending, outcome: str) -> None:
-        if not req.loop.is_closed():
-            try:
-                req.loop.call_soon_threadsafe(self._finish_on_loop, req, outcome)
-                return
-            except RuntimeError:
-                pass
+        with suppress(RuntimeError):
+            req.loop.call_soon_threadsafe(self._finish_on_loop, req, outcome)
 
     def _finish_on_loop(self, req: _Pending, outcome: str) -> None:
         if req.timer is not None:

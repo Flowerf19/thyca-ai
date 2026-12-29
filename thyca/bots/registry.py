@@ -318,7 +318,10 @@ class BotRegistry:
         return min(CHILD_AVATAR_VARIANTS, key=lambda variant: counts[variant])
 
     def create(
-        self, card: BotCard, *, check_guard: Callable[[], None] | None = None
+        self,
+        card: BotCard,
+        *,
+        check_write: Callable[[BotCard | None, BotCard], None] | None = None,
     ) -> BotCard:
         """Write a new bot directory from a validated card.
 
@@ -341,12 +344,12 @@ class BotRegistry:
                     f"bot limit reached: maximum {MAX_CHILD_BOTS} child bots "
                     f"(+ {SYSTEM_BOT_ID} = {MAX_TOTAL_BOTS} total)"
                 )
+            if check_write is not None:
+                check_write(None, doc.card)
             dest = self.bot_dir(card.bot_id)
             dest.mkdir(parents=True, exist_ok=True)
             dest.chmod(0o700)
             with self._bot_lock(card.bot_id):
-                if check_guard is not None:
-                    check_guard()
                 self._persist_settings_first(
                     card.bot_id, replace(doc.card, limits=card.limits)
                 )
@@ -361,7 +364,7 @@ class BotRegistry:
         card: BotCard,
         *,
         model_changed: bool = True,
-        check_guard: Callable[[], None] | None = None,
+        check_write: Callable[[BotCard | None, BotCard], None] | None = None,
     ) -> BotCard:
         """Replace the card of an existing bot (bots cannot self-edit —
         callers enforce who may invoke this; see admin tools).
@@ -372,8 +375,8 @@ class BotRegistry:
         model for identity-only edits built from a stale snapshot."""
         with self._bot_lock(bot_id):
             current = self.require(bot_id)
-            if check_guard is not None:
-                check_guard()
+            if check_write is not None:
+                check_write(current, card)
             if (current.system or bot_id == "thyca") and card.name != current.name:
                 raise RegistryError("cannot rename the system bot")
             if card.bot_id != bot_id:

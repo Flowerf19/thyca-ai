@@ -1,11 +1,14 @@
 """The approval card in a real browser: the user reads a command and presses a button."""
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import time
 from base64 import b64decode
 from collections.abc import Iterator
 from pathlib import Path
+from urllib.request import urlopen
 
 import pytest
 from approval_world import World, bash, until
@@ -81,6 +84,8 @@ def _press(tab: Page, name: str, number: int = 0) -> None:
     tab.ask(f"""(() => {{ const el = cardTest.buttons({json.dumps(name)})[{number}];
       document.querySelectorAll('[data-test-target]').forEach(old => old.removeAttribute('data-test-target'));
       el.dataset.testTarget = '1'; el.scrollIntoView({{ block: 'center', behavior: 'instant' }}); }})()""")
+    tab.until("!document.getAnimations().some(({ effect }) => effect.pseudoElement?.startsWith('::view-transition'))")
+    until(lambda: tab.box("[data-test-target]") == (time.sleep(0.1), tab.box("[data-test-target]"))[1])
     tab.press("[data-test-target]")
 
 
@@ -97,6 +102,21 @@ def _picture(tab: Page, name: str) -> None:
     if folder:
         data = tab.call("Page.captureScreenshot", format="png")["data"]
         (Path(folder) / f"{name}.png").write_bytes(b64decode(data))
+
+
+def _open_cards(world: World) -> list[dict]:
+    """The open cards of the running turn, read from its stream like a second window does."""
+    cards: dict[str, dict] = {}
+    with contextlib.suppress(TimeoutError), urlopen(
+        world.base + "/api/bots/coder/dm/turn/stream", timeout=0.5
+    ) as stream:
+        for line in stream:
+            event = json.loads(line)
+            if event.get("type") == "approval.requested":
+                cards[event["request_id"]] = event
+            elif event.get("type") == "approval.closed":
+                cards.pop(event["request_id"])
+    return list(cards.values())
 
 
 def _mark(world: World, word: str) -> str:
@@ -204,9 +224,8 @@ def test_a_card_that_comes_while_the_user_is_elsewhere_waits_in_its_chat(tab: Pa
     _shows(tab, ONCE)
     tab.ask("void selectBot('helper')")
     _shows(tab, ONCE, 0)
-    first = world.app._command_approvals.open_ids("coder")[0]
-    assert world.answer({"bot_id": "coder", "request_id": first}, "once")[0] == 200
-    until(lambda: world.app._command_approvals.open_ids("coder") not in ([], [first]))
+    assert world.answer(_open_cards(world)[0], "once")[0] == 200
+    until(lambda: any(card["command"] == _mark(world, "i") for card in _open_cards(world)))
     tab.until("getBot('coder').state === 'waiting'")
     tab.ask("void selectBot('coder')")
     _shows(tab, ONCE)
@@ -232,8 +251,7 @@ def test_an_answer_from_elsewhere_closes_the_card(tab: Page, world: World) -> No
     _open(tab, world)
     _say(tab)
     _shows(tab, ONCE, 2)
-    first = world.app._command_approvals.open_ids("coder")[0]
-    assert world.answer({"bot_id": "coder", "request_id": first}, "deny")[0] == 200
+    assert world.answer(_open_cards(world)[0], "deny")[0] == 200
     _shows(tab, ONCE, 1)
     _press(tab, NO)
     _ended(tab)

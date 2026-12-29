@@ -12,7 +12,7 @@ from test_webui_setup_gate_source_e2e import _browser_e2e
 
 from thyca.app.chat_app import ChatApp
 from thyca.bots.card import BotCard
-from thyca.bots.mcp_config import write_bot_mcp
+from thyca.bots.mcp.config import write_bot_mcp
 from thyca.configs import Config, McpServerCfg, ModelCfg, ProviderEntry, save
 from thyca.core.protocol import Message
 from thyca.llms.llm_base import ChatReply

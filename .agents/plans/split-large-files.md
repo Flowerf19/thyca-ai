@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # Split the large files
 

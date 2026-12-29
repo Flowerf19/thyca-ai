@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from thyca.app.turn_options import resolve_bot_cfg, resolve_bot_provider
+from thyca.app.turns.options import resolve_bot_cfg, resolve_bot_provider
 from thyca.bots.card import BotLimits, BotModel
 from thyca.bots.registry import _LIMITS_UNSET, RegistryError
 from thyca.bots.settings import (

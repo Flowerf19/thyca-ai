@@ -17,7 +17,7 @@ from tests.bench.memory_edge_pack_a import (
 from thyca.app.background_jobs.service import BackgroundJobsDeps, BackgroundJobsService
 from thyca.bots.bus import Bus
 from thyca.bots.registry import SYSTEM_BOT_ID, BotRegistry
-from thyca.bots.runtime import BotRuntime, _segment_checkpointed
+from thyca.bots.runtime.runner import BotRuntime, _segment_checkpointed
 from thyca.conversations.runtime import ConversationManager
 from thyca.conversations.store.runtime import ensure_runtime_store
 from thyca.core.channel import WindowRef

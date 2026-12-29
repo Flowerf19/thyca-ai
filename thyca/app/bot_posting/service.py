@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from thyca.app.turn_event import current_channel_event
+from thyca.app.turns.event import current_channel_event
 from thyca.bots.private_followups import PrivateFollowupStore
 from thyca.conversations.runtime import ConversationManager
 from thyca.core.channel import WORK_REF_RE

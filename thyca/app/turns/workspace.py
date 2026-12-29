@@ -12,12 +12,12 @@ from __future__ import annotations
 import uuid
 
 from thyca.agents.events import EventSink, TurnEvent
-from thyca.app.loop_turns import TurnCancelled
-from thyca.app.turn_event import (
+from thyca.app.turns.event import (
     bind_channel_event,
     reset_channel_event,
 )
-from thyca.app.turn_options import (
+from thyca.app.turns.loop import TurnCancelled
+from thyca.app.turns.options import (
     SYSTEM_TEXT_MAX,
     TEXT_MAX,
     _clean_turn_text,

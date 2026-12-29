@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
-from thyca.app.turn_options import (
+from thyca.app.turns.options import (
     overlay_turn_cfg,
     resolve_bot_cfg,
     resolve_bot_provider,

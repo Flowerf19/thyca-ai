@@ -6,7 +6,7 @@ import pytest
 from thyca.bots.bus import Bus, BusError
 from thyca.bots.card import BASELINE_BOT_TOOLS, BotCard, BotMemoryPolicy
 from thyca.bots.policy import BotPolicy, bind_hidden_tools, reset_hidden_tools
-from thyca.bots.runtime import (
+from thyca.bots.runtime.runner import (
     BotTurnResult,
     _aggregate_turn_meta,
     _aggregate_turn_rounds,

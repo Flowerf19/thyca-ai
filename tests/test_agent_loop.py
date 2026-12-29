@@ -14,7 +14,7 @@ from thyca.agents.observe import Observe
 from thyca.agents.reply import ContentDelta
 from thyca.agents.think import ChatReply, Think
 from thyca.agents.thinking import ThinkingDelta
-from thyca.bots.runtime import _aggregate_turn_meta, _aggregate_turn_rounds
+from thyca.bots.runtime.runner import _aggregate_turn_meta, _aggregate_turn_rounds
 from thyca.bots.timeline import CanonicalConversationStore, WorkspaceTimeline
 from thyca.configs import LimitsCfg, PricingCfg
 from thyca.conversations.runtime import ConversationManager, calibration_factor

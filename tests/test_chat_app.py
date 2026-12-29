@@ -31,9 +31,9 @@ from thyca.app.chat_app import (
     TurnCancelled,
     TurnInFlight,
 )
-from thyca.app.loop_turns import _LoopTurns
 from thyca.app.toolchain import build_agent_loop
-from thyca.app.turn_options import (
+from thyca.app.turns.loop import _LoopTurns
+from thyca.app.turns.options import (
     MODEL_MAX,
     SYSTEM_TEXT_MAX,
     _clean_turn_text,

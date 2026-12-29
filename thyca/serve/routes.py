@@ -113,7 +113,7 @@ _BOT_MCP_DENY_RE = re.compile(rf"^/api/bots/{_BOT}/mcp/deny$")
 _BOT_COMMAND_APPROVAL_RE = re.compile(rf"^/api/bots/{_BOT}/commands/approval$")
 _BOT_COMMAND_RULES_RE = re.compile(rf"^/api/bots/{_BOT}/commands/rules$")
 def _body_cap() -> int:
-    from thyca.app.turn_options import TEXT_MAX  # noqa: PLC0415 -- reason: serve/ lazy app import boundary
+    from thyca.app.turns.options import TEXT_MAX  # noqa: PLC0415 -- reason: serve/ lazy app import boundary
 
     return TEXT_MAX * 12 + 4096
 

@@ -124,7 +124,7 @@ def bot_operations(
     handler, app: ChatApp | None, bot_id: str, conversation_id: str, query: str,
 ) -> None:
     """Read one bot's operational view in one exact room."""
-    from thyca.app.turn_options import InvalidTurnOption, validate_turn_options  # noqa: PLC0415 -- reason: serve/ lazy app import boundary
+    from thyca.app.turns.options import InvalidTurnOption, validate_turn_options  # noqa: PLC0415 -- reason: serve/ lazy app import boundary
 
     if _missing_chat(handler, app):
         return

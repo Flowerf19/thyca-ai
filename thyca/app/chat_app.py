@@ -22,7 +22,6 @@ from thyca.app.bot_posting import BotPostingDeps, BotPostingService
 from thyca.app.bot_settings import get_bot_settings
 from thyca.app.bot_settings import update_bot_settings as _update
 from thyca.app.conversation_admin import ConversationAdminDeps, ConversationAdminService
-from thyca.app.loop_turns import _CANCEL_WAIT_S, TurnCancelled, _LoopTurns
 from thyca.app.private_followups import PrivateFollowupService
 from thyca.app.toolchain import (
     build_tool_gateway,
@@ -30,8 +29,9 @@ from thyca.app.toolchain import (
     install_mcp_specs,
     report_spawn_diags,
 )
-from thyca.app.turn_event import current_channel_event
-from thyca.app.turn_options import (
+from thyca.app.turns.event import current_channel_event
+from thyca.app.turns.loop import _CANCEL_WAIT_S, TurnCancelled, _LoopTurns
+from thyca.app.turns.options import (
     InvalidTurnOption,
     InvalidTurnText,
     _clean_turn_text,
@@ -39,8 +39,8 @@ from thyca.app.turn_options import (
     resolve_bot_cfg,
     resolve_bot_provider,
 )
+from thyca.app.turns.workspace import WorkspaceTurnService
 from thyca.app.webui_channel import WebUIChannelAdapter, WebUIOutboundAdapter
-from thyca.app.workspace_turns import WorkspaceTurnService
 from thyca.bots.admin_tools import AdminDeps, register_admin_tools
 from thyca.bots.admin_tools.skill_share import register_skill_share_tools
 from thyca.bots.bus import Bus, new_span_id, new_trace_id
@@ -50,7 +50,7 @@ from thyca.bots.command_approval import CommandApprovals
 from thyca.bots.context import BotTurnScope
 from thyca.bots.exchanges import collect_exchange_rooms, pair_thread, partners_for
 from thyca.bots.key_tools import register_key_tools
-from thyca.bots.mcp_config import (
+from thyca.bots.mcp.config import (
     _SERVER_NAME_RE,
     BotMcpError,
     bot_mcp_to_public_dict,
@@ -60,8 +60,8 @@ from thyca.bots.mcp_config import (
     read_bot_mcp,
     write_bot_mcp,
 )
-from thyca.bots.mcp_requests import McpRequest, McpRequestStore
-from thyca.bots.mcp_tools import register_mcp_tools
+from thyca.bots.mcp.requests import McpRequest, McpRequestStore
+from thyca.bots.mcp.tools import register_mcp_tools
 from thyca.bots.policy import BotPolicy
 from thyca.bots.private_followups import PrivateFollowupStore
 from thyca.bots.registry import BotRegistry

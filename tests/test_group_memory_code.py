@@ -9,8 +9,8 @@ import pytest
 from test_group_memory import PLAN, Group
 
 from thyca.agents import loop as agent_loop
-from thyca.bots import runtime as bot_runtime
 from thyca.bots.room_context import room_delta
+from thyca.bots.runtime import runner as bot_runtime
 from thyca.conversations.runtime import ConversationManager
 from thyca.conversations.runtime.compaction import ConversationCompactor
 from thyca.conversations.runtime.wire import is_group_reading, turn_slices

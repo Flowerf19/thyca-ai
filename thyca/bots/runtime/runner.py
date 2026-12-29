@@ -520,7 +520,7 @@ class BotRuntime:
                     f"workspace_claimed without lease: {card.bot_id}"
                 )
             self._registry.require(card.bot_id)
-        from thyca.app.turn_options import (  # noqa: PLC0415 -- reason: break circular import with app.turn_options
+        from thyca.app.turns.options import (  # noqa: PLC0415 -- reason: break circular import with app.turns.options
             overlay_turn_cfg,
             resolve_bot_cfg,
         )
@@ -641,8 +641,8 @@ class BotRuntime:
         the registry cursor moves past it as soon as both are saved.
         """
         from thyca.app.toolchain import build_agent_loop  # noqa: PLC0415 -- reason: break circular import with app.toolchain
-        from thyca.app.turn_event import current_channel_event  # noqa: PLC0415 -- reason: break circular import with app.turn_event
-        from thyca.app.turn_options import (  # noqa: PLC0415 -- reason: break circular import with app.turn_options
+        from thyca.app.turns.event import current_channel_event  # noqa: PLC0415 -- reason: break circular import with app.turns.event
+        from thyca.app.turns.options import (  # noqa: PLC0415 -- reason: break circular import with app.turns.options
             InvalidTurnOption,
             resolve_bot_provider,
         )

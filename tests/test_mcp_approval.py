@@ -14,8 +14,8 @@ from mcp.types import TextContent, Tool
 from thyca.app.chat_app import ChatApp
 from thyca.bots.card import BotCard
 from thyca.bots.context import BotTurnContext, bind_bot_turn_context, reset_bot_turn_context
-from thyca.bots.mcp_config import BotMcpError
-from thyca.bots.mcp_tools import GROUP_MCP_WAIT_STATUS
+from thyca.bots.mcp.config import BotMcpError
+from thyca.bots.mcp.tools import GROUP_MCP_WAIT_STATUS
 from thyca.configs import Config, McpServerCfg, ModelCfg, ProviderEntry, save
 from thyca.core.protocol import ToolCall
 from thyca.memories.facade import MemoryFacade

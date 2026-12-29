@@ -6,12 +6,12 @@ import pytest
 from thyca.bots.bus import Bus, BusError
 from thyca.bots.card import BASELINE_BOT_TOOLS, BotCard, BotMemoryPolicy
 from thyca.bots.policy import BotPolicy, bind_hidden_tools, reset_hidden_tools
-from thyca.bots.runtime.runner import (
+from thyca.bots.runtime.result import (
     BotTurnResult,
     _aggregate_turn_meta,
     _aggregate_turn_rounds,
-    filtered_tool_schemas,
 )
+from thyca.bots.runtime.tools import filtered_tool_schemas
 from thyca.bots.timeline import CanonicalConversationStore, WorkspaceTimeline
 from thyca.conversations.runtime import ConversationManager
 from thyca.core.channel import WindowRef

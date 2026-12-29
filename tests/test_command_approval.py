@@ -388,6 +388,12 @@ def test_an_end_while_always_is_being_saved_voids_the_card(world: World, end: st
     assert marks(world) == [] and world.rules("coder") == []
 
 
+def test_a_command_that_cannot_be_shown_does_not_leave_the_bot_waiting(world: World) -> None:
+    turn = world.start("coder", [bash(mark(world) + " # \ud800")])
+    turn.ended(5)
+    assert turn.cards() == [] and marks(world) == []
+
+
 def test_a_slow_save_does_not_hold_up_the_app(world: World) -> None:
     world.answer((first := world.start("coder", [bash("echo mot")])).card(), "always")
     first.done()

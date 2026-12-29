@@ -45,6 +45,9 @@ CANNOT_ASK_MESSAGE = (
 CANNOT_ASK_CHANGE_MESSAGE = (
     "not run: this change needs approval and nobody can approve it here. Report it to the user."
 )
+UNREADABLE_MESSAGE = (
+    "not run: the command has a character that cannot be shown to the user. Write it without it."
+)
 CARD_CHANGED_MESSAGE = (
     "not run: the bot's card changed while the question was open. Ask again."
 )

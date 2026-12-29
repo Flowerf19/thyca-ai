@@ -4,7 +4,7 @@ const commandCards = new Map();
 const commandCardsByToken = new Map();
 
 const COMMAND_OUTCOME_TEXT = {
-  once: 'Đã chạy lần này',
+  once: 'Đã cho phép lần này',
   always: 'Luôn cho phép',
   denied: 'Không chạy',
   expired: 'Hết giờ',

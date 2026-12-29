@@ -787,7 +787,7 @@ def test_mcp_approval_no_sync_under_lock_masked_pending_env_and_consistent_404(
             base, "POST", "/api/bots/thyca/mcp/approve", {"request_id": prop["request_id"]}
         )
         assert code == 200, ok_app
-        assert sync_calls == [False], f"expected 1 sync outside _mcp_op_lock, got {sync_calls}"
+        assert sync_calls == [False], f"expected 1 sync outside mcp_op_lock, got {sync_calls}"
 
         vault.put_bot_key("thyca", "race_del_key", "race-del-secret", targets=["mcp:race_del_srv"])
         prop2 = json.loads(

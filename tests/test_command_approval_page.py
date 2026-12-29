@@ -48,9 +48,10 @@ def world(tmp_path: Path) -> Iterator[World]:
 
 def _open(tab: Page, world: World, bot: str = "coder", *, room: str | None = None, theme: str = "light") -> None:
     tab.visit(world.base + "/", {"theme": theme})
+    tab.until("typeof selectBot === 'function' && getBot('coder') && loadedConversation")
     tab.ask(KIT)
     if room is None:
-        tab.ask(f"void selectBot({json.dumps(bot)})")
+        tab.ask(f"selectBot({json.dumps(bot)}).then(() => null)")
         tab.until(f"document.querySelector('#message').placeholder.includes({json.dumps(bot)})")
     else:
         chip = f".group-chip[data-group-id={json.dumps(room)}]"
@@ -131,8 +132,12 @@ def test_while_the_card_is_open_the_page_says_who_is_waited_for(tab: Page, world
     _say(tab)
     _shows(tab, ONCE)
     _reads(tab, "đang chờ bạn duyệt")
+    tab.until("document.querySelector('#doing').textContent.includes('Đang chờ bạn duyệt')")
+    for words in ("đang đọc", "Đang dùng bash"):
+        assert words not in tab.ask("document.querySelector('#chat-workspace').innerText"), words
+    _picture(tab, "waiting")
     _press(tab, ONCE)
-    tab.until("!cardTest.list().includes('đang chờ bạn duyệt')")
+    tab.until("!/chờ bạn duyệt/i.test(document.querySelector('#chat-workspace').innerText)")
     _ended(tab)
 
 
@@ -169,6 +174,7 @@ def test_a_reload_keeps_the_open_card_and_not_the_closed_one(tab: Page, world: W
     _press(tab, ONCE)
     tab.until(f"cardTest.list().includes({json.dumps(_mark(world, 'c'))})")
     tab.reload()
+    tab.until("typeof selectBot === 'function' && getBot('coder') && loadedConversation")
     tab.ask(KIT)
     tab.ask("void selectBot('coder')")
     _shows(tab, ONCE)
@@ -189,6 +195,25 @@ def test_going_to_another_chat_and_back_keeps_the_card(tab: Page, world: World) 
     _press(tab, ONCE)
     _ended(tab)
     assert _marks(world) == ["d"]
+
+
+def test_a_card_that_comes_while_the_user_is_elsewhere_waits_in_its_chat(tab: Page, world: World) -> None:
+    world.plan("coder", [bash("true")], [bash(_mark(world, "i"))])
+    _open(tab, world)
+    _say(tab)
+    _shows(tab, ONCE)
+    tab.ask("void selectBot('helper')")
+    _shows(tab, ONCE, 0)
+    first = world.app._command_approvals.open_ids("coder")[0]
+    assert world.answer({"bot_id": "coder", "request_id": first}, "once")[0] == 200
+    until(lambda: world.app._command_approvals.open_ids("coder") not in ([], [first]))
+    tab.until("getBot('coder').state === 'waiting'")
+    tab.ask("void selectBot('coder')")
+    _shows(tab, ONCE)
+    _reads(tab, "đang chờ bạn duyệt")
+    _press(tab, ONCE)
+    _ended(tab)
+    assert _marks(world) == ["i"]
 
 
 def test_stop_while_the_card_is_open(tab: Page, world: World) -> None:
@@ -231,9 +256,8 @@ def test_when_always_cannot_be_saved_the_card_says_so_and_stays(tab: Page, world
     _open(tab, world)
     _say(tab)
     _shows(tab, ALWAYS)
-    before = tab.ask("cardTest.list()")
     _press(tab, ALWAYS)
-    tab.until(f"cardTest.list() !== {json.dumps(before)}")
+    _reads(tab, "Chưa lưu được nên lệnh chưa chạy")
     _shows(tab, ONCE)
     assert _marks(world) == []
     _picture(tab, "save-error")

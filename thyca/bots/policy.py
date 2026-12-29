@@ -21,12 +21,26 @@ change for existing single-user turns.
 from __future__ import annotations
 
 import os as _os
+import secrets as _secrets
 from contextvars import ContextVar
 from pathlib import Path
 from pathlib import Path as _Path
 
 from thyca.bots.card import CARD_FILENAMES
-from thyca.bots.context import current_bot_turn_context
+from thyca.bots.command_approval import (
+    CANNOT_ASK_CHANGE_MESSAGE,
+    CANNOT_ASK_MESSAGE,
+    DENIED_CHANGE_MESSAGE,
+    DENIED_MESSAGE,
+    EXPIRED_MESSAGE,
+    UNREADABLE_MESSAGE,
+    ApprovalRequested,
+    CommandGrant,
+    raises_command_level,
+)
+from thyca.bots.command_rules import is_command_allowed
+from thyca.bots.context import BotTurnContext, current_bot_turn_context
+from thyca.bots.registry import BotRegistry
 from thyca.core.protocol import ToolCall
 from thyca.memories.identity import current_bot_id
 from thyca.skills.sharing import (
@@ -74,6 +88,7 @@ def _is_system_bot() -> bool:
 
 
 _VAULT_SENSITIVE_NAMES = (
+    "command_rules.json",
     "secrets.db",
     "config_revision.key",
     "auth.json",
@@ -84,7 +99,7 @@ _VAULT_SENSITIVE_NAMES = (
 
 def _vault_roots() -> list[Path]:
     ctx = current_bot_turn_context()
-    root = getattr(ctx, "thyca_dir", None) if ctx is not None else None
+    root = ctx.thyca_dir if ctx is not None else None
     if root is None:
         root = Path.home() / ".thyca"
     try:
@@ -114,7 +129,7 @@ def _targets_vault_protected(value: str) -> bool:
 
 def _protected_roots() -> list[Path]:
     ctx = current_bot_turn_context()
-    root = getattr(ctx, "thyca_dir", None) if ctx is not None else None
+    root = ctx.thyca_dir if ctx is not None else None
     if root is None:
         root = Path.home() / ".thyca"
     try:
@@ -146,8 +161,106 @@ def _targets_protected(value: str) -> bool:
     return lowered.rstrip("/").endswith("/.thyca/config.json") or "~/.thyca/config.json" in lowered
 
 
+async def _ask_user(
+    ctx: BotTurnContext,
+    event: ApprovalRequested,
+    *,
+    key: tuple,
+    denied: set[tuple],
+    denied_text: str,
+    nobody_text: str,
+) -> None:
+    """Return when the user agrees; every other outcome raises ``PolicyDenied``."""
+    if key in denied:
+        raise PolicyDenied(denied_text)
+    if not ctx.can_ask_approval:
+        raise PolicyDenied(nobody_text)
+    outcome = await ctx.scope.command_approvals.ask(
+        event,
+        event_sink=ctx.event_sink,
+        root=_Path(ctx.thyca_dir),
+        status_tracker=ctx.approval_status_tracker,
+        span_id=ctx.span_id,
+    )
+    if outcome in ("once", "always"):
+        return
+    if outcome == "denied":
+        denied.add(key)
+        raise PolicyDenied(denied_text)
+    raise PolicyDenied(EXPIRED_MESSAGE if outcome == "expired" else nobody_text)
+
+
 class BotPolicy(Policy):
     """Default allow-all plus the in-flight bot's card enforcement."""
+
+    async def approve(self, call: ToolCall) -> CommandGrant | None:
+        """Ask the user before bash runs or a bot's command level is raised."""
+        ctx = current_bot_turn_context()
+        if ctx is None:
+            return None
+        if call.name == "bash":
+            await self._approve_command(ctx, call.arguments["command"])
+        elif call.name in ("bot_create", "bot_edit_card") and _is_system_bot():
+            return await self._approve_level(ctx, call)
+        return None
+
+    async def _approve_command(self, ctx: BotTurnContext, command: str) -> None:
+        if ctx.bash_level == "allow" or not command.strip():
+            return
+        if ctx.bash_level != "ask":
+            raise PolicyDenied(CANNOT_ASK_MESSAGE)
+        try:
+            command.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise PolicyDenied(UNREADABLE_MESSAGE) from exc
+        cwd = _os.getcwd()
+        if is_command_allowed(_Path(ctx.thyca_dir), ctx.sender_id, command, cwd):
+            return
+        await _ask_user(
+            ctx,
+            ApprovalRequested(
+                request_id=f"cmd-{_secrets.token_hex(6)}",
+                bot_id=ctx.sender_id,
+                kind="command",
+                command=command,
+                cwd=cwd,
+                choices=("once", "always", "deny"),
+            ),
+            key=(command, cwd),
+            denied=ctx.denied_commands,
+            denied_text=DENIED_MESSAGE,
+            nobody_text=CANNOT_ASK_MESSAGE,
+        )
+
+    async def _approve_level(self, ctx: BotTurnContext, call: ToolCall) -> CommandGrant:
+        from thyca.bots.admin_tools.lifecycle import compute_call_levels  # noqa: PLC0415 -- reason: avoid import cycle at module load
+
+        try:
+            target, before, after = compute_call_levels(
+                BotRegistry(_Path(ctx.thyca_dir)), call.name, call.arguments
+            )
+        except Exception:
+            return CommandGrant()
+        if not raises_command_level(before, after, new_bot=call.name == "bot_create"):
+            return CommandGrant()
+        await _ask_user(
+            ctx,
+            ApprovalRequested(
+                request_id=f"cmd-{_secrets.token_hex(6)}",
+                bot_id=ctx.sender_id,
+                kind="command_level",
+                tool=call.name,
+                target_bot_id=target,
+                from_level=before,
+                to_level=after,
+                choices=("once", "deny"),
+            ),
+            key=(call.name, target, before, after),
+            denied=ctx.denied_changes,
+            denied_text=DENIED_CHANGE_MESSAGE,
+            nobody_text=CANNOT_ASK_CHANGE_MESSAGE,
+        )
+        return CommandGrant(agreed=(before, after))
 
     def check(self, call: ToolCall) -> None:
         hidden = _hidden_tools.get()
@@ -177,7 +290,7 @@ class BotPolicy(Policy):
 
 
                     ctx = current_bot_turn_context()
-                    root = getattr(ctx, "thyca_dir", None) if ctx is not None else None
+                    root = ctx.thyca_dir if ctx is not None else None
                     if root is None:
                         root = _Path.home() / ".thyca"
                     try:

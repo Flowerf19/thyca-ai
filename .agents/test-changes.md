@@ -35,6 +35,7 @@ One line per test file: every value an existing test no longer expects, and the 
 - `tests/test_webui_memory_navigation.py`: `"fillScope($('#memory-scope'), memState.scope)"` -> no scope button and no `fillScope` -- decision: user 2026-12-26 "con agent đã hiện được chọn bên trên rồi thì cạnh chữ sử dụng có cần thiết?"
 - `tests/test_webui_work.py`: `"task-live"`, `"task"`, `"Hôm nay"`, `"Hẹn giờ"`, `"check"`, `"Hôm qua"`, `"close"`, `"Khi Coder nhận việc, việc đó sẽ hiện ở đây."`, `"Chưa hẹn giờ. Muốn Coder tự chạy theo lịch, hãy nhắn cho Thyca."`, `-1`, `"Chưa hẹn giờ. Muốn Thyca tự chạy theo lịch, cứ nhắn ngay trong cuộc trò chuyện này."` -> no status icon before a task; `Lịch tự chạy`, `Chưa có việc nào.`, `Chưa có lịch.`; an open task without a date has no date line -- decision: user 2026-12-25 "bấm vào thì mới hiện descriptions", "hẹn giờ thì để chưa có lịch thôi", "đổi thành cái gì hợp lý hơn đừng để hẹn giờ", "đổi thành selecbox với 3 gạch của nhóm cho ra sau tên"
 - `tests/test_team_frontend.py`: `"thycav0.90.0.dev0"`, `'<span class="version-brand">thyca</span><span class="version-tag">v0.90.0.dev0</span>'` -> the same with `0.91.0.dev0` -- decision: user 2026-12-26 "bump phiên bản", number chosen by them
+- `tests/test_card_denials.py`: `"mode"`, `"ask"` ran a command at once like `"allow"` -> only `"allow"` runs without a question; a bot at `ask` waits for the user -- decision: .agents/decisions/2026-12-29-command-approval.md (C1)
 
 ## Since `main`, before this list existed
 

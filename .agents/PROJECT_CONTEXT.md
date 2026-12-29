@@ -94,6 +94,12 @@ Mục tiêu của file này là mô tả trạng thái thật tại HEAD. Mã ng
 - Agent không bao giờ thấy chuỗi bí mật thô: yêu cầu khóa qua `request_key` (thẻ Key Box trong DM riêng), chia sẻ qua `share_key` (cần người dùng duyệt), truyền handle mờ vào tool để `ToolGateway` tiêm bản sao mới và lọc `[REDACTED:key:...]` ở đầu ra.
 - MCP riêng của từng bot nằm tại `bots/<bot_id>/mcp.json` (mode `0600`), cô lập chặt (ẩn và chặn cả `thyca`), tự tắt ngay khi khóa két, thu hồi/hết hạn khóa/grant hoặc xóa bot; bot đề xuất gắn/cập nhật/gỡ qua `propose_mcp` (và xem trạng thái qua `list_mcp`) với thẻ duyệt 1-click `mcp_approval` trong DM (gộp tự động chia sẻ khóa Vault còn thiếu của proposer) lưu đề xuất tại `<root>/mcp_requests.json` (mode `0600`, bị `PathGuard` & `BotPolicy` chặn với mọi bot).
 
+## Duyệt lệnh
+
+- Bot ở `bash: ask` chờ người dùng trước mỗi lệnh chưa được luôn cho phép; Thyca chờ trước khi nâng mức lệnh của một bot. Luật C1-C10: `decisions/2026-12-29-command-approval.md`.
+- Thẻ đang mở chỉ nằm trong bộ nhớ (`CommandApprovals` của `ChatApp`), đi theo stream của lượt; tắt app là hủy. Lệnh luôn cho phép nằm ở `bots/<bot_id>/command_rules.json` (mode `0600`), khớp nguyên văn lệnh và thư mục, không bot nào đọc hay sửa.
+- Lượt theo lịch và trao đổi riêng từ nhóm không có ai để hỏi: lệnh chưa được luôn cho phép bị từ chối ngay.
+
 ## MCP runtime
 
 - Boot: `ChatApp` chỉ `schedule` connect song song; không chờ MCP xong mới mở app.

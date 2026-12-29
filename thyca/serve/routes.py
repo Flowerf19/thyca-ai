@@ -25,7 +25,7 @@ from thyca.conversations.runtime import ConversationCorrupt, ConversationNotFoun
 from thyca.conversations.store.contracts import ConversationStoreError
 from thyca.core.conversation import ConversationRef
 from thyca.memories.facade import MemoryFacade
-from thyca.serve import config_api, vault_api
+from thyca.serve import command_approval_api, config_api, vault_api
 from thyca.serve.bot_settings_api import bot_settings_get, bot_settings_post
 from thyca.serve.conversations_api import (
     bot_dm,
@@ -110,6 +110,8 @@ _BOT_SHARE_DENY_RE = re.compile(rf"^/api/bots/{_BOT}/keys/share/deny$")
 _BOT_MCP_RE = re.compile(rf"^/api/bots/{_BOT}/mcp$")
 _BOT_MCP_APPROVE_RE = re.compile(rf"^/api/bots/{_BOT}/mcp/approve$")
 _BOT_MCP_DENY_RE = re.compile(rf"^/api/bots/{_BOT}/mcp/deny$")
+_BOT_COMMAND_APPROVAL_RE = re.compile(rf"^/api/bots/{_BOT}/commands/approval$")
+_BOT_COMMAND_RULES_RE = re.compile(rf"^/api/bots/{_BOT}/commands/rules$")
 def _body_cap() -> int:
     from thyca.app.turn_options import TEXT_MAX  # noqa: PLC0415 -- reason: serve/ lazy app import boundary
 
@@ -246,6 +248,10 @@ def make_handler(
                     self._json(503, {"error": "vault unavailable"})
                     return
                 vault_api.bot_mcp_get(self, vault_svc.root, chat, match.group(1))
+                return
+            match = _BOT_COMMAND_RULES_RE.fullmatch(path)
+            if match:
+                command_approval_api.command_rules_get(self, Path(facade.thyca_dir), match.group(1))
                 return
             if _TRACE_STATS_RE.fullmatch(path):
                 self._trace_stats(parsed.query)
@@ -394,6 +400,10 @@ def make_handler(
                     self, vault_svc.root, vault_svc, match.group(1)
                 )
                 return
+            match = _BOT_COMMAND_APPROVAL_RE.fullmatch(path)
+            if match:
+                command_approval_api.command_approval_post(self, chat, Path(facade.thyca_dir), match.group(1))
+                return
             match = _BOT_MCP_APPROVE_RE.fullmatch(path)
             if match:
                 if vault_svc is None:
@@ -488,6 +498,10 @@ def make_handler(
                 return
             if path.startswith("/api/conversations"):
                 self._json(404, {"error": "conversation not found"})
+                return
+            match = _BOT_COMMAND_RULES_RE.fullmatch(path)
+            if match:
+                command_approval_api.command_rules_delete(self, Path(facade.thyca_dir), match.group(1))
                 return
             if path.startswith("/api/bots/"):
                 self._json(404, {"error": "bot not found"})

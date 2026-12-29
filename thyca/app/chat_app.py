@@ -46,6 +46,7 @@ from thyca.bots.admin_tools.skill_share import register_skill_share_tools
 from thyca.bots.bus import Bus, new_span_id, new_trace_id
 from thyca.bots.channel_tools import register_channel_tools
 from thyca.bots.channels import ChannelActionService, ChannelRegistry
+from thyca.bots.command_approval import CommandApprovals
 from thyca.bots.context import BotTurnScope
 from thyca.bots.exchanges import collect_exchange_rooms, pair_thread, partners_for
 from thyca.bots.key_tools import register_key_tools
@@ -169,6 +170,7 @@ class ChatApp:
         self._registry = build_tool_registry(
             root, cfg, self._background, facade=self._memory_facade
         )
+        self._command_approvals = CommandApprovals()
         self._gateway = build_tool_gateway(
             self._registry,
             self._tasks,
@@ -1381,6 +1383,7 @@ class ChatApp:
                 mcp_status=self._mcp_status,
                 mcp_visibility=self._tool_visibility_for,
                 mcp_schemas=self._schemas_for_bot,
+                command_approvals=self._command_approvals,
             )
             trace_id = new_trace_id()
             span_id = new_span_id()
@@ -1528,6 +1531,10 @@ class ChatApp:
         if self._stopped:
             return
         self._stopped = True
+        try:
+            self._command_approvals.cancel_all()
+        except Exception:
+            pass
         try:
             if self._loop.is_running():
                 self._submit(self._gateway.shutdown())

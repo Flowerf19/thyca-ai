@@ -52,7 +52,7 @@ let botCatalogSeq = 0;
 let botCatalogDirty = false;
 const botCfg = { bot: '', settings: null, seq: 0, loading: false, savingFor: null, error: '' };
 const FACE_MS = 5000;
-const botVault = { bot: '', keys: null, mcp: null, seq: 0, loading: false, error: '', open: false };
+const botVault = { bot: '', keys: null, mcp: null, rules: null, seq: 0, loading: false, error: '', rulesError: '', open: false };
 let botLoadedCfg = null;
 const botDrafts = new Map();
 
@@ -868,16 +868,29 @@ function mcpRow(name, cfg, status) {
     ${env ? `<div class="bot-mcp-env">${env}</div>` : ''}
   </article>`;
 }
+function ruleRow(rule, index) {
+  return `<article class="bot-key-row">
+    <div class="bot-key-top">
+      <div class="bot-mcp-cmd"><code class="exact-text">${exactHTML(rule.command || '')}</code></div>
+      <button type="button" class="quiet-button is-danger" data-delete-rule="${index}">Xóa</button>
+    </div>
+    <div class="bot-mcp-env">Thư mục: <code class="exact-text">${exactHTML(rule.cwd || '')}</code></div>
+  </article>`;
+}
 /** The bot asks for keys and proposes MCP servers in its own chat. The profile only shows what it holds, to look at or take back, so a bot with nothing shows nothing. */
 function renderBotAccess() {
-  const panel = $('#bot-access'), { keys, mcp, error } = botVault;
+  const panel = $('#bot-access'), { keys, mcp, rules, error, rulesError } = botVault;
   if (!panel) return;
   const owned = keys?.owned || [], shared = keys?.shared || [], servers = Object.entries(mcp?.mcpServers || {});
+  const ruleList = Array.isArray(rules) ? rules : [];
   const part = (title, rows) => (rows.length ? `<section class="bot-keyring"><p class="page-muted">${title}</p>${rows.join('')}</section>` : '');
-  const count = [[owned.length + shared.length, 'khóa'], [servers.length, 'MCP']].filter(([n]) => n).map(([n, what]) => `${n} ${what}`).join(' · ');
-  panel.hidden = !count && !error;
+  const rulesPart = rulesError
+    ? `<section class="bot-keyring"><p class="page-muted">Lệnh luôn cho phép</p><p class="page-muted">${escapeHTML(rulesError)}</p></section>`
+    : part('Lệnh luôn cho phép', ruleList.map(ruleRow));
+  const count = [[owned.length + shared.length, 'khóa'], [servers.length, 'MCP'], [ruleList.length, 'lệnh']].filter(([n]) => n).map(([n, what]) => `${n} ${what}`).join(' · ');
+  panel.hidden = !count && !error && !rulesError;
   $('#bot-access-count').textContent = count;
-  $('#bot-access-body').innerHTML = `${error ? `<p class="page-muted">${escapeHTML(error)}</p>` : ''}${part('Khóa của bot', owned.map(ownedKeyRow))}${part('Khóa được chia sẻ', shared.map(sharedKeyRow))}${part('MCP riêng', servers.map(([name, cfg]) => mcpRow(name, cfg || {}, mcp.statuses?.[name])))}`;
+  $('#bot-access-body').innerHTML = `${error ? `<p class="page-muted">${escapeHTML(error)}</p>` : ''}${part('Khóa của bot', owned.map(ownedKeyRow))}${part('Khóa được chia sẻ', shared.map(sharedKeyRow))}${part('MCP riêng', servers.map(([name, cfg]) => mcpRow(name, cfg || {}, mcp.statuses?.[name])))}${rulesPart}`;
 }
 
 async function loadBotSecurity(botId) {
@@ -885,16 +898,20 @@ async function loadBotSecurity(botId) {
   botVault.bot = botId;
   botVault.loading = true;
   botVault.error = '';
-  const [keysRes, mcpRes] = await Promise.allSettled([
+  botVault.rulesError = '';
+  const [keysRes, mcpRes, rulesRes] = await Promise.allSettled([
     getJson(`/api/bots/${encodeURIComponent(botId)}/keys`),
     getJson(`/api/bots/${encodeURIComponent(botId)}/mcp`),
+    getJson(`/api/bots/${encodeURIComponent(botId)}/commands/rules`),
   ]);
   if (seq !== botVault.seq || state.tab !== botId) return;
   botVault.loading = false;
   botVault.keys = keysRes.status === 'fulfilled' ? keysRes.value : null;
   botVault.mcp = mcpRes.status === 'fulfilled' ? mcpRes.value : null;
+  botVault.rules = rulesRes.status === 'fulfilled' ? (rulesRes.value?.rules || []) : null;
   const failed = [keysRes, mcpRes].find(res => res.status === 'rejected');
   if (failed) botVault.error = `Không tải được đủ khóa và MCP: ${failed.reason?.message || 'máy chủ bận'}`;
+  if (rulesRes.status === 'rejected') botVault.rulesError = `Không tải được lệnh luôn cho phép: ${rulesRes.reason?.message || 'máy chủ bận'}`;
   renderBotAccess();
 }
 
@@ -1304,6 +1321,23 @@ el.root.addEventListener('click', async e => {
     } catch (err) {
       delMcpBtn.disabled = false;
       toast(err?.message || 'Xóa MCP thất bại.');
+    }
+    return;
+  }
+  const delRuleBtn = e.target.closest('[data-delete-rule]');
+  if (delRuleBtn && state.tab) {
+    const rule = (botVault.rules || [])[Number(delRuleBtn.dataset.deleteRule)];
+    if (!rule) return;
+    delRuleBtn.disabled = true;
+    try {
+      await getJson(`/api/bots/${encodeURIComponent(state.tab)}/commands/rules`, {
+        method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ command: rule.command, cwd: rule.cwd }),
+      });
+      toast('Đã xóa lệnh luôn cho phép.');
+      await loadBotSecurity(state.tab);
+    } catch (err) {
+      delRuleBtn.disabled = false;
+      toast(err?.message || 'Xóa lệnh luôn cho phép thất bại.');
     }
   }
 });

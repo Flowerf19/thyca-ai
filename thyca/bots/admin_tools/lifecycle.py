@@ -15,6 +15,7 @@ from thyca.bots.card import (
     BotModel,
     with_baseline_tools,
 )
+from thyca.bots.command_approval import CommandRefused, command_level_of
 from thyca.bots.registry import MAX_CHILD_BOTS, MAX_TOTAL_BOTS
 from thyca.bots.scheduler import CronError, due, next_run
 from thyca.configs import ConfigError, default_config, load
@@ -22,6 +23,14 @@ from thyca.configs.coordination import CoordinationError, hold
 from thyca.tools.registry import ToolSpec
 
 from .deps import AdminDeps, _deny_child
+
+
+def _check_write():
+    from thyca.bots.context import current_command_grant  # noqa: PLC0415 -- reason: avoid import cycle at module load
+
+    grant = current_command_grant()
+    return grant.check_write if grant is not None else None
+
 
 _LEAP_YEAR = datetime(2024, 1, 1)
 _SCHEDULE_FORMAT = (
@@ -74,53 +83,82 @@ def _schedule_arg(args: dict) -> str | None:
     return value
 
 
+def _build_create_card(
+    args: dict, *, suggest_tint=None, suggest_avatar=None
+) -> tuple[BotCard | None, str]:
+    try:
+        explicit_tools = _str_list_arg(args, "tools")
+        hidden_tools = _str_list_arg(args, "hidden_tools")
+        skills = _str_list_arg(args, "skills")
+        memory = _memory_arg(args)
+        schedule = _schedule_arg(args)
+    except ValueError as exc:
+        return None, f"bot_create failed: {exc}"
+    avatar = args.get("avatar")
+    if avatar == "sun":
+        return None, "bot_create failed: avatar 'sun' is reserved for Thyca"
+    if avatar is not None and avatar not in AVATAR_VARIANTS:
+        return None, (
+            "bot_create failed: invalid avatar (want one of "
+            + ", ".join(AVATAR_VARIANTS) + ")"
+        )
+    try:
+        card = BotCard(
+            bot_id=args["bot_id"],
+            name=args["bot_id"],
+            role=args.get("role", "Trợ lý"),
+            description=args.get("description", ""),
+            tint=args.get("tint") or (suggest_tint() if suggest_tint else "blue"),
+            avatar=avatar or (suggest_avatar() if suggest_avatar else "mercury"),
+            model=BotModel(
+                id=args.get("model", "default"),
+                thinking=args.get("thinking") if isinstance(args.get("thinking"), str) else None,
+            ),
+            skills=skills,
+            tools=with_baseline_tools(explicit_tools),
+            hidden_tools=hidden_tools,
+            bash=args.get("bash", "ask"),
+            memory=memory,
+            schedule=schedule,
+            persona=args.get("persona", ""),
+        )
+    except KeyError as exc:
+        return None, f"missing argument: {exc}"
+    if not card.description:
+        return None, "missing argument: description"
+    if card.bash not in ("ask", "allow", "deny"):
+        return None, "invalid bash (ask|allow|deny)"
+    return card, ""
+
+
+def compute_call_levels(bots, tool_name: str, args: dict) -> tuple[str, str, str]:
+    """Shared (target_bot_id, from_level, to_level) for one lifecycle call."""
+    if tool_name == "bot_create":
+        card, error = _build_create_card(args)
+        if card is None:
+            raise ValueError(error)
+        return card.bot_id, "deny", command_level_of(card)
+    bot_id = args["bot_id"]
+    if not isinstance(bot_id, str):
+        raise ValueError("bot_id must be a string")
+    patch = {k: v for k, v in args.items() if k != "bot_id" and v is not None}
+    current = bots.require(bot_id)
+    updated = apply_card_edit(current, patch)
+    return bot_id, command_level_of(current), command_level_of(updated)
+
+
 def _create_spec(deps: AdminDeps) -> ToolSpec:
     async def handler(args: dict) -> str:
         denied = _deny_child()
         if denied:
             return denied
-        try:
-            explicit_tools = _str_list_arg(args, "tools")
-            hidden_tools = _str_list_arg(args, "hidden_tools")
-            skills = _str_list_arg(args, "skills")
-            memory = _memory_arg(args)
-            schedule = _schedule_arg(args)
-        except ValueError as exc:
-            return f"bot_create failed: {exc}"
-        avatar = args.get("avatar")
-        if avatar == "sun":
-            return "bot_create failed: avatar 'sun' is reserved for Thyca"
-        if avatar is not None and avatar not in AVATAR_VARIANTS:
-            return (
-                "bot_create failed: invalid avatar (want one of "
-                + ", ".join(AVATAR_VARIANTS) + ")"
-            )
-        try:
-            card = BotCard(
-                bot_id=args["bot_id"],
-                name=args["bot_id"],
-                role=args.get("role", "Trợ lý"),
-                description=args.get("description", ""),
-                tint=args.get("tint") or deps.bots.suggest_tint(),
-                avatar=avatar or deps.bots.suggest_avatar(),
-                model=BotModel(
-                    id=args.get("model", "default"),
-                    thinking=args.get("thinking") if isinstance(args.get("thinking"), str) else None,
-                ),
-                skills=skills,
-                tools=with_baseline_tools(explicit_tools),
-                hidden_tools=hidden_tools,
-                bash=args.get("bash", "ask"),
-                memory=memory,
-                schedule=schedule,
-                persona=args.get("persona", ""),
-            )
-        except KeyError as exc:
-            return f"missing argument: {exc}"
-        if not card.description:
-            return "missing argument: description"
-        if card.bash not in ("ask", "allow", "deny"):
-            return "invalid bash (ask|allow|deny)"
+        card, error = _build_create_card(
+            args,
+            suggest_tint=deps.bots.suggest_tint,
+            suggest_avatar=deps.bots.suggest_avatar,
+        )
+        if card is None:
+            return error
         from thyca.app.bot_settings import BotSettingsError, check_model_against_config  # noqa: PLC0415 -- reason: break circular import with app.bot_settings
 
         try:
@@ -128,7 +166,9 @@ def _create_spec(deps: AdminDeps) -> ToolSpec:
                 cfg_path = deps.bots.thyca_dir / "config.json"
                 live = load(cfg_path) if cfg_path.exists() else default_config()
                 check_model_against_config(live, card.model)
-                created = deps.bots.create(card)
+                created = deps.bots.create(card, check_write=_check_write())
+        except CommandRefused as exc:
+            return str(exc)
         except BotSettingsError as exc:
             return f"bot_create failed: {exc}"
         except (ConfigError, CoordinationError):
@@ -369,7 +409,7 @@ def _edit_card_spec(deps: AdminDeps) -> ToolSpec:
                         current = updated.model if updated.model is not None else BotModel(id="default")
                         check_model_against_config(live, current)
                         deps.bots.update_card(
-                            bot_id, updated, model_changed=True,
+                            bot_id, updated, model_changed=True, check_write=_check_write(),
                         )
                 except BotSettingsError as exc:
                     return f"bot_edit_card failed: {exc}"
@@ -379,8 +419,10 @@ def _edit_card_spec(deps: AdminDeps) -> ToolSpec:
                 card = deps.bots.require(bot_id)
                 updated = apply_card_edit(card, patch)
                 deps.bots.update_card(
-                    bot_id, updated, model_changed=False,
+                    bot_id, updated, model_changed=False, check_write=_check_write(),
                 )
+        except CommandRefused as exc:
+            return str(exc)
         except Exception as exc:
             return f"bot_edit_card failed: {exc}"
         return json.dumps({"ok": True, "bot_id": bot_id}, ensure_ascii=False)

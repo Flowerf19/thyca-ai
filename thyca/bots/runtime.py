@@ -24,6 +24,7 @@ from thyca.agents.events import EventSink, wire_retry_events
 from thyca.agents.shrink import estimate_wire_tokens
 from thyca.bots.bus import MAX_REF_CHARS, MAX_REFS, Bus, Envelope, new_span_id
 from thyca.bots.card import BASELINE_BOT_TOOLS, BotCard
+from thyca.bots.command_approval import BASH_APPROVAL_NOTE, command_level_of
 from thyca.bots.context import (
     BotTurnContext,
     BotTurnScope,
@@ -126,11 +127,19 @@ def filtered_tool_schemas(
     elif card.tools:
         keep &= set(card.tools) | {"tool_read", "tool_kill"} | set(owned_mcp_tools)
     overrides = bot_mcp_schemas or {}
-    return [
-        overrides.get(schema.get("function", {}).get("name"), schema)
-        for schema in schemas
-        if schema.get("function", {}).get("name") in keep
-    ]
+    out: list[dict] = []
+    for schema in schemas:
+        name = schema.get("function", {}).get("name")
+        if name not in keep:
+            continue
+        if name == "bash" and command_level_of(card) == "ask":
+            function = dict(schema.get("function") or {})
+            desc = function.get("description", "")
+            function["description"] = f"{desc}\n\n{BASH_APPROVAL_NOTE}" if desc else BASH_APPROVAL_NOTE
+            out.append({**schema, "function": function})
+        else:
+            out.append(overrides.get(name, schema))
+    return out
 
 
 def _force_compact(
@@ -650,6 +659,15 @@ class BotRuntime:
             if _sink is not None:
                 _sink(event)
 
+        parent_ctx = current_bot_turn_context()
+        turn_event = current_channel_event()
+        can_ask_approval = (
+            raw_sink is not None
+            and scope.command_approvals is not None
+            and turn_event is not None
+            and turn_event.actor.kind == "user"
+            and (parent_ctx is None or parent_ctx.can_ask_approval)
+        )
         try:
 
             if private_invocation:
@@ -987,6 +1005,9 @@ class BotRuntime:
                     compact=lambda *, drop_prior=False: _force_compact(
                         connect, conversations, model, turn_cfg, drop_prior=drop_prior
                     ),
+                    can_ask_approval=can_ask_approval,
+                    bash_level=command_level_of(card),
+                    approval_status_tracker=self._status,
                 )
             )
             try:

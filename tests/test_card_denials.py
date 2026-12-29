@@ -36,10 +36,9 @@ def test_a_denied_command_does_not_run(tmp_path: Path, bot: str) -> None:
 
 
 @pytest.mark.parametrize("bot", ["thyca", "coder"])
-@pytest.mark.parametrize("mode", ["ask", "allow"])
-def test_other_command_modes_run_as_before(tmp_path: Path, bot: str, mode: str) -> None:
+def test_a_bot_that_may_run_commands_runs_them_without_a_question(tmp_path: Path, bot: str) -> None:
     trace = tmp_path / "dau-vet"
-    run_tool(tmp_path, bot, "bash", {"command": f"echo x > {trace}"}, bash=mode,
+    run_tool(tmp_path, bot, "bash", {"command": f"echo x > {trace}"}, bash="allow",
              tools=("bash",) if bot == "coder" else ())
     assert trace.exists()
 

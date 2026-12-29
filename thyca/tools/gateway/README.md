@@ -15,8 +15,10 @@ flowchart TD
     AC -->|"ToolCall"| SUBMIT["gateway.submit()"]
 
     subgraph GW["ToolGateway — thyca/tools/gateway/"]
-        SUBMIT --> POL["policy.check()<br/>mặc định: allow-all"]
-        POL --> LOCK["lock + audit record"]
+        SUBMIT --> POL["policy.check()<br/>luật có sẵn, trả lời ngay"]
+        POL --> ARGS["validate args"]
+        ARGS --> ASK["await policy.approve()<br/>chờ người dùng khi cần"]
+        ASK --> LOCK["lock + audit record"]
         LOCK --> RUN{"chạy + soft-timeout 60s"}
         RUN -->|"xong nhanh"| FAST["resolve ngay + cap 32KB<br/>không giữ entry"]
         RUN -->|"chạy lâu"| EXEC["Execution execN<br/>running / done / failed"]
@@ -59,7 +61,7 @@ thyca/tools/gateway/
   __init__.py    # re-export ToolGateway, Execution
   gateway.py     # ToolGateway: submit/read/kill/shutdown
   execution.py   # Execution record + status + id gen (execN)
-  policy.py      # policy hook + allow-all default
+  policy.py      # hai hook check() / approve(), mặc định cho qua
   background.py  # BackgroundProcs: engine tiến trình shell
   README.md      # file này
 ```
@@ -71,8 +73,13 @@ Engines: `TaskStore` giữ nguyên vị trí, `BackgroundProcs` dời về
 
 - Mọi tool đi qua `submit()`; việc nhanh resolve ngay, việc chậm thành
   tracked `Execution` với id thống nhất `execN`.
-- `policy.check()` chạy ở cửa vào, mặc định cho qua hết (rule thật là
-  feature riêng sau này).
+- `policy.check()` chạy ở cửa vào và trả lời ngay. `policy.approve()` chạy
+  sau khi tham số đã hợp lệ và có thể chờ người dùng trả lời một thẻ. Cả hai
+  từ chối bằng `PolicyDenied`; mặc định cho qua hết. Luật thật nằm ở
+  `BotPolicy` (`thyca/bots/policy.py`), quyết định ở
+  `.agents/decisions/2026-12-29-command-approval.md`.
+- `approve()` đứng trước lock và trước soft-timeout: một thẻ đang mở không
+  chặn bot khác và không tính vào giờ chạy của lệnh.
 - `read()` trả trạng thái + log, chỉ phần mới từ lần xem trước (delta).
 - Mọi reply cap 32KB tổng, chia đầu 8KB + đuôi 24KB; bị cắt là phải kèm
   marker ghi số byte ẩn + cách đọc tiếp.

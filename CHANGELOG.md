@@ -5,6 +5,10 @@ Không ghi nhật ký kỹ thuật (tên code, số test, trạng thái phát h�
 
 ## 0.91.0.dev0 — Development
 
+- Bot ở mức "hỏi trước" giờ thật sự hỏi trước khi chạy lệnh: một thẻ hiện ngay trong cuộc trò chuyện với đúng câu lệnh và thư mục, bạn chọn "Chạy lần này", "Luôn cho phép" hoặc "Không chạy". Chưa trả lời thì chưa có gì chạy; quá 10 phút hoặc bấm Dừng thì coi như không.
+- "Luôn cho phép" chỉ áp dụng cho đúng câu lệnh đó của đúng bot đó, trong cùng thư mục. Xem và xóa trong Hồ sơ của bot, mục "Khóa và MCP", phần "Lệnh luôn cho phép".
+- Lịch tự chạy không có ai để hỏi, nên bot "hỏi trước" chỉ chạy được ở đó những lệnh bạn đã luôn cho phép. Muốn bot chạy lệnh mà không hỏi nữa, nhờ Thyca đổi bot đó sang "tự chạy".
+- Thyca muốn cho một bot thêm quyền chạy lệnh thì cũng phải hỏi bạn trước.
 - Công tắc giao diện tối giờ là một nhật thực nhỏ: mặt trăng che mặt trời, tia sáng bay ra rồi đậu lại thành sao trên nền tối. Bấm lại giữa chừng thì mọi thứ quay ngược về.
 - Ô chọn danh sách, dòng báo trạng thái và ô mật khẩu (có nút Hiện/Ẩn) trông và hoạt động giống nhau trên mọi trang.
 - Thẻ xin chìa khóa gọn hơn: ô nhập chìa khóa và hai nút chính nằm ngoài, còn nơi dùng, nơi lưu và thời hạn nằm trong mục "Tùy chọn" đóng sẵn với dòng tóm tắt ghi rõ cả ba lựa chọn.

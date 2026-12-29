@@ -208,7 +208,11 @@ class PathGuard:
         if (
             len(rel.parts) == 3
             and rel.parts[0] == "bots"
-            and (rel.parts[2] == "mcp.json" or rel.parts[2].startswith("mcp.json."))
+            and (
+                rel.parts[2] in ("mcp.json", "command_rules.json")
+                or rel.parts[2].startswith("mcp.json.")
+                or rel.parts[2].startswith("command_rules.json.")
+            )
         ):
             return True
         return target.name.startswith("secrets.db")

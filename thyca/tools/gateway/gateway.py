@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from contextlib import nullcontext
 from typing import TYPE_CHECKING
 
 from thyca.core.protocol import RESULT_CAP_BYTES, ToolCall, ToolResult
@@ -28,7 +29,7 @@ from thyca.tools.gateway.execution import (
     reset_execution,
     unknown_id,
 )
-from thyca.tools.gateway.policy import Policy, PolicyDenied
+from thyca.tools.gateway.policy import Grant, Policy, PolicyDenied
 from thyca.tools.memory_tools import current_chat_conversation
 from thyca.tools.registry import ToolSpec
 from thyca.vault import VaultError, has_handles, resolve_handles, scrub_secrets, tool_target_for
@@ -101,16 +102,21 @@ class ToolGateway:
         invalid = self._registry.validate_args(spec, call.arguments)
         if invalid is not None:
             return _result(call, invalid, is_error=True)
+        grant: Grant | None = None
+        try:
+            grant = await self._policy.approve(call)
+        except PolicyDenied as exc:
+            return _result(call, str(exc) or "denied by policy", is_error=True)
 
         key = spec.resource_key(call.arguments) if spec.resource_key is not None else None
         if key is None and not spec.parallel_safe:
             key = f"tool:{spec.name}"
 
         if key is None:
-            return await self._run(spec, call)
+            return await self._run(spec, call, grant)
         lock = await self._lock_for(key)
         async with lock:
-            return await self._run(spec, call)
+            return await self._run(spec, call, grant)
 
     async def read(
         self, id: str, wait: object = 0, offset: object = None, limit: object = None
@@ -185,26 +191,30 @@ class ToolGateway:
         resolved, secret_map = resolve_handles(call.arguments, resolver=_resolve)
         return resolved, secret_map
 
-    async def _run(self, spec: ToolSpec, call: ToolCall) -> ToolResult:
-        try:
-            resolved_args, secret_map = self._prepare_args(spec, call)
-        except VaultError as exc:
-            return _result(call, f"{exc.code}: {exc}", is_error=True)
-        execution = Execution(
-            self._ids.next(), spec.name, TASK,
-            owner=current_bot_id(), conversation_id=current_chat_conversation(),
-            private_span=current_private_span(),
-        )
-        execution.scrub_map = secret_map
-        self._executions[execution.id] = execution
-        try:
-            return await self._track(spec, call, execution, resolved_args)
-        except asyncio.CancelledError:
-            self._drop(execution)
-            raise
-        except Exception as exc:
-            self._drop(execution)
-            return _result(call, scrub_secrets(str(exc), secret_map), is_error=True)
+    async def _run(
+        self, spec: ToolSpec, call: ToolCall, grant: Grant | None = None
+    ) -> ToolResult:
+        guard = grant() if grant is not None else nullcontext()
+        with guard:
+            try:
+                resolved_args, secret_map = self._prepare_args(spec, call)
+            except VaultError as exc:
+                return _result(call, f"{exc.code}: {exc}", is_error=True)
+            execution = Execution(
+                self._ids.next(), spec.name, TASK,
+                owner=current_bot_id(), conversation_id=current_chat_conversation(),
+                private_span=current_private_span(),
+            )
+            execution.scrub_map = secret_map
+            self._executions[execution.id] = execution
+            try:
+                return await self._track(spec, call, execution, resolved_args)
+            except asyncio.CancelledError:
+                self._drop(execution)
+                raise
+            except Exception as exc:
+                self._drop(execution)
+                return _result(call, scrub_secrets(str(exc), secret_map), is_error=True)
 
     async def _track(
         self,
